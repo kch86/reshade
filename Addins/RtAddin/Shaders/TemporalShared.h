@@ -13,7 +13,7 @@ struct TemporalConstants
 
 	float maxHistory; // in frames
 	uint reset;
-	uint2 pad;
+	float2 jitter; // of this frame, in pixels
 };
 
 #endif

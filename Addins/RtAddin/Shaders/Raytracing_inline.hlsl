@@ -948,7 +948,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 	{
 		//get far end of the ray
 
-		float2 d = ((((float2)tid.xy + 0.5) / float2(width, height)) * 2.f - 1.f);
+		float2 d = ((((float2)tid.xy + 0.5 + g_constants.jitter) / float2(width, height)) * 2.f - 1.f);
 		float4 ndc = float4(d.x, -d.y, 1.0, 1.0);
 		float4 worldpos = mul(ndc, g_constants.viewMatrix);
 		worldpos.xyz /= worldpos.w;

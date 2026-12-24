@@ -22,6 +22,9 @@ struct DenoiserFrame
 	DirectX::XMMATRIX viewproj;
 	DirectX::XMVECTOR view_pos;
 
+	// offset of this frame's primary rays from the pixel center, in pixels. viewproj doesn't include it
+	DirectX::XMFLOAT2 jitter = { 0.0f, 0.0f };
+
 	// there is no usable history, for example after a camera cut
 	bool reset = false;
 };
@@ -37,6 +40,9 @@ public:
 
 	// TraceOutputs that the path tracer has to write, one bit each
 	virtual uint32_t required_outputs() const = 0;
+
+	// move the primary rays inside the pixel every frame. only useful for denoisers that average over time
+	virtual bool wants_jitter() const { return false; }
 
 	// (re)loads the shaders
 	virtual void load(reshade::api::device *device) = 0;

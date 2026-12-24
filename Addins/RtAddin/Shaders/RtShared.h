@@ -152,6 +152,9 @@ struct RtConstants
 	uint furnace; // white surfaces under uniform white light
 	uint outputMask; // which TraceOutputs to write, one bit each
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
+
+	float2 jitter; // offset of the primary rays from the pixel center, in pixels
+	float2 pad;
 };
 
 #endif

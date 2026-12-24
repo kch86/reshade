@@ -135,6 +135,7 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 	cb.prevViewPos = reset ? frame.view_pos : m_prev_view_pos;
 	cb.maxHistory = static_cast<float>(std::max(m_max_history, 1));
 	cb.reset = reset;
+	cb.jitter = frame.jitter;
 
 	m_prev_viewproj = frame.viewproj;
 	m_prev_view_pos = frame.view_pos;
@@ -184,4 +185,5 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 void TemporalDenoiser::draw_ui()
 {
 	ImGui::SliderInt("Max History Frames", &m_max_history, 1, 1024);
+	ImGui::Checkbox("Anti-Aliasing", &m_jitter);
 }

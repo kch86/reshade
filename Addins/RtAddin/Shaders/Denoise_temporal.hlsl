@@ -31,8 +31,14 @@ float3 get_ray_dir(float2 pixel, float2 size)
 	return normalize(worldpos.xyz / worldpos.w - g_constants.viewPos.xyz);
 }
 
+// solid objects without a valid motion are new, and are most likely moving too
+bool is_moving(float4 motion, bool see_through)
+{
+	return motion.a > 0.0 ? dot(motion.xyz, motion.xyz) > 1e-6 : !see_through;
+}
+
 // finds this surface in last frame's history. a is the number of accumulated frames, 0 if there is no history
-float4 sample_history(uint2 index, float2 size, float dist, float3 normal, bool see_through, bool moving, float4 motion, out float moved_pixels)
+float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, float3 normal, bool see_through, bool moving, bool share_edges, float4 motion, out float moved_pixels)
 {
 	moved_pixels = 0.0;
 
@@ -45,22 +51,24 @@ float4 sample_history(uint2 index, float2 size, float dist, float3 normal, bool 
 		return 0.0;
 
 	const float2 pixel = float2(index) + 0.5;
-	const float3 dir = get_ray_dir(pixel, size);
+	const float3 dir = get_ray_dir(pixel + g_constants.jitter, size);
 	const float3 prev_pos = g_constants.viewPos.xyz + dir * dist - motion.xyz;
 
 	const float4 clip = mul(float4(prev_pos, 1.0), g_constants.prevViewProj);
 	if (clip.w <= 0.0)
 		return 0.0;
 
-	float2 prev_pixel = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * size;
+	// the history is the average over the whole pixel, so take the jitter out again
+	float2 prev_pixel = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * size - g_constants.jitter;
 	moved_pixels = length(prev_pixel - pixel);
 
 	// ignore rounding errors, or static pixels would slowly blur
-	if (moved_pixels < 0.05)
+	const bool still = moved_pixels < 0.05;
+	if (still)
 		prev_pixel = pixel;
 
 	// allow the depth change between neighboring pixels on this surface, which is large at grazing angles
-	const float pixel_angle = length(get_ray_dir(pixel + float2(1.0, 0.0), size) - dir);
+	const float pixel_angle = length(get_ray_dir(pixel + g_constants.jitter + float2(1.0, 0.0), size) - dir);
 	const float NoV = max(abs(dot(normal, dir)), 0.05);
 	const float expected_dist = length(prev_pos - g_constants.prevViewPos.xyz);
 	const float max_error = expected_dist * (0.01 + 2.0 * pixel_angle / NoV);
@@ -84,7 +92,12 @@ float4 sample_history(uint2 index, float2 size, float dist, float3 normal, bool 
 		// the distance of see-through surfaces is random, so it can't be used to reject the history of something else.
 		// at least don't take over objects that moved past, or a car would stay visible in the smoke after it is gone
 		const float prev_dist = g_prevDistance[p];
-		const bool same_surface = see_through ? (moving || prev_dist >= 0.0) : abs(abs(prev_dist) - expected_dist) < max_error;
+		bool same_surface = see_through ? (moving || prev_dist >= 0.0) : abs(abs(prev_dist) - expected_dist) < max_error;
+
+		// the jitter makes the pixels on an edge switch between the surfaces on both sides. they have to share the history,
+		// or edges would never converge. only do this while nothing moves, or the edges would leave trails
+		if (still && share_edges && prev_dist >= dist_range.x - max_error && prev_dist <= dist_range.y + max_error)
+			same_surface = true;
 
 		if (weight > 0.0 && same_surface)
 		{
@@ -118,19 +131,50 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 
 	// emission has no noise. leave it out of the history so that flashing lights stay sharp,
 	// unless it is only visible part of the time
-	float3 emission = g_emission[index];
+	float3 emission = 0.0;
 	if (see_through)
+		noisy += g_emission[index];
+
+	// look at the neighbors for the range of distances on this pixel's edges.
+	// also filter the emission back to the pixel center, or the jitter would make lamps shimmer
+	float2 dist_range = dist;
+	float emission_weight = 0.0;
+	for (int y = -1; y <= 1; y++)
 	{
-		noisy += emission;
-		emission = 0.0;
+		for (int x = -1; x <= 1; x++)
+		{
+			const int2 p = clamp(int2(index) + int2(x, y), 0, int2(width, height) - 1);
+
+			const float d = g_hitDistance[p];
+			const float neighbor_dist = d < 0.0 ? BACKGROUND_DISTANCE : d;
+			dist_range = float2(min(dist_range.x, neighbor_dist), max(dist_range.y, neighbor_dist));
+
+			const float2 w = saturate(1.0 - abs(float2(x, y) + g_constants.jitter));
+			if (!see_through && w.x * w.y > 0.0)
+			{
+				emission += g_emission[p] * w.x * w.y;
+				emission_weight += w.x * w.y;
+			}
+		}
+	}
+	emission /= max(emission_weight, 1e-3);
+
+	const float4 motion = g_motion[index];
+	const bool moving = is_moving(motion, see_through);
+
+	// an edge next to something that moves can't share its history
+	bool share_edges = !moving;
+	if (share_edges && dist_range.y - dist_range.x > dist * 0.01)
+	{
+		for (uint i = 0; i < 9; i++)
+		{
+			const int2 p = clamp(int2(index) + int2(i % 3, i / 3) - 1, 0, int2(width, height) - 1);
+			share_edges = share_edges && !is_moving(g_motion[p], g_normalRoughness[p].a > 0.5);
+		}
 	}
 
-	// solid objects without a valid motion are new, and are most likely moving too
-	const float4 motion = g_motion[index];
-	const bool moving = motion.a > 0.0 ? dot(motion.xyz, motion.xyz) > 1e-6 : !see_through;
-
 	float moved_pixels;
-	const float4 history = sample_history(index, float2(width, height), dist, normal, see_through, moving, motion, moved_pixels);
+	const float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, moved_pixels);
 
 	// reflections don't move with the surface. keep less history on smooth surfaces that move
 	float max_history = g_constants.maxHistory;
