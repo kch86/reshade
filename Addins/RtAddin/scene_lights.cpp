@@ -154,7 +154,11 @@ void SceneLights::add_neon_tube(const light_placement::NeonTube &tube)
 		if (!(max_color > 0.0f))
 			continue;
 		for (int i = 0; i < 3; i++)
-			draw.light.color[i] *= std::pow(tube.color[i] / max_color, 2.2f);
+		{
+			const float hue = std::pow(tube.color[i] / max_color, 2.2f);
+			draw.light.color[i] *= hue;
+			draw.light.color_end[i] *= hue;
+		}
 		m_draws.push_back(std::move(draw));
 	}
 }
@@ -226,7 +230,17 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 			light.mirror_glow = def.glow > 0.0f ? def.mirror_glow / def.glow : 0.0f;
 
 			const float scale = def.intensity * brightness;
-			light.color = { def.color[0] * scale, def.color[1] * scale, def.color[2] * scale };
+			if (light.type == Light_Rect)
+			{
+				const float half = 0.5f * scale;
+				light.color = { (def.color[0] + def.color_end[0]) * half, (def.color[1] + def.color_end[1]) * half, (def.color[2] + def.color_end[2]) * half };
+				light.glow = { (def.color_end[0] - def.color[0]) * half, (def.color_end[1] - def.color[1]) * half, (def.color_end[2] - def.color[2]) * half };
+				light.mirror_glow = def.reflection;
+			}
+			else
+			{
+				light.color = { def.color[0] * scale, def.color[1] * scale, def.color[2] * scale };
+			}
 
 			// the game can draw the same mesh more than once
 			bool exists = false;

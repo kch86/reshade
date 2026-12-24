@@ -188,8 +188,10 @@ struct RtLight
 	float3 glow_pos; // center of the glass of a car lamp
 	float glow_radius; // only parts in this distance glow, 0 if it is not a car lamp
 
-	float3 glow; // radiance of a white part next to the bulb
-	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow
+	float3 glow; // radiance of a white part next to the bulb.
+				// for a rect, the change of its color from the center to the side at cross(dir, axis)
+	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow.
+					   // for a rect, how bright it is in sharp reflections, relative to its real brightness
 };
 
 // the triangles, textures and emission come from the data of the instance

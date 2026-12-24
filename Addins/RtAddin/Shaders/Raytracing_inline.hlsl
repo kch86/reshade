@@ -304,6 +304,40 @@ LightPoint get_light_point(RtLight source, float2 random, float3 pos)
 	return result;
 }
 
+float3 get_rect_color(RtLight source, float3 pos)
+{
+	const float side = dot(pos - source.pos, cross(source.dir, source.axis)) / source.half_width;
+	return max(source.color + source.glow * clamp(side, -1.0, 1.0), 0.0);
+}
+
+// radiance of the rects that a sharp reflection sees. they are not part of the scene
+float3 get_reflected_rects(RayDesc ray, float hitT)
+{
+	float3 radiance = 0.0;
+	for (uint i = 0; i < g_constants.lightCount; i++)
+	{
+		const RtLight source = g_lights[i];
+		if (source.type != Light_Rect || source.mirror_glow <= 0.0)
+			continue;
+
+		// only the front shines
+		const float cos_light = -dot(ray.Direction, source.dir);
+		if (cos_light <= 1e-4)
+			continue;
+		const float t = -dot(source.pos - ray.Origin, source.dir) / cos_light;
+		if (t <= 0.0 || (hitT >= 0.0 && t > hitT))
+			continue;
+
+		const float3 pos = ray.Origin + ray.Direction * t;
+		const float3 offset = pos - source.pos;
+		if (abs(dot(offset, source.axis)) > source.half_length || abs(dot(offset, cross(source.dir, source.axis))) > source.half_width)
+			continue;
+
+		radiance += get_rect_color(source, pos) * get_spot_falloff(source, -ray.Direction) * source.mirror_glow / (4.0 * source.half_length * source.half_width);
+	}
+	return radiance;
+}
+
 // light that arrives at a position from a point on the light, without shadows
 Light get_light(RtLight source, LightPoint light_point, float3 pos)
 {
@@ -342,6 +376,9 @@ Light get_light(RtLight source, LightPoint light_point, float3 pos)
 
 	if (source.type == Light_Rect)
 	{
+		// the color can change across the width
+		light.color *= get_rect_color(source, light_point.pos) / max(source.color, 1e-6);
+
 		// a rect can be long, so its highlight has to come from the random points to have the right shape.
 		// they only have to fill the gaps between them
 		light.dir = light.sample_dir;
@@ -351,7 +388,7 @@ Light get_light(RtLight source, LightPoint light_point, float3 pos)
 		if (light_point.solid_angle > 0.0)
 		{
 			const float radiance = 1.0 / (4.0 * source.half_length * source.half_width);
-			light.color = cos_light > 0.0 ? source.color * get_spot_falloff(source, -light.sample_dir) * radiance * light_point.solid_angle : 0.0;
+			light.color = cos_light > 0.0 ? get_rect_color(source, light_point.pos) * get_spot_falloff(source, -light.sample_dir) * radiance * light_point.solid_angle : 0.0;
 		}
 		return light;
 	}
@@ -795,6 +832,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	bool is_sharp = true;
 	// false if sample_lights already added the light of the meshes that this ray can hit
 	bool sees_mesh_lights = true;
+	// true after a sharp reflection. only those show the rects that have no geometry
+	bool sees_rects = false;
 
 	for (uint vertex = 1; vertex < path_count; vertex++)
 	{
@@ -859,6 +898,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			is_sharp = is_sharp && is_specular && shade.mtrl.roughness < 0.3;
 			sees_lamp_glow = sees_lamp_glow && is_sharp;
 			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
+			sees_rects = sees_mesh_lights;
 		}
 
 		Visitor::rng = rng;
@@ -870,6 +910,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			result.is_specular = is_specular;
 			result.hitT = hit.hitT < 0.0 ? g_constants.max_t : hit.hitT;
 		}
+
+		if (sees_rects)
+			total_radiance += throughput * get_reflected_rects(ray, hit.hitT);
 
 		if (hit.hitT < 0.0)
 		{

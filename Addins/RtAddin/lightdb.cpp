@@ -153,16 +153,27 @@ namespace lightdb
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow" });
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
 			get_placement(light, json);
 
 			get_floats(json, "color", light.color, 3);
-			for (float value : light.color)
+			std::copy(std::begin(light.color), std::end(light.color), light.color_end);
+			if (light.shape == Shape::Rect)
 			{
-				if (value < 0.0f)
+				if (find_member(json, "color_end"))
+					get_floats(json, "color_end", light.color_end, 3);
+				light.reflection = get_float(json, "reflection", 0.0f, 0.0f, 100.0f);
+			}
+			else if (find_member(json, "color_end") || find_member(json, "reflection"))
+			{
+				throw std::runtime_error("only rects can have \"color_end\" and \"reflection\"");
+			}
+			for (int i = 0; i < 3; i++)
+			{
+				if (light.color[i] < 0.0f || light.color_end[i] < 0.0f)
 					throw std::runtime_error("\"color\" can't be negative");
 			}
 

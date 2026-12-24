@@ -39,6 +39,7 @@ namespace lightdb
 
 		Shape shape = Shape::Disc;
 		float color[3] = { 1.0f, 1.0f, 1.0f };
+		float color_end[3] = { 1.0f, 1.0f, 1.0f }; // for rects, on the other long side. same as color if there is none
 
 		float intensity = 0.0f;
 		bool is_spot = false; // shines in all directions in front of it if not
@@ -49,6 +50,8 @@ namespace lightdb
 		// how bright the parts behind the glass are
 		float glow = 0.0f;
 		float mirror_glow = 0.0f;
+
+		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
 
 		std::vector<mtrldb::Match> matches;
 	};
