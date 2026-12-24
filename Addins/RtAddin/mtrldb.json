@@ -59,6 +59,15 @@
 			"glass_from_blend" : true,
 		},
 		{
+			// all cars share these constants. the tires have their own
+			"name" : "wheel rim",
+			"match" : [
+				{ "constants" : 15174794733875320817 },
+			],
+			"type" : "standard",
+			"metalness" : 1,
+		},
+		{
 			"name" : "road sign lamp",
 			"match" : [
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2571, "index_count" : 180 },
