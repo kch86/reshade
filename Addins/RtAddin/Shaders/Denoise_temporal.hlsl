@@ -38,9 +38,9 @@ bool is_moving(float4 motion, bool see_through)
 }
 
 // finds this surface in last frame's history. a is the number of accumulated frames, 0 if there is no history
-float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, float3 normal, bool see_through, bool moving, bool share_edges, float4 motion, out float moved_pixels)
+float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, float3 normal, bool see_through, bool moving, bool share_edges, float4 motion, out float2 screen_motion)
 {
-	moved_pixels = 0.0;
+	screen_motion = 0.0;
 
 	if (g_constants.reset)
 		return 0.0;
@@ -60,11 +60,11 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 
 	// the history is the average over the whole pixel, so take the jitter out again
 	float2 prev_pixel = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * size - g_constants.jitter;
-	moved_pixels = length(prev_pixel - pixel);
+	screen_motion = pixel - prev_pixel;
 
 	// ignore rounding errors, or static pixels would slowly blur. slow camera moves still have to be followed,
 	// or they would add up to a blur too
-	const bool still = moved_pixels < (g_constants.cameraMoved ? 0.005 : 0.05);
+	const bool still = length(screen_motion) < (g_constants.cameraMoved ? 0.005 : 0.05);
 	if (still)
 		prev_pixel = pixel;
 
@@ -144,6 +144,14 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 	return sum;
 }
 
+// the hue is the direction on the screen, the brightness is the speed. full brightness is 16 pixels per frame
+float3 get_motion_color(float2 screen_motion)
+{
+	const float hue = atan2(screen_motion.y, screen_motion.x + 1e-9) / (2.0 * 3.14159265) + 1.0;
+	const float3 color = saturate(abs(frac(hue + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0);
+	return color * saturate(sqrt(length(screen_motion) / 16.0));
+}
+
 [numthreads(8, 8, 1)]
 void temporal(uint3 tid : SV_DispatchThreadID)
 {
@@ -208,12 +216,12 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 		}
 	}
 
-	float moved_pixels;
-	const float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, moved_pixels);
+	float2 screen_motion;
+	const float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, screen_motion);
 
 	// reflections don't move with the surface. keep less history on smooth surfaces that move
 	float max_history = g_constants.maxHistory;
-	if (moved_pixels >= 0.05)
+	if (length(screen_motion) >= 0.05)
 	{
 		// resampling still loses a bit of detail every frame
 		max_history = min(max_history, g_constants.maxMovingHistory);
@@ -226,4 +234,7 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	g_historyRadiance[index] = float4(radiance, count);
 	g_historyDistance[index] = moving ? -dist : dist;
 	g_target[index] = float4(radiance + emission, 1.0);
+
+	if (g_constants.showMotion)
+		g_target[index] = float4(history.a > 0.0 ? get_motion_color(screen_motion) : 1.0, 1.0);
 }

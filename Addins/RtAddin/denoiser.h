@@ -44,6 +44,9 @@ public:
 	// move the primary rays inside the pixel every frame. only useful for denoisers that average over time
 	virtual bool wants_jitter() const { return false; }
 
+	// the final image is a debug view, and shouldn't get exposure and tone mapping
+	virtual bool shows_debug_view() const { return false; }
+
 	// (re)loads the shaders
 	virtual void load(reshade::api::device *device) = 0;
 	virtual void denoise(const DenoiserFrame &frame) = 0;
