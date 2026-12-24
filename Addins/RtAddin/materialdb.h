@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -76,6 +77,7 @@ namespace mtrldb
 		// blended parts of the draws are headlights or glass, see apply_material_db
 		bool glass_from_blend = false;
 		float metalness = 0.0f; // 0 to 1. the color of metals still comes from the game
+		std::optional<float> roughness; // 0 to 1. comes from the game if there is none
 		std::vector<Match> matches;
 	};
 

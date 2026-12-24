@@ -561,6 +561,8 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 					rt_instance_data.flags |= InstanceFlag_has_prev;
 				if (m_highlighted_draw != 0 && instanceData.draw_id == m_highlighted_draw)
 					rt_instance_data.flags |= InstanceFlag_highlight;
+				if (instanceData.mtrl.fixed_roughness)
+					rt_instance_data.flags |= InstanceFlag_fixed_roughness;
 				rt_instance_data.mtrl = instanceData.mtrl.type;
 				instance_data.push_back(rt_instance_data);
 				m_instance_draws_flat.push_back(instanceData.draw_id);
