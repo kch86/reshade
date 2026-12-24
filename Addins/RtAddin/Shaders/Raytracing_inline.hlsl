@@ -567,9 +567,9 @@ float3 get_sky(float3 dir)
 // highest roughness that a rough bounce can force onto the surfaces that follow it
 #define PATH_REGULARIZATION_ROUGHNESS 0.5
 
-// limit for the sunlight that a single path brings back from a bounce, relative to a white surface in the sun.
+// limit for the sun highlights that a single path brings back from a bounce, relative to a white surface in the sun.
 // a rough surface rarely finds the highlight of a mirror-like one, and each time shows up as a white speck
-#define MAX_INDIRECT_SUNLIGHT 2.0
+#define MAX_INDIRECT_HIGHLIGHT 0.5
 
 float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout float path_roughness, out bool is_specular, inout Rng rng)
 {
@@ -756,9 +756,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		total_radiance += throughput * shade.mtrl.emissive;
 
 		bounce_boost += g_constants.bounceBoost * vertex;
-		float3 sunlight = throughput * shade.radiance * bounce_boost;
-		sunlight *= min(1.0, MAX_INDIRECT_SUNLIGHT * g_constants.sunIntensity / max(get_luminance(sunlight), 1e-6));
-		total_radiance += sunlight;
+		float3 highlight = throughput * shade.shade.specular_radiance;
+		highlight *= min(1.0, MAX_INDIRECT_HIGHLIGHT * g_constants.sunIntensity / max(get_luminance(highlight), 1e-6));
+		total_radiance += (throughput * shade.shade.diffuse_radiance + highlight) * bounce_boost;
 
 		// russian roulette. if expected lum is low, randomly kill
 		// even though not all paths take this, it does help perf
