@@ -1,120 +1,66 @@
-//schema
-// {
-//  vs guid is used to identify vs shader hashed at runtime. used for:
-//  - lookup for wvp in the constant data 
-//  - lookup for material constant data
-//  - lookup for mtrl matching
-// 	"vs_guid" : "5461187419696972836",
-// 
-//  ps guid is used to identify ps shader hashed at runtime. used for:
-//  - lookup for material matching
-// 	"ps_guid" : "7314718503845779620",
-// 
-//  vb guid is used to match models, whose vb is hashed at runtime. used for:
-// 	- material matching. if guid is empty, then the material is applied to the whole mesh
-// 	"vb_guid" : "",
-// 
-// 	specifies the float4 offset of the WVP data into the constant data uploaded for a draw
-// 	"transform_slot" : "",
-// 
-// 	specifies where the albedo texture can be found in the app provided bindings
-// 	"albedo_tex_slot" : "1",
-// 
-// 	these are constant data offsets into the vector of float4s pushed by the app
-// 	"constant_data" : {
-// 		"diffuse_offset" : "18",
-// 		"specular_offset" : "20",
-// 		"specular_power_offset" : "22",
-// 		"env_power_offset" : "23",
-// 		"min_spec_offset" : "20",
-// 	},
-// },
-
-[
-	// I think this was the flashing construction thing
-	// {
-	// 	// todo: tag correct regions
-	// 	"guid" : "13056804180217735911",
-	//  TODO: these regions need to be uploaded as a buffer per vb
-	// 		- the start/end should correspond to triangles/indices
-	// 	"submeshes" : [
-	// 		{
-	// 			"start" : "0",
-	// 			"end" : "100",
-	// 			"mtrl" : "0"
-	// 		},
-	// 		{
-	// 			"start" : "101",
-	// 			"end" : "1000",
-	// 			"mtrl" : "1"
-	// 		}
-	// 	]
-	// }
-	
-	// car setup 0
-	{
-		"vs_guid" : 5461187419696972836,
-		"ps_guid" : 7314718503845779620,
-		"vb_guid" : 0,
-		"ib_guid" : 0,
-		"material" : "coat",
-		"transform_slot" : 10,
-		"albedo_tex_slot" : 1,
-		// these are constant data offsets into the vector of float4s pushed by the app
-		"constant_data" : {
-			"diffuse_offset" : 18,
-			"specular_offset" : 20,
-			"specular_power_offset" : 22,
-			"env_power_offset" : 23,
-			"min_spec_offset" : 20,
-		},
-	},
-	// car setup 1
-	{
-		"vs_guid" : 6550593362979704143,
-		"ps_guid" : 7314718503845779620,
-		"vb_guid" : 0,
-		"ib_guid" : 0,
-		"material" : "coat",
-		"transform_slot" : 74,
-		"albedo_tex_slot" : 1,
-		// these are constant data offsets into the vector of float4s pushed by the app
-		"constant_data" : {
-			"diffuse_offset" : 82,
-			"specular_offset" : -1,
-			"specular_power_offset" : -1,
-			"env_power_offset" : -1,
-			"min_spec_offset" : -1,
-		},
-	},
-	// road sign
-	{
-		"vs_guid" : 0,
-		"ps_guid" : 0,
-		// "vb_guid" : 13056804180217735911,	// Trace add-in vb hash
-		// "ib_guid" : 6921194780672005503,		// Trace add-in ib hash. why don't they match?
-		"vb_guid" : 618528990657336075, 		// full vb hash
-		"ib_guid" : 1773418600066480992,		// full ib hash
-		"material" : "emissive",
-		"transform_slot" : -1,
-		"albedo_tex_slot" : -1,
-		// these are constant data offsets into the vector of float4s pushed by the app
-		"constant_data" : {
-			"diffuse_offset" : -1,
-			"specular_offset" : -1,
-			"specular_power_offset" : -1,
-			"env_power_offset" : -1,
-			"min_spec_offset" : -1,
-		},
-		"sub_meshes" : [
-			{
-				"index_offset" : 2571,
-				"index_count" : 180,
+// all hashes are of the contents, so they are the same in every run
+{
+	// where the shaders of the game keep the data that the path tracer needs
+	//
+	// transform_slot: float4 offset of the WVP in the vertex shader constants. it is at 0 if this is missing
+	// constants: float4 offsets of the material data in the vertex shader constants. all of them are optional
+	"vertex_shaders" : [
+		{
+			"name" : "car setup 0",
+			"hash" : 5461187419696972836,
+			"transform_slot" : 10,
+			"constants" : {
+				"diffuse_offset" : 18,
+				"specular_offset" : 20,
+				"specular_power_offset" : 22,
+				"env_power_offset" : 23,
+				"min_spec_offset" : 20,
 			},
-		],
-	}
-]
+		},
+		{
+			"name" : "car setup 1",
+			"hash" : 6550593362979704143,
+			"transform_slot" : 74,
+			"constants" : {
+				"diffuse_offset" : 82,
+			},
+		},
+	],
 
-// car
-// vs and ps must match. no geo specific, yet. get implicit data from blend modes (glass, headlights)
-// stores xmvector offset to grab data. returns default otherwise
+	// albedo_tex_slot: texture slot of the albedo texture. it is at 0 if this is missing
+	"pixel_shaders" : [
+		{
+			"name" : "car",
+			"hash" : 7314718503845779620,
+			"albedo_tex_slot" : 1,
+		},
+	],
+
+	// match: list of draws that get this material. each one can have any mix of these, all of them have to match:
+	//   vs, ps, vb, ib: hashes of the shaders and buffers
+	//   texture: hash of the albedo texture
+	//   index_offset, index_count: part of the index buffer. needs ib
+	// if several materials match a draw, the most specific one wins. from most to least specific:
+	//   index range, texture, vb, ib, ps, vs
+	//
+	// type: standard, additive, coat, glass, headlight or emissive
+	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not
+	"materials" : [
+		{
+			"name" : "car",
+			"match" : [
+				{ "vs" : 5461187419696972836, "ps" : 7314718503845779620 },
+				{ "vs" : 6550593362979704143, "ps" : 7314718503845779620 },
+			],
+			"type" : "coat",
+			"glass_from_blend" : true,
+		},
+		{
+			"name" : "road sign lamp",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2571, "index_count" : 180 },
+			],
+			"type" : "emissive",
+		},
+	],
+}
