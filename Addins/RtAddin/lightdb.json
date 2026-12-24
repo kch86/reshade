@@ -1,0 +1,34 @@
+// lights that belong to geometry of the game. F11 loads this file again.
+// all hashes are of the contents, so they are the same in every run
+{
+	// match: draws of the glass that covers the lamps, same as in mtrldb.json
+	// end: front or rear, which end of the car the lamps are at. there is one lamp for each side that has glass
+	//
+	// color: linear, scales everything below
+	//
+	// the lamp is a disc that is about as large as its glass and faces the end of the car:
+	//   intensity: light straight in front of it at a distance of 1 meter. the sun has about 6
+	//   down_angle: degrees that it points down
+	//   inner_angle, outer_angle: optional, makes it a spot light. degrees from its center to where it starts to fade,
+	//     and to where it ends. without them, it shines in all directions in front of it
+	//
+	// how bright the parts behind the glass are:
+	//   glow: brightness of a white part next to the bulb
+	//   mirror_glow: brightness of a mirror when looking into the light, so only inside of the angles of a spot light
+	"lights" : [
+		{
+			"name" : "headlight",
+			"match" : [
+				{ "constants" : 7097865312803593884 }, // glass of the lights, shared by all cars
+			],
+			"end" : "front",
+			"color" : [1.0, 0.93, 0.82],
+			"intensity" : 100,
+			"inner_angle" : 8,
+			"outer_angle" : 40,
+			"down_angle" : 3,
+			"glow" : 1,
+			"mirror_glow" : 3,
+		},
+	],
+}

@@ -1,26 +1,24 @@
 #include "materialdb.h"
 
-#include <rapidjson/document.h>
-
 #include <reshade.hpp>
 
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
-#include <initializer_list>
 #include <iterator>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "db_json.h"
 #include "Shaders/RtShared.h"
 
 namespace mtrldb
 {
 	namespace
 	{
-		using Json = rapidjson::Value;
+		using namespace dbjson;
 
 		struct VertexShaderLayout
 		{
@@ -65,61 +63,6 @@ namespace mtrldb
 			}
 
 			throw std::runtime_error("unknown material type \"" + str + "\"");
-		}
-
-		// a typo would silently change what an entry does otherwise
-		void check_members(const Json &obj, std::initializer_list<const char *> known)
-		{
-			if (!obj.IsObject())
-				throw std::runtime_error("expected an object");
-
-			for (auto member = obj.MemberBegin(); member != obj.MemberEnd(); ++member)
-			{
-				const std::string name = member->name.GetString();
-				if (std::find(known.begin(), known.end(), name) == known.end())
-					throw std::runtime_error("unknown member \"" + name + "\"");
-			}
-		}
-
-		const Json *find_member(const Json &obj, const char *name)
-		{
-			const auto iter = obj.FindMember(name);
-			return iter != obj.MemberEnd() ? &iter->value : nullptr;
-		}
-
-		int get_int(const Json &obj, const char *name, int default_value)
-		{
-			const Json *value = find_member(obj, name);
-			if (!value)
-				return default_value;
-			if (!value->IsInt())
-				throw std::runtime_error(std::string("\"") + name + "\" has to be an integer");
-			return value->GetInt();
-		}
-
-		uint64_t get_hash(const Json &obj, const char *name)
-		{
-			const Json *value = find_member(obj, name);
-			// 0 stands for unknown, so nothing can match it
-			if (!value || !value->IsUint64() || value->GetUint64() == 0)
-				throw std::runtime_error(std::string("\"") + name + "\" has to be a hash");
-			return value->GetUint64();
-		}
-
-		std::string get_string(const Json &obj, const char *name)
-		{
-			const Json *value = find_member(obj, name);
-			if (!value || !value->IsString())
-				throw std::runtime_error(std::string("\"") + name + "\" has to be a string");
-			return value->GetString();
-		}
-
-		const Json &get_array(const Json &obj, const char *name)
-		{
-			const Json *value = find_member(obj, name);
-			if (!value || !value->IsArray())
-				throw std::runtime_error(std::string("\"") + name + "\" has to be an array");
-			return *value;
 		}
 
 		uint64_t get_match_hash(const DrawKey &key, uint32_t fields)
@@ -201,88 +144,24 @@ namespace mtrldb
 			const size_t index = db.materials.size();
 			for (const Json &match : get_array(json, "match").GetArray())
 			{
-				check_members(match, { "vs", "ps", "constants", "ib", "vb", "texture", "index_offset", "index_count" });
+				const Match parsed = dbjson::parse_match(match);
+				db.used_fields |= parsed.fields;
+				material.matches.push_back(parsed);
 
-				DrawKey key;
-				uint32_t fields = 0;
-				const std::pair<const char *, std::pair<MatchField, uint64_t *>> hashes[] = {
-					{ "vs", { MatchField_vs, &key.vs } },
-					{ "ps", { MatchField_ps, &key.ps } },
-					{ "constants", { MatchField_constants, &key.constants } },
-					{ "ib", { MatchField_ib, &key.ib } },
-					{ "vb", { MatchField_vb, &key.vb } },
-					{ "texture", { MatchField_texture, &key.texture } },
-				};
-				for (const auto &[name, target] : hashes)
-				{
-					if (find_member(match, name))
-					{
-						*target.second = get_hash(match, name);
-						fields |= target.first;
-					}
-				}
-
-				const int index_offset = get_int(match, "index_offset", -1);
-				const int index_count = get_int(match, "index_count", -1);
-				if (index_offset >= 0 && index_count >= 0)
-				{
-					// a range means nothing without knowing the buffer
-					if ((fields & MatchField_ib) == 0)
-						throw std::runtime_error("an index range needs \"ib\"");
-					key.index_offset = index_offset;
-					key.index_count = index_count;
-					fields |= MatchField_index_range;
-				}
-				else if (find_member(match, "index_offset") || find_member(match, "index_count"))
-				{
-					throw std::runtime_error("an index range needs both \"index_offset\" and \"index_count\"");
-				}
-
-				db.used_fields |= fields;
-				material.matches.push_back({ key, fields });
-
-				if (fields == 0)
-					throw std::runtime_error("a match can't be empty");
-
-				auto group = std::find_if(db.groups.begin(), db.groups.end(), [=](const MatchGroup &g) { return g.fields == fields; });
+				auto group = std::find_if(db.groups.begin(), db.groups.end(), [&](const MatchGroup &g) { return g.fields == parsed.fields; });
 				if (group == db.groups.end())
-					group = db.groups.insert(db.groups.end(), MatchGroup{ .fields = fields });
+					group = db.groups.insert(db.groups.end(), MatchGroup{ .fields = parsed.fields });
 
-				if (!group->entries.emplace(get_match_hash(key, fields), index).second)
+				if (!group->entries.emplace(get_match_hash(parsed.key, parsed.fields), index).second)
 					throw std::runtime_error("another material already has the same match");
 			}
 
 			db.materials.push_back(std::move(material));
 		}
 
-		// the errors should say which entry they are about
-		void add_all(Database &db, const Json &array, const char *what, void (*add)(Database &, const Json &))
-		{
-			for (rapidjson::SizeType i = 0; i < array.Size(); i++)
-			{
-				try
-				{
-					add(db, array[i]);
-				}
-				catch (const std::exception &e)
-				{
-					std::string name;
-					if (const Json *value = array[i].IsObject() ? find_member(array[i], "name") : nullptr; value && value->IsString())
-						name = std::string(" (") + value->GetString() + ")";
-					throw std::runtime_error(std::string(what) + " " + std::to_string(i) + name + ": " + e.what());
-				}
-			}
-		}
-
 		Database parse_db(const std::string &contents)
 		{
-			rapidjson::Document json;
-			json.Parse<rapidjson::kParseCommentsFlag | rapidjson::kParseTrailingCommasFlag>(contents.c_str());
-			if (json.HasParseError())
-			{
-				const auto end = contents.begin() + std::min(json.GetErrorOffset(), contents.size());
-				throw std::runtime_error("syntax error in line " + std::to_string(1 + std::count(contents.begin(), end, '\n')));
-			}
+			const rapidjson::Document json = dbjson::parse(contents);
 
 			Database db;
 			check_members(json, { "vertex_shaders", "pixel_shaders", "materials" });
@@ -293,15 +172,6 @@ namespace mtrldb
 			std::sort(db.groups.begin(), db.groups.end(), [](const MatchGroup &a, const MatchGroup &b) { return a.fields > b.fields; });
 			db.text = contents;
 			return db;
-		}
-
-		bool read_file(const std::string &path, std::string &contents)
-		{
-			std::ifstream file(path, std::ios::binary);
-			if (!file)
-				return false;
-			contents.assign((std::istreambuf_iterator<char>(file)), {});
-			return true;
 		}
 
 		bool write_file(const std::string &path, const std::string &contents)

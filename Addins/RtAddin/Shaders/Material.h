@@ -28,8 +28,10 @@ struct Material
 
 struct Light
 {
-	float3 dir;
-	float3 color;
+	float3 dir; // to the center
+	float3 sample_dir; // to a point on the light, the color is what arrives from there
+	float3 color; // irradiance of a surface that faces the point
+	float radius; // angular, as seen from the surface
 };
 
 struct Brdf
