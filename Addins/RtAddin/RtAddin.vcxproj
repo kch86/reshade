@@ -194,6 +194,7 @@
     <ClInclude Include="hash.h" />
     <ClInclude Include="instance_matching.h" />
     <ClInclude Include="materialdb.h" />
+    <ClInclude Include="db_json.h" />
     <ClInclude Include="material_editor.h" />
     <ClInclude Include="profiling.h" />
     <ClInclude Include="raytracing.h" />
