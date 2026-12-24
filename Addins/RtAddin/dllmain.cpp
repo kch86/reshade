@@ -1,6 +1,7 @@
 // dllmain.cpp : Defines the entry point for the DLL application
 #include <imgui/imgui.h>
 #include <reshade.hpp>
+#include <reshade_user_vertices.hpp>
 #include "state_tracking.hpp"
 #include <scope_guard/scope_guard.h>
 
@@ -1652,6 +1653,56 @@ static void apply_debug_camera(command_list *cmd_list)
 	}
 }
 
+// the neon tubes under the cars are drawn with vertices in the memory of the game, that are in the space of the world already
+static void add_neon_light(command_list *cmd_list, uint32_t vertices)
+{
+	if (vertices != 4 || !s_frame_state.blend_enable || s_frame_state.dst_blend != blend_factor::one || !s_frame_state.got_viewproj || s_ui_pause)
+		return;
+
+	uint64_t data = 0;
+	cmd_list->get_device()->get_private_data(reinterpret_cast<const uint8_t *>(&__uuidof(user_vertices)), &data);
+	const user_vertices *const source = reinterpret_cast<const user_vertices *>(static_cast<uintptr_t>(data));
+	if (!source || !source->data)
+		return;
+
+	// the same draw can also be in a reflection, which has its own camera
+	const auto registers = s_vs_camera_registers.find(s_frame_state.vs.handle);
+	if (registers == s_vs_camera_registers.end() || registers->second.wvp == shader_constants::NotFound)
+		return;
+	const XMMATRIX wvp = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&s_vs_constants[registers->second.wvp]));
+	const XMVECTOR epsilon = XMVectorReplicate(1e-4f);
+	for (int i = 0; i < 4; i++)
+	{
+		if (!XMVector4NearEqual(wvp.r[i], s_game_camera.get_viewproj().r[i], epsilon))
+			return;
+	}
+
+	const std::shared_lock<std::shared_mutex> lock(s_mutex);
+
+	const auto layout = s_inputLayoutPipelines.find(s_frame_state.il.handle);
+	if (layout == s_inputLayoutPipelines.end())
+		return;
+	const StreamInfo &info = layout->second;
+	const bool is_valid =
+		info.pos.format == format::r32g32b32_float && info.uv.format == format::r32g32_float && info.color.format == format::b8g8r8a8_unorm &&
+		info.pos.offset + 12 <= source->stride && info.uv.offset + 8 <= source->stride && info.color.offset + 4 <= source->stride;
+	if (!is_valid)
+		return;
+
+	const mtrldb::DrawKey key = {
+		.vs = find_hash(s_vs_hash_map, s_frame_state.vs.handle),
+		.ps = find_hash(s_ps_hash_map, s_frame_state.ps.handle),
+		.texture = needs_draw_key_field(mtrldb::MatchField_texture) ? find_content_hash(s_frame_state.bindings.slots[0].handle) : 0,
+	};
+	s_lights.on_draw_quad(key, [&](uint32_t index, light_placement::Vec3 &pos, float (&uv)[2], float (&color)[3]) {
+		const uint8_t *const vertex = static_cast<const uint8_t *>(source->data) + size_t(index) * source->stride;
+		memcpy(&pos, vertex + info.pos.offset, sizeof(pos));
+		memcpy(uv, vertex + info.uv.offset, sizeof(uv));
+		for (int i = 0; i < 3; i++)
+			color[i] = vertex[info.color.offset + 2 - i] / 255.0f;
+	});
+}
+
 static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instances, uint32_t first_vertex, uint32_t first_instance)
 {
 	PROFILE_SCOPE("rtAddon::on_draw");
@@ -1678,6 +1729,7 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 	}
 
 	apply_debug_camera(cmd_list);
+	add_neon_light(cmd_list, vertices);
 
 	// we filtered out this rtv at some point
 	if (s_frame_state.rtv_is_main_backbuffer)

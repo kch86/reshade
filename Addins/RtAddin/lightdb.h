@@ -21,6 +21,7 @@ namespace lightdb
 		CarLamps, // one behind the glass of each side of the car
 		Objects, // one at each separate object of the mesh
 		Fixed, // the position is in the db. the draw only tells that this place is visible
+		NeonTubes, // the draws are the quads that the game draws for the glow of neon tubes, see find_neon_tube
 	};
 
 	struct LightDef
@@ -29,7 +30,7 @@ namespace lightdb
 		Place place = Place::CarLamps;
 		light_placement::End end = light_placement::End::Front; // for car lamps
 
-		// in the space of the mesh, not used for car lamps
+		// in the space of the mesh, or of the world for neon tubes. not used for car lamps
 		light_placement::Vec3 direction;
 		light_placement::Vec3 position; // for fixed lights
 		light_placement::Vec3 axis; // of the longer side, for fixed lights

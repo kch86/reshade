@@ -35,6 +35,16 @@ public:
 		if (!m_matches.empty())
 			add_draw(key, wvp, get_mesh());
 	}
+	// same for 4 vertices in the space of the world that can be part of a neon tube. see light_placement::find_neon_tube
+	template<typename GetVertex>
+	void on_draw_quad(const mtrldb::DrawKey &key, GetVertex &&get_vertex)
+	{
+		m_matches.clear();
+		lightdb::find_lights(key, m_matches);
+		light_placement::NeonTube tube;
+		if (!m_matches.empty() && light_placement::find_neon_tube(get_vertex, tube))
+			add_neon_tube(tube);
+	}
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
 	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them
 	void add_local_lights(const DirectX::XMMATRIX &viewproj, float brightness);
@@ -72,11 +82,14 @@ private:
 	struct Draw
 	{
 		lightdb::LightDef light;
-		const Placements *placements;
-		DirectX::XMMATRIX wvp;
+		const Placements *placements; // null if there is only the one below
+		Placement placement;
+		DirectX::XMMATRIX wvp; // not used if it is in the space of the world
+		bool is_world = false;
 	};
 
 	void add_draw(const mtrldb::DrawKey &key, const DirectX::XMMATRIX &wvp, const Mesh &mesh);
+	void add_neon_tube(const light_placement::NeonTube &tube);
 	static Placements find_placements(const lightdb::LightDef &light, const Mesh &mesh);
 
 	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw

@@ -221,4 +221,45 @@ namespace light_placement
 		}
 		return rects;
 	}
+
+	struct NeonTube
+	{
+		Vec3 ends[2];
+		float half_width = 0.0f;
+		float color[3] = {}; // of the vertices, 0 to 1
+	};
+
+	// the game draws the glow of a tube with quads that face the camera. two of them meet in the middle of the tube: both ends of
+	// that edge are at the center of the texture. the others are the round ends, and don't have such an edge.
+	// get_vertex(i) returns the position, uv and color of the 4 vertices, in the order of a triangle fan
+	template<typename GetVertex>
+	bool find_neon_tube(GetVertex &&get_vertex, NeonTube &tube)
+	{
+		struct Vertex
+		{
+			Vec3 pos;
+			float uv[2];
+			float color[3];
+		};
+		Vertex v[4];
+		for (uint32_t i = 0; i < 4; i++)
+			get_vertex(i, v[i].pos, v[i].uv, v[i].color);
+
+		const auto is_center = [](const Vertex &vertex) { return std::abs(vertex.uv[0] - 0.5f) < 0.01f && std::abs(vertex.uv[1] - 0.5f) < 0.01f; };
+		for (uint32_t i = 0; i < 4; i++)
+		{
+			const Vertex &begin = v[i];
+			const Vertex &end = v[(i + 1) % 4];
+			if (!is_center(begin) || !is_center(end))
+				continue;
+
+			tube.ends[0] = begin.pos;
+			tube.ends[1] = end.pos;
+			tube.half_width = length(v[(i + 2) % 4].pos - end.pos);
+			for (uint32_t j = 0; j < 3; j++)
+				tube.color[j] = begin.color[j];
+			return length(end.pos - begin.pos) > 1e-3f && tube.half_width > 1e-3f;
+		}
+		return false;
+	}
 }

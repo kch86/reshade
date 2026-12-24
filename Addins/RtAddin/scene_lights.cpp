@@ -85,9 +85,16 @@ void SceneLights::add_draw(const mtrldb::DrawKey &key, const XMMATRIX &wvp, cons
 	{
 		if (light->place == lightdb::Place::Fixed)
 		{
-			m_draws.push_back({ *light, nullptr, wvp });
+			m_draws.push_back({
+				.light = *light,
+				.placement = { .pos = light->position, .dir = light->direction, .axis = light->axis },
+				.wvp = wvp,
+			});
 			continue;
 		}
+		// its draws come with on_draw_quad
+		if (light->place == lightdb::Place::NeonTubes)
+			continue;
 
 		// the buffers don't have all of their data yet
 		if (key.vb == 0 || key.ib == 0)
@@ -113,7 +120,42 @@ void SceneLights::add_draw(const mtrldb::DrawKey &key, const XMMATRIX &wvp, cons
 			placements = m_placements.emplace(hash, find_placements(*light, mesh)).first;
 
 		if (!placements->second.empty())
-			m_draws.push_back({ *light, &placements->second, wvp });
+			m_draws.push_back({ .light = *light, .placements = &placements->second, .wvp = wvp });
+	}
+}
+
+void SceneLights::add_neon_tube(const light_placement::NeonTube &tube)
+{
+	for (const lightdb::LightDef *light : m_matches)
+	{
+		if (light->place != lightdb::Place::NeonTubes)
+			continue;
+
+		// the quads turn with the camera, so only their middle is part of the tube
+		const light_placement::Vec3 axis = light_placement::normalize(tube.ends[1] - tube.ends[0]);
+		const light_placement::Vec3 dir = light->direction - axis * light_placement::dot(axis, light->direction);
+		if (!(light_placement::length(dir) > 1e-3f))
+			continue;
+
+		Draw draw = {
+			.light = *light,
+			.placement = {
+				.pos = (tube.ends[0] + tube.ends[1]) * 0.5f,
+				.dir = light_placement::normalize(dir),
+				.axis = axis,
+				.half_length = 0.5f * light_placement::length(tube.ends[1] - tube.ends[0]),
+				.half_width = tube.half_width,
+			},
+			.is_world = true,
+		};
+
+		// only take over the hue. the brightness is in the db
+		const float max_color = std::max({ tube.color[0], tube.color[1], tube.color[2] });
+		if (!(max_color > 0.0f))
+			continue;
+		for (int i = 0; i < 3; i++)
+			draw.light.color[i] *= std::pow(tube.color[i] / max_color, 2.2f);
+		m_draws.push_back(std::move(draw));
 	}
 }
 
@@ -138,7 +180,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 	for (const Draw &draw : m_draws)
 	{
 		// column vectors, so the translation is in the last column. see bvh_manager::build_tlas
-		const XMMATRIX world = inv_viewproj * draw.wvp;
+		const XMMATRIX world = draw.is_world ? XMMatrixIdentity() : inv_viewproj * draw.wvp;
 		auto transform = [&](const light_placement::Vec3 &v, float w) {
 			const XMVECTOR vec = XMVectorSet(v.x, v.y, v.z, w);
 			return XMVectorSet(
@@ -146,8 +188,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 		};
 
 		const lightdb::LightDef &def = draw.light;
-		const Placement fixed = { .pos = def.position, .dir = def.direction, .axis = def.axis };
-		const Placement *const placements = draw.placements ? draw.placements->data() : &fixed;
+		const Placement *const placements = draw.placements ? draw.placements->data() : &draw.placement;
 		const size_t count = draw.placements ? draw.placements->size() : 1;
 
 		for (size_t i = 0; i < count; i++)

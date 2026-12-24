@@ -18,8 +18,11 @@
 	//     direction: side of the object that the light is on. discs face exactly this way
 	//   "fixed": placed by hand. the draw only tells that the light is there:
 	//     position, direction, size, and for a rect the axis that its length is along
+	//   "neon tubes": the draws are the quads that the game draws for the glow of the neon tubes under a car. all cars can share
+	//     one light, its position, size and hue come from the quads. shape has to be rect, without a size:
+	//     direction: side of the tube that the light is on, in the space of the world
 	//
-	// for "objects" and "fixed":
+	// for all but "car lamps":
 	//   shape: disc or rect. disc if it is missing
 	//   size: diameter of a disc, or [length, width] of a rect in meters. optional for "objects"
 	//   offset: moves the light along its direction in meters, so that its own object doesn't block it
@@ -38,6 +41,17 @@
 			"down_angle" : 3,
 			"glow" : 1,
 			"mirror_glow" : 3,
+		},
+		{
+			"name" : "neon under the car",
+			"match" : [
+				{ "texture" : 6219324335668481499 },
+			],
+			"place" : "neon tubes",
+			"shape" : "rect",
+			"direction" : [0, 0, -1],
+			"color" : [1, 1, 1],
+			"intensity" : 0.5,
 		},
 	],
 }

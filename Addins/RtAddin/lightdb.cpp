@@ -51,6 +51,8 @@ namespace lightdb
 				return Place::Objects;
 			if (str == "fixed")
 				return Place::Fixed;
+			if (str == "neon tubes")
+				return Place::NeonTubes;
 			throw std::runtime_error("unknown place \"" + str + "\"");
 		}
 
@@ -143,6 +145,9 @@ namespace lightdb
 			{
 				throw std::runtime_error("only fixed lights can have \"position\" and \"axis\"");
 			}
+
+			if (light.place == Place::NeonTubes && (light.shape != Shape::Rect || has_size))
+				throw std::runtime_error("neon tubes have to be rects without \"size\"");
 		}
 
 		void add_light(Database &db, const Json &json)
