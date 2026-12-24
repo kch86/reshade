@@ -39,5 +39,18 @@
 			"glow" : 1,
 			"mirror_glow" : 3,
 		},
+		{
+			// a guess. they are off in the menus of the game, so there is nothing to compare them with yet
+			"name" : "tail light",
+			"match" : [
+				{ "constants" : 7097865312803593884 }, // glass of the lights, shared by all cars
+			],
+			"place" : "car lamps",
+			"end" : "rear",
+			"color" : [1.0, 0.04, 0.02],
+			"intensity" : 3,
+			"glow" : 1,
+			"mirror_glow" : 1,
+		},
 	],
 }
