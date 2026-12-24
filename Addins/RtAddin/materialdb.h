@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 #include <string>
+#include <utility>
+#include <vector>
 
 enum MaterialType : unsigned int;
 
@@ -26,6 +28,25 @@ namespace mtrldb
 		static const MaterialMapping& invalid();
 	};
 
+	// the raw material data in the vertex shader constants, in the order of MaterialMapping. missing ones are 0.
+	// the game shares most of these between all cars
+	struct MaterialConstants
+	{
+		float values[5][4] = {};
+	};
+
+	// what an entry matches on. a higher value is more specific than all the lower ones together
+	enum MatchField : uint32_t
+	{
+		MatchField_vs = 1 << 0,
+		MatchField_ps = 1 << 1,
+		MatchField_constants = 1 << 2,
+		MatchField_ib = 1 << 3,
+		MatchField_vb = 1 << 4,
+		MatchField_texture = 1 << 5,
+		MatchField_index_range = 1 << 6,
+	};
+
 	// everything that identifies a draw. the hashes are of the contents, 0 if unknown
 	struct DrawKey
 	{
@@ -34,9 +55,18 @@ namespace mtrldb
 		uint64_t vb = 0;
 		uint64_t ib = 0;
 		uint64_t texture = 0;
+		uint64_t constants = 0; // of the MaterialConstants
 		// the part of the index buffer, both in indices
 		uint32_t index_offset = 0;
 		uint32_t index_count = 0;
+	};
+
+	struct Match
+	{
+		DrawKey key;
+		uint32_t fields = 0; // MatchFields of the key that are used
+
+		bool matches(const DrawKey &draw) const;
 	};
 
 	struct MaterialDef
@@ -45,16 +75,35 @@ namespace mtrldb
 		MaterialType type;
 		// blended parts of the draws are headlights or glass, see get_material_type
 		bool glass_from_blend = false;
+		std::vector<Match> matches;
 	};
 
-	// replaces the current db. keeps it if the file has errors, they are written to the log
-	bool load_db(const char *file);
+	// all types with their name in the file
+	const std::vector<std::pair<const char *, MaterialType>> &get_material_types();
 
-	// most specific material that matches the draw, null if there is none. valid until the next load_db
+	// replaces the current db. keeps it if the file has errors, they are written to the log
+	// save_db also writes to source_file if it had the same contents
+	bool load_db(const std::string &file, const std::string &source_file = {});
+	// loads the same file again and drops all changes that were not saved
+	bool reload_db();
+
+	// writes the changes of set_material and remove_material to the file that was loaded.
+	// returns an error message, or an empty string
+	std::string save_db();
+	bool has_unsaved_changes();
+
+	// most specific material that matches the draw, null if there is none. valid until the next change to the db
 	const MaterialDef *find_material(const DrawKey &key);
 
-	// false if no entry matches on the texture, so DrawKey::texture doesn't have to be looked up
-	bool uses_textures();
+	const std::vector<MaterialDef> &get_materials();
+	// replaces a material, or adds a new one if the index is the number of materials.
+	// only changes the text of that entry, the rest of the file keeps its comments.
+	// returns an error message and changes nothing if it isn't valid, or an empty string
+	std::string set_material(size_t index, const MaterialDef &material);
+	void remove_material(size_t index);
+
+	// MatchFields that at least one entry uses. the others don't have to be looked up
+	uint32_t get_used_fields();
 
 	int get_wvp_offset(uint64_t vshash);
 	int get_albedo_tex_slot(uint64_t pshash);

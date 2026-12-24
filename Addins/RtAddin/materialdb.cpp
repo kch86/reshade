@@ -21,17 +21,6 @@ namespace mtrldb
 	{
 		using Json = rapidjson::Value;
 
-		// what an entry matches on. a higher value is more specific than all the lower ones together
-		enum MatchField : uint32_t
-		{
-			MatchField_vs = 1 << 0,
-			MatchField_ps = 1 << 1,
-			MatchField_ib = 1 << 2,
-			MatchField_vb = 1 << 3,
-			MatchField_texture = 1 << 4,
-			MatchField_index_range = 1 << 5,
-		};
-
 		struct VertexShaderLayout
 		{
 			int transform_slot = InvalidOffset;
@@ -51,23 +40,21 @@ namespace mtrldb
 			std::unordered_map<uint64_t, int> pixel_shader_albedo_slots;
 			std::vector<MaterialDef> materials;
 			std::vector<MatchGroup> groups; // most specific first
-			bool uses_textures = false;
+			uint32_t used_fields = 0;
+
+			// the file with all changes
+			std::string text;
 		};
 
 		Database s_db;
+		std::string s_path;
+		std::string s_source_path;
+		std::string s_saved_text; // contents of the file
+		bool s_unsaved_changes = false;
 
 		MaterialType get_enum(const std::string &str)
 		{
-			static constexpr std::pair<const char *, MaterialType> names[] = {
-				{ "standard", Material_Standard },
-				{ "additive", Material_Standard_Additive },
-				{ "coat", Material_Coat },
-				{ "glass", Material_Glass },
-				{ "headlight", Material_Headlight },
-				{ "emissive", Material_Emissive },
-			};
-
-			for (const auto &[name, type] : names)
+			for (const auto &[name, type] : get_material_types())
 			{
 				if (str == name)
 				{
@@ -143,6 +130,7 @@ namespace mtrldb
 			};
 			combine(MatchField_vs, key.vs);
 			combine(MatchField_ps, key.ps);
+			combine(MatchField_constants, key.constants);
 			combine(MatchField_ib, key.ib);
 			combine(MatchField_vb, key.vb);
 			combine(MatchField_texture, key.texture);
@@ -191,17 +179,16 @@ namespace mtrldb
 			}
 
 			const size_t index = db.materials.size();
-			db.materials.push_back(std::move(material));
-
 			for (const Json &match : get_array(json, "match").GetArray())
 			{
-				check_members(match, { "vs", "ps", "ib", "vb", "texture", "index_offset", "index_count" });
+				check_members(match, { "vs", "ps", "constants", "ib", "vb", "texture", "index_offset", "index_count" });
 
 				DrawKey key;
 				uint32_t fields = 0;
 				const std::pair<const char *, std::pair<MatchField, uint64_t *>> hashes[] = {
 					{ "vs", { MatchField_vs, &key.vs } },
 					{ "ps", { MatchField_ps, &key.ps } },
+					{ "constants", { MatchField_constants, &key.constants } },
 					{ "ib", { MatchField_ib, &key.ib } },
 					{ "vb", { MatchField_vb, &key.vb } },
 					{ "texture", { MatchField_texture, &key.texture } },
@@ -231,7 +218,8 @@ namespace mtrldb
 					throw std::runtime_error("an index range needs both \"index_offset\" and \"index_count\"");
 				}
 
-				db.uses_textures |= (fields & MatchField_texture) != 0;
+				db.used_fields |= fields;
+				material.matches.push_back({ key, fields });
 
 				if (fields == 0)
 					throw std::runtime_error("a match can't be empty");
@@ -243,6 +231,8 @@ namespace mtrldb
 				if (!group->entries.emplace(get_match_hash(key, fields), index).second)
 					throw std::runtime_error("another material already has the same match");
 			}
+
+			db.materials.push_back(std::move(material));
 		}
 
 		// the errors should say which entry they are about
@@ -264,13 +254,8 @@ namespace mtrldb
 			}
 		}
 
-		Database parse_db(const char *path)
+		Database parse_db(const std::string &contents)
 		{
-			std::ifstream file(path, std::ios::binary);
-			if (!file)
-				throw std::runtime_error("can't open the file");
-			const std::string contents((std::istreambuf_iterator<char>(file)), {});
-
 			rapidjson::Document json;
 			json.Parse<rapidjson::kParseCommentsFlag | rapidjson::kParseTrailingCommasFlag>(contents.c_str());
 			if (json.HasParseError())
@@ -286,8 +271,157 @@ namespace mtrldb
 			add_all(db, get_array(json, "materials"), "material", add_material);
 
 			std::sort(db.groups.begin(), db.groups.end(), [](const MatchGroup &a, const MatchGroup &b) { return a.fields > b.fields; });
+			db.text = contents;
 			return db;
 		}
+
+		bool read_file(const std::string &path, std::string &contents)
+		{
+			std::ifstream file(path, std::ios::binary);
+			if (!file)
+				return false;
+			contents.assign((std::istreambuf_iterator<char>(file)), {});
+			return true;
+		}
+
+		bool write_file(const std::string &path, const std::string &contents)
+		{
+			std::ofstream file(path, std::ios::binary);
+			file << contents;
+			file.close();
+			return !file.fail();
+		}
+
+		// where the material entries are in the text of the file
+		struct MaterialsText
+		{
+			struct Entry
+			{
+				size_t begin; // of the '{'
+				size_t end; // after the '}'
+			};
+			std::vector<Entry> entries;
+			size_t array_begin = 0; // after the '['
+			bool has_trailing_comma = false;
+		};
+
+		// rapidjson can't tell where a value is in the file, so look for the entries here. the text has to be valid
+		MaterialsText find_materials_text(const std::string &text)
+		{
+			MaterialsText result;
+			int depth = 0;
+			bool in_materials = false;
+			std::string last_string;
+
+			for (size_t i = 0; i < text.size(); i++)
+			{
+				const char c = text[i];
+				if (c == '/' && text[i + 1] == '/')
+				{
+					i = std::min(text.find('\n', i), text.size());
+				}
+				else if (c == '/' && text[i + 1] == '*')
+				{
+					i = std::min(text.find("*/", i + 2), text.size()) + 1;
+				}
+				else if (c == '"')
+				{
+					const size_t begin = ++i;
+					while (text[i] != '"')
+						i += text[i] == '\\' ? 2 : 1;
+					last_string = text.substr(begin, i - begin);
+				}
+				else if (c == '{' || c == '[')
+				{
+					depth++;
+					if (c == '[' && depth == 2 && last_string == "materials")
+					{
+						in_materials = true;
+						result.array_begin = i + 1;
+					}
+					else if (in_materials && depth == 3)
+					{
+						result.entries.push_back({ .begin = i });
+						result.has_trailing_comma = false;
+					}
+				}
+				else if (c == '}' || c == ']')
+				{
+					if (in_materials && depth == 3)
+						result.entries.back().end = i + 1;
+					else if (in_materials && depth == 2)
+						break;
+					depth--;
+				}
+				else if (c == ',' && in_materials && depth == 2)
+				{
+					result.has_trailing_comma = true;
+				}
+			}
+
+			return result;
+		}
+
+		std::string to_text(const MaterialDef &material, const char *newline)
+		{
+			std::string name;
+			for (const char c : material.name)
+			{
+				if (c == '"' || c == '\\')
+					name += '\\';
+				if (static_cast<unsigned char>(c) >= 0x20)
+					name += c;
+			}
+
+			const char *type_name = "";
+			for (const auto &[str, type] : get_material_types())
+			{
+				if (type == material.type)
+					type_name = str;
+			}
+
+			const std::string line = std::string(newline) + "\t\t\t";
+			std::string text = "{" + line + "\"name\" : \"" + name + "\"," + line + "\"match\" : [";
+			for (const Match &match : material.matches)
+			{
+				std::string fields;
+				auto add = [&](MatchField field, const char *field_name, uint64_t value) {
+					if ((match.fields & field) != 0)
+						fields += (fields.empty() ? "\"" : ", \"") + std::string(field_name) + "\" : " + std::to_string(value);
+				};
+				add(MatchField_vs, "vs", match.key.vs);
+				add(MatchField_ps, "ps", match.key.ps);
+				add(MatchField_constants, "constants", match.key.constants);
+				add(MatchField_vb, "vb", match.key.vb);
+				add(MatchField_ib, "ib", match.key.ib);
+				add(MatchField_texture, "texture", match.key.texture);
+				add(MatchField_index_range, "index_offset", match.key.index_offset);
+				add(MatchField_index_range, "index_count", match.key.index_count);
+				text += line + "\t{ " + fields + " },";
+			}
+			text += line + "]," + line + "\"type\" : \"" + type_name + "\",";
+			if (material.glass_from_blend)
+				text += line + "\"glass_from_blend\" : true,";
+			return text + newline + "\t\t}";
+		}
+	}
+
+	const std::vector<std::pair<const char *, MaterialType>> &get_material_types()
+	{
+		static const std::vector<std::pair<const char *, MaterialType>> types = {
+			{ "standard", Material_Standard },
+			{ "additive", Material_Standard_Additive },
+			{ "coat", Material_Coat },
+			{ "glass", Material_Glass },
+			{ "headlight", Material_Headlight },
+			{ "emissive", Material_Emissive },
+		};
+		return types;
+	}
+
+	bool Match::matches(const DrawKey &draw) const
+	{
+		return get_match_hash(key, fields) == get_match_hash(draw, fields);
 	}
 
 	const MaterialMapping& MaterialMapping::invalid()
@@ -296,16 +430,29 @@ namespace mtrldb
 		return ret;
 	}
 
-	bool load_db(const char *path)
+	bool load_db(const std::string &path, const std::string &source_path)
+	{
+		s_path = path;
+		s_source_path = source_path;
+		return reload_db();
+	}
+
+	bool reload_db()
 	{
 		try
 		{
-			s_db = parse_db(path);
+			std::string text;
+			if (!read_file(s_path, text))
+				throw std::runtime_error("can't open the file");
+
+			s_db = parse_db(text);
+			s_saved_text = text;
+			s_unsaved_changes = false;
 			return true;
 		}
 		catch (const std::exception &e)
 		{
-			reshade::log_message(1, (std::string("material db ") + path + ": " + e.what()).c_str());
+			reshade::log_message(1, ("material db " + s_path + ": " + e.what()).c_str());
 			return false;
 		}
 	}
@@ -323,9 +470,109 @@ namespace mtrldb
 		return nullptr;
 	}
 
-	bool uses_textures()
+	std::string save_db()
 	{
-		return s_db.uses_textures;
+		std::string error;
+		if (!write_file(s_path, s_db.text))
+			error = "can't write " + s_path;
+		else
+			s_unsaved_changes = false;
+
+		if (error.empty() && !s_source_path.empty())
+		{
+			std::string source_text;
+			if (!read_file(s_source_path, source_text) || source_text != s_saved_text)
+				error = "saved, but not to " + s_source_path + ", because it's different from the file that was loaded";
+			else if (!write_file(s_source_path, s_db.text))
+				error = "saved, but can't write " + s_source_path;
+		}
+
+		if (!s_unsaved_changes)
+			s_saved_text = s_db.text;
+		if (!error.empty())
+			reshade::log_message(1, ("material db: " + error).c_str());
+		return error;
+	}
+
+	bool has_unsaved_changes()
+	{
+		return s_unsaved_changes;
+	}
+
+	const std::vector<MaterialDef> &get_materials()
+	{
+		return s_db.materials;
+	}
+
+	std::string set_material(size_t index, const MaterialDef &material)
+	{
+		std::string text = s_db.text;
+		const char *newline = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+		const std::string entry = to_text(material, newline);
+
+		// nothing can be edited if the file couldn't be loaded
+		if (text.empty())
+			return "the material db is not loaded, see the log";
+
+		const MaterialsText materials = find_materials_text(text);
+		if (index < materials.entries.size())
+		{
+			const MaterialsText::Entry &old = materials.entries[index];
+			text.replace(old.begin, old.end - old.begin, entry);
+		}
+		else
+		{
+			// the last entry can have a comment behind its comma, so the new one goes directly behind the '}'
+			const bool first = materials.entries.empty();
+			const size_t pos = first ? materials.array_begin : materials.entries.back().end;
+			const bool needs_comma = first || !materials.has_trailing_comma;
+			text.insert(pos, std::string(first ? "" : ",") + newline + "\t\t" + entry + (first && needs_comma ? "," : ""));
+		}
+
+		// parsing it again also checks it
+		try
+		{
+			s_db = parse_db(text);
+			s_unsaved_changes = true;
+			return {};
+		}
+		catch (const std::exception &e)
+		{
+			return e.what();
+		}
+	}
+
+	void remove_material(size_t index)
+	{
+		std::string text = s_db.text;
+		const MaterialsText materials = find_materials_text(text);
+		if (index >= materials.entries.size())
+			return;
+
+		size_t begin = materials.entries[index].begin;
+		size_t end = materials.entries[index].end;
+		if (index + 1 < materials.entries.size() || materials.has_trailing_comma)
+		{
+			// up to and with the comma. there can only be whitespace or comments in front of it
+			while (text[end] != ',')
+			{
+				if (text[end] == '/')
+					end = text[end + 1] == '/' ? text.find('\n', end) : text.find("*/", end + 2) + 1;
+				end++;
+			}
+			end++;
+		}
+		while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t' || text[begin - 1] == '\r' || text[begin - 1] == '\n'))
+			begin--;
+		text.erase(begin, end - begin);
+
+		s_db = parse_db(text);
+		s_unsaved_changes = true;
+	}
+
+	uint32_t get_used_fields()
+	{
+		return s_db.used_fields;
 	}
 
 	int get_wvp_offset(uint64_t vshash)

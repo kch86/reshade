@@ -10,6 +10,7 @@
 #include <unordered_set>
 #include <vector>
 #include <span>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -222,6 +223,8 @@ namespace
 		TextureBindings bindings;
 		StreamData stream_data;
 		Material mtrl;
+		mtrldb::MaterialConstants mtrl_constants; // only filled in if needs_draw_key_field(MatchField_constants)
+		bool has_mtrl_constants = false;
 		XMMATRIX wvp = XMMatrixIdentity();
 
 		pipeline vs = {};
@@ -418,6 +421,12 @@ static uint64_t find_content_hash(uint64_t handle)
 	return iter != s_content_hashes.end() ? iter->second.get() : 0;
 }
 
+// true if the field of the DrawKey has to be filled in. the others are left at 0 to save time
+static bool needs_draw_key_field(mtrldb::MatchField field)
+{
+	return (mtrldb::get_used_fields() & field) != 0;
+}
+
 static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_texture, uint32_t index_count, uint32_t index_offset)
 {
 	return {
@@ -425,7 +434,8 @@ static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_tex
 		.ps = find_hash(s_ps_hash_map, frame.ps.handle),
 		.vb = find_content_hash(frame.stream_data.pos.res.handle),
 		.ib = find_content_hash(frame.stream_data.index.res.handle),
-		.texture = mtrldb::uses_textures() ? find_content_hash(albedo_texture) : 0,
+		.texture = needs_draw_key_field(mtrldb::MatchField_texture) ? find_content_hash(albedo_texture) : 0,
+		.constants = frame.has_mtrl_constants ? hash::hash(&frame.mtrl_constants, sizeof(frame.mtrl_constants)) : 0,
 		.index_offset = index_offset,
 		.index_count = index_count,
 	};
@@ -1372,6 +1382,7 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 
 		// extract material data from vertex constants
 		s_frame_state.mtrl = {};
+		s_frame_state.has_mtrl_constants = false;
 		{
 			assert(s_vs_hash_map.contains(s_frame_state.vs.handle));
 			const uint64_t hash = s_vs_hash_map[s_frame_state.vs.handle];
@@ -1389,6 +1400,20 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 
 					return default_value;
 				};
+
+				if (needs_draw_key_field(mtrldb::MatchField_constants))
+				{
+					const int offsets[] = {
+						mtrlmap.diffuse_offset, mtrlmap.specular_offset, mtrlmap.specular_power_offset, mtrlmap.env_power_offset, mtrlmap.min_spec_offset
+					};
+					static_assert(sizeof(offsets) / sizeof(int) * sizeof(XMVECTOR) == sizeof(mtrldb::MaterialConstants));
+					for (int i = 0; i < ARRAYSIZE(offsets); i++)
+					{
+						const XMVECTOR value = get_elem(offsets[i], XMVectorZero());
+						memcpy(s_frame_state.mtrl_constants.values[i], &value, sizeof(value));
+					}
+					s_frame_state.has_mtrl_constants = true;
+				}
 
 				const float default_roughness = 0.8f;
 				auto get_roughness = [=](XMVECTOR spec_power) {
@@ -2410,7 +2435,9 @@ static void do_init()
 {
 	s_bvh_manager.init();
 
-	mtrldb::load_db("mtrldb.json");
+	// the build copies the file from the source directory, so changes have to be saved there too
+	const std::filesystem::path source_path = std::filesystem::path(__FILE__).replace_filename("mtrldb.json");
+	mtrldb::load_db("mtrldb.json", source_path.is_absolute() ? source_path.string() : "");
 }
 
 static void do_shutdown()
