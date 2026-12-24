@@ -169,23 +169,28 @@ float g_smith(float roughness, float NoX)
 	return 2.0 * NoX * rcp_safe(a);
 }
 
-float g_smith_ggx(Brdf brdf)
+// Smith ggx visibility: G1(NoV) * G1(NoL) / (4 * NoV * NoL)
+// the NoX in each G1 numerator cancels the denominator, so this is safe at grazing angles
+float v_smith_ggx(Brdf brdf)
 {
-	return g_smith_ggx(brdf.alpha, brdf.n_dot_v) * g_smith_ggx(brdf.alpha, brdf.n_dot_l);
+	const float a2 = brdf.alpha2;
+	const float v = brdf.n_dot_v + sqrt(a2 + (1.0 - a2) * brdf.n_dot_v * brdf.n_dot_v);
+	const float l = brdf.n_dot_l + sqrt(a2 + (1.0 - a2) * brdf.n_dot_l * brdf.n_dot_l);
+	return rcp(v * l);
 }
 
 float diffuse_brdf_burley(Brdf brdf)
 {
 	const float fd90 = 0.5 + 2.0 * brdf.roughness * brdf.l_dot_h * brdf.l_dot_h;
-	return f_schlick(1.0, fd90, brdf.n_dot_l) * f_schlick(1.0, fd90, brdf.n_dot_v);
+	return f_schlick(1.0, fd90, brdf.n_dot_l) * f_schlick(1.0, fd90, brdf.n_dot_v) * M_INV_PI;
 }
 
 float3 specular_brdf_ggx(Brdf brdf)
 {
 	float d = d_ggx(brdf);
-	float g = g_smith_ggx(brdf);
+	float v = v_smith_ggx(brdf);
 
-	return d * g * brdf.F;
+	return d * v * brdf.F;
 }
 
 // Shlick's approximation for Ross BRDF - makes Fresnel converge to less than 1.0 when NoV is low
@@ -218,6 +223,13 @@ float3 ambient_brdf(Material mtrl, float3 N, float3 V, bool approximate = false)
 	float3 ambBRDF = albedo * (1.0 - Fenv) + Fenv;
 
 	return ambBRDF;
+}
+
+// fraction of light that is not reflected by the specular lobe and is left for diffuse
+float3 diffuse_transmission(Material mtrl, float3 normal, float3 V)
+{
+	const float3 f0 = specular_f0(mtrl.base_color, mtrl.metalness);
+	return 1.0 - enironment_term_ross(f0, saturate(dot(normal, V)), mtrl.roughness);
 }
 
 float estimate_specular_probability_ross(Material mtrl, float3 normal, float3 V)

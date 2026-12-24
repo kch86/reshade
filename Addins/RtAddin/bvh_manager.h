@@ -115,6 +115,10 @@ public:
 		DirectX::XMMATRIX prev_transform;
 		Material mtrl;
 		uint32_t last_visible;
+		// transform holds the wvp when the draw is recorded and is replaced by the world matrix in build_tlas
+		bool transform_is_world = false;
+		// prev_transform holds last frame's world matrix. false for new or reappearing instances
+		bool has_prev_transform = false;
 	};
 
 	struct GeometryState

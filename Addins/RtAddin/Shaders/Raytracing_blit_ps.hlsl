@@ -7,7 +7,8 @@ float4 blit_ps(in float4 position : SV_Position, in float2 texcoord : TEXCOORD0)
 {
 	uint width, height;
 	texture.GetDimensions(width, height);
-	uint2 index = uint2(texcoord * float2(width, height) + 0.5);
+	// texcoord is already at the pixel center
+	uint2 index = uint2(texcoord * float2(width, height));
 
 	//TODO: exposure and tone mapping
 	float3 color = texture[index].rgb;

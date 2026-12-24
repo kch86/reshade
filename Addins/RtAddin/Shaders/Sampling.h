@@ -116,6 +116,13 @@ float3 sample_sphere(float2 u)
 	return float3(x, y, z);
 }
 
+float2 sample_disk(float2 u)
+{
+	const float r = sqrt(u.x);
+	const float phi = 2.0 * M_PI * u.y;
+	return r * float2(cos(phi), sin(phi));
+}
+
 float3 sample_hemisphere_cosine_fast(float2 u, float3 n)
 {
 	return normalize(n + sample_sphere(u));

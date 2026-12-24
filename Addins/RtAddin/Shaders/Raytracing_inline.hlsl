@@ -183,7 +183,8 @@ float4 fetchTexture(RtInstanceAttachments att, float2 uv)
 	uint width, height;
 	tex0.GetDimensions(width, height);
 
-	uint2 index = uint2(uv * float2(width, height) + 0.5);
+	// uv is in [0, 1], clamp since uv == 1 would read past the last texel
+	uint2 index = min(uint2(uv * float2(width, height)), uint2(width, height) - 1);
 
 	float4 texcolor = tex0[index];
 	texcolor.rgb = to_linear_from_srgb(texcolor.rgb);
@@ -315,6 +316,13 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	// clamp to [.1, .9]
 	mtrl.roughness = clamp(roughness, 0.05, 0.95);
 
+	if (g_constants.furnace)
+	{
+		mtrl.tint = 1.0;
+		mtrl.base_color = 1.0;
+		mtrl.emissive = 0.0;
+	}
+
 	return mtrl;
 }
 
@@ -444,7 +452,9 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V)
 {
 	Light light;
 	light.dir = g_constants.sunDirection;
-	light.color = float3(1.0.xxx) * g_constants.sunIntensity;
+	// sunIntensity is the radiance leaving a white diffuse surface that faces the sun.
+	// the matching irradiance is pi times that, which cancels the 1/pi in the diffuse brdf
+	light.color = float3(1.0.xxx) * g_constants.sunIntensity * M_PI;
 
 	float NoL = dot(surface.shading_normal, light.dir);
 
@@ -456,11 +466,11 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V)
 	brdf.n_dot_l = saturate(NoL);
 	brdf.l_dot_h = saturate(dot(brdf.L, brdf.H));
 	brdf.n_dot_h = saturate(dot(brdf.N, brdf.H));
-	brdf.n_dot_v = dot(brdf.N, brdf.V);
+	brdf.n_dot_v = saturate(dot(brdf.N, brdf.V));
 	brdf.roughness = mtrl.roughness;
 	brdf.alpha = pow2(brdf.roughness);
 	brdf.alpha2 = pow2(brdf.alpha);
-	brdf.diffuse_reflectance = diffuse_reflectance(mtrl.base_color, mtrl.metalness);
+	brdf.diffuse_reflectance = diffuse_reflectance(mtrl.base_color, mtrl.metalness) * diffuse_transmission(mtrl, brdf.N, brdf.V);
 	brdf.specular_f0 = specular_f0(mtrl.base_color, mtrl.metalness);
 
 	const float3 spec_f90 = specular_f90(brdf.specular_f0);
@@ -494,7 +504,7 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface
 	if(shade.attenuation > 0.0 && shadow)
 	{
 		float3x3 basis = create_basis_fast(g_constants.sunDirection); // TODO: move to CB
-		const float2 xy = rng.gen() * g_constants.sunRadius;
+		const float2 xy = sample_disk(rng.gen()) * g_constants.sunRadius;
 		float3 sunDirection = normalize(basis[0] * xy.x + basis[1] * xy.y + basis[2]);
 
 		ray.Direction = normalize(sunDirection);
@@ -529,12 +539,18 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, inout Rng rng)
 
 float3 get_sky(float3 dir)
 {
+	if (g_constants.furnace)
+		return 1.0;
+
 	const float3 high = float3(0.1, 0.1, 0.25);
 	const float3 low = float3(0.2, 0.2, 0.25);
 	return lerp(low, high, saturate(dir.z)) * 1.0;
 }
 
-float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout Rng rng)
+// highest roughness that a rough bounce can force onto the surfaces that follow it
+#define PATH_REGULARIZATION_ROUGHNESS 0.5
+
+float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout float path_roughness, inout Rng rng)
 {
 	// do multiple importance sampling
 	// choose spec or diffuse ray based on estimated specular strength
@@ -551,13 +567,15 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		// do anisotropic ray generation
 		SpecularRay spec_ray = get_specular_ray_vndf_ggx(rng.gen(), mtrl, surface.shading_normal, V);
 		throughput *= spec_ray.weight;
+		path_roughness = max(path_roughness, mtrl.roughness);
 		ray_dir = spec_ray.dir;
 	}
 	else
 	{
 		//diffuse ray
 		throughput *= rcp(1.0 - brdf_prob);
-		throughput *= shade.diffuse_reflectance; //weight by NoL and 1-F?
+		throughput *= shade.diffuse_reflectance; // includes 1-F, NoL cancels with the cosine pdf
+		path_roughness = 1.0;
 		ray_dir = get_diffuse_ray(rng.gen(), surface.geom_normal);
 	}
 #else
@@ -572,13 +590,15 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		// do anisotropic ray generation
 		SpecularRay spec_ray = get_specular_ray_simple(V, surface.shading_normal, ray_dir, mtrl.roughness, shade.specular_reflectance);
 		throughput *= spec_ray.weight;
+		path_roughness = max(path_roughness, mtrl.roughness);
 		ray_dir = spec_ray.dir;
 	}
 	else
 	{
 		//diffuse ray
 		throughput *= rcp(1.0 - brdf_prob);
-		throughput *= shade.diffuse_reflectance; //weight by NoL and 1-F?
+		throughput *= shade.diffuse_reflectance; // includes 1-F, NoL cancels with the cosine pdf
+		path_roughness = 1.0;
 	}
 #endif
 
@@ -613,6 +633,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 #if EXTRACT_PRIMARY
 	float3 total_radiance = primaryShade.radiance + primaryShade.mtrl.emissive;
 	float3 throughput = 1.0;
+	float path_roughness = 0.0;
 
 	float bounce_boost = 1.0;
 
@@ -643,7 +664,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			is_transmission = !is_reflection;
 
 			const float3 glass_tint = saturate(shade.mtrl.tint * 2.0 + 0.2);
-			transmission = glass_tint;
+			transmission = glass_tint * Tp;
 		}
 		else if (shade.mtrl.type == Material_Standard_Additive)
 		{
@@ -663,12 +684,13 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 #endif
 		{
 			ray.Origin = get_ray_origin_offset(ray, shade.surface);
-			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, rng);
+			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, rng);
 			throughput *= rcp(reflect_pdf);
 		}
 
 		Visitor::rng = rng;
 		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
+		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
 
 		if (hit.hitT < 0.0)
 		{
@@ -678,6 +700,11 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		}
 
 		fetchMaterialAndSurface(ray, hit, shade.mtrl, shade.surface);
+
+		// a sharp sun highlight seen through a rough bounce is almost never sampled and shows up as fireflies.
+		// blur it instead. mirror-like bounces keep path_roughness low, so highlights in reflections stay sharp
+		shade.mtrl.roughness = max(shade.mtrl.roughness, min(path_roughness, PATH_REGULARIZATION_ROUGHNESS));
+
 		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, rng);
 
 		//shade = shade_ray(ray, hit, rng);
@@ -689,8 +716,9 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		// russian roulette. if expected lum is low, randomly kill
 		// even though not all paths take this, it does help perf
 		{
-			const float kill = get_luminance(throughput);
-			if (rng.gen().x > kill)
+			// clamp to 1, otherwise paths with throughput > 1 always survive but still get scaled down
+			const float kill = saturate(get_luminance(throughput));
+			if (rng.gen().x >= kill)
 				break;
 
 			// mul throughput by the pdf of the decision
@@ -700,6 +728,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 #else
 	float3 total_radiance = 0.0;
 	float3 throughput = 1.0;
+	float path_roughness = 0.0;
 
 	float bounce_boost = 1.0;
 
@@ -721,8 +750,8 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		if (vertex > 1)
 		{
-			const float kill = get_luminance(throughput);
-			if (rng.gen().x > kill)
+			const float kill = saturate(get_luminance(throughput));
+			if (rng.gen().x >= kill)
 				break;
 
 			// throughput by the pdf of the decision
@@ -731,7 +760,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		const float3 V = -ray.Direction;
 		ray.Origin = get_ray_origin_offset(ray, shade.surface);
-		ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, rng);
+		ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, rng);
 	}
 #endif
 
@@ -844,7 +873,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 	{
 		//get far end of the ray
 
-		float2 d = (((float2)tid.xy / float2(width, height)) * 2.f - 1.f);
+		float2 d = ((((float2)tid.xy + 0.5) / float2(width, height)) * 2.f - 1.f);
 		float4 ndc = float4(d.x, -d.y, 1.0, 1.0);
 		float4 worldpos = mul(ndc, g_constants.viewMatrix);
 		worldpos.xyz /= worldpos.w;
@@ -879,6 +908,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 		// send a primary ray, ignoring transparent geo, but include alpha-tested geo
 		Visitor::rng = rng;
 		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
+		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
 
 		float3 mv = 0.0;
 		if (hit.hitT >= 0.0)
@@ -900,6 +930,9 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 		}
 		else
 		{
+			if (g_constants.furnace)
+				radiance = get_sky(ray.Direction);
+
 			//sample sky?
 			//radiance = g_spec_cube.SampleLevel(g_cube_sampler, ray.Direction, 0);
 		}

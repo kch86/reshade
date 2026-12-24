@@ -289,7 +289,7 @@ namespace
 	float s_ui_sun_elevation = 0.0f;
 	float s_ui_sun_intensity = 2.0f;
 	float s_ui_sun_radius = 0.1f;
-	float s_ui_bounce_boost = 1.0f;
+	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	float s_ui_max_t = 4000.0f;
 	int s_ui_drawCallBegin = 0;
 	int s_ui_drawCallEnd = 4095;
@@ -303,6 +303,7 @@ namespace
 	bool s_ui_enable = true;
 	bool s_ui_pause = false;
 	bool s_ui_render_before_ui = true;
+	bool s_ui_furnace = false;
 
 	uint32_t s_mouse_x = 0;
 	uint32_t s_mouse_y = 0;
@@ -389,8 +390,12 @@ MaterialType get_material_type(FrameState frame, int index_count, int index_offs
 	{
 		const uint64_t vbhash = s_vb_hash_map[frame.stream_data.pos.res.handle];
 		const uint64_t ibhash = s_ib_hash_map[frame.stream_data.index.res.handle];
-		type = mtrldb::get_submesh_material(type, vbhash, ibhash, index_count, index_offset);
-	}	
+		if (const auto submesh_type = mtrldb::get_submesh_material(vbhash, ibhash, index_count, index_offset))
+		{
+			// explicitly tagged, don't let the blend state detection below change it
+			return *submesh_type;
+		}
+	}
 
 	if (type == Material_Coat)
 	{
@@ -409,7 +414,7 @@ MaterialType get_material_type(FrameState frame, int index_count, int index_offs
 			}
 		}		
 	}
-	else if(frame.blend_enable)
+	else if (type == Material_Standard && frame.blend_enable)
 	{
 		if (frame.dst_blend == blend_factor::one)
 		{
@@ -1027,6 +1032,10 @@ static void on_destroy_resource(device *device, resource handle)
 
 	//assert(s_resources.find(handle.handle) != s_resources.end());
 	s_resources.erase(handle.handle);
+
+	// handles get reused, a stale hash would match the new buffer to the old buffer's material
+	s_vb_hash_map.erase(handle.handle);
+	s_ib_hash_map.erase(handle.handle);
 
 	auto iter = s_shadow_resources.find(handle.handle);
 	if (iter != s_shadow_resources.end())
@@ -1878,6 +1887,13 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.frameIndex = s_frame_id;
 	cb.bounceBoost = s_ui_bounce_boost;
 	cb.max_t = s_ui_max_t;
+	cb.furnace = s_ui_furnace;
+	if (s_ui_furnace)
+	{
+		// only the uniform sky lights the scene
+		cb.sunIntensity = 0.0f;
+		cb.bounceBoost = 0.0f;
+	}
 
 	auto get_srv = [&](scopedresourceview &srv)
 	{
@@ -2160,6 +2176,13 @@ static void draw_ui(reshade::api::effect_runtime *)
 	}	
 
 	ImGui::Checkbox("Enable Transparent", &s_ui_transparent_enable);
+
+	// energy check: nothing should be brighter than the background.
+	// closed areas get darker when paths run out, raise the path count to rule that out
+	if (ImGui::Checkbox("Furnace Test", &s_ui_furnace))
+	{
+		s_frame_id = 0;
+	}
 
 	ImGui::SliderFloat("Sun Azimuth: ", &s_ui_sun_azimuth, 0.0f, 360.0f);
 	ImGui::SliderFloat("Sun Elevation: ", &s_ui_sun_elevation, -90.0f, 90.0f);

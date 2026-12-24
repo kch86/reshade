@@ -115,7 +115,8 @@ struct RtConstants
 	uint debugChannel;
 
 	float max_t;
-	uint3 pad;
+	uint furnace; // white surfaces under uniform white light
+	uint2 pad;
 };
 
 #endif
