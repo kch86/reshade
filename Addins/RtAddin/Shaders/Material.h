@@ -20,6 +20,7 @@ struct Material
 	float3 emissive;
 	float metalness;
 	float roughness;
+	float transmission_roughness; // of the light that goes through, 0 is clear
 	float opacity;
 	MaterialType type;
 	bool opaque;

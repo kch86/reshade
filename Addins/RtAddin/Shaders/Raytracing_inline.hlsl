@@ -337,6 +337,15 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	// clamp to [.1, .9]
 	mtrl.roughness = clamp(roughness, 0.05, 0.95);
 
+	// the glass of the lights is black, with its pattern in alpha: clear parts are at 119, frosted lines go up to 255
+	mtrl.transmission_roughness = 0.0;
+	if (data.mtrl == Material_Headlight)
+	{
+		const float clear_alpha = 120.0 / 255.0;
+		const float max_frost_roughness = 0.7;
+		mtrl.transmission_roughness = max_frost_roughness * saturate((textureAlbedo.a - clear_alpha) / (1.0 - clear_alpha));
+	}
+
 	if (g_constants.furnace)
 	{
 		mtrl.tint = 1.0;
@@ -726,6 +735,13 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			float3 N = -shade.surface.shading_normal;
 			ray.Origin = get_ray_origin_offset(ray, shade.surface.pos, N);
 			ray = get_refraction_ray(ray, shade.surface, shade.mtrl, V, throughput, rng);
+
+			if (shade.mtrl.transmission_roughness > 0.0)
+			{
+				// frosted glass scatters what goes through. same approximation as in get_specular_ray_simple
+				ray.Direction = normalize(lerp(ray.Direction, get_diffuse_ray(rng.gen(), N), pow2(shade.mtrl.transmission_roughness)));
+				path_roughness = max(path_roughness, shade.mtrl.transmission_roughness);
+			}
 			throughput *= rcp(1.0 - reflect_pdf);
 			throughput *= transmission;
 
