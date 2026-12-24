@@ -316,6 +316,13 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	// clamp to [.1, .9]
 	mtrl.roughness = clamp(roughness, 0.05, 0.95);
 
+	if (g_constants.furnace)
+	{
+		mtrl.tint = 1.0;
+		mtrl.base_color = 1.0;
+		mtrl.emissive = 0.0;
+	}
+
 	return mtrl;
 }
 
@@ -532,6 +539,9 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, inout Rng rng)
 
 float3 get_sky(float3 dir)
 {
+	if (g_constants.furnace)
+		return 1.0;
+
 	const float3 high = float3(0.1, 0.1, 0.25);
 	const float3 low = float3(0.2, 0.2, 0.25);
 	return lerp(low, high, saturate(dir.z)) * 1.0;
@@ -906,6 +916,9 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 		}
 		else
 		{
+			if (g_constants.furnace)
+				radiance = get_sky(ray.Direction);
+
 			//sample sky?
 			//radiance = g_spec_cube.SampleLevel(g_cube_sampler, ray.Direction, 0);
 		}
