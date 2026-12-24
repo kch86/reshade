@@ -7,7 +7,6 @@
 #include <d3d9/d3d9on12_device.hpp>
 
 #include "Shaders\RaytracingHlslCompat.h"
-#include "CompiledShaders\Raytracing.hlsl.h"
 #include "raytracing.h"
 #include "profiling.h"
 
