@@ -42,6 +42,94 @@
 			"glow" : 1,
 			"mirror_glow" : 3,
 		},
+		// the garage. its geometry is in the space of the world, so the positions are too. the draws of the lamps and the strip
+		// also have large glow quads in them, so they can't be used to find the size of the light
+		{
+			"name" : "street lamp",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
+			],
+			"place" : "fixed",
+			"position" : [-3.61, 12.48, 3.33],
+			"direction" : [0, 0, -1],
+			"size" : 0.15,
+			"color" : [0.85, 0.9, 1.0],
+			"intensity" : 40,
+			"inner_angle" : 35,
+			"outer_angle" : 65,
+		},
+		{
+			"name" : "lamp at the end of the garage strip",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
+			],
+			"place" : "fixed",
+			"position" : [2.55, 32.64, 4.48],
+			"direction" : [0, 0, -1],
+			"size" : 0.15,
+			"color" : [0.85, 0.9, 1.0],
+			"intensity" : 40,
+			"inner_angle" : 35,
+			"outer_angle" : 65,
+		},
+		{
+			// the white part of the strip, shines away from the building
+			"name" : "garage strip above the door",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [4.525, 29.2, 3.95],
+			"direction" : [-0.905, -0.425, -1],
+			"axis" : [-0.425, 0.905, 0],
+			"size" : [9.39, 0.08],
+			"color" : [1.0, 0.8, 0.8],
+			"intensity" : 20,
+		},
+		{
+			"name" : "garage strip around the corner",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [9.85, 24.555, 3.95],
+			"direction" : [-0.084, -0.996, -1],
+			"axis" : [0.996, -0.084, 0],
+			"size" : [6.52, 0.08],
+			"color" : [1.0, 0.8, 0.8],
+			"intensity" : 14,
+		},
+		{
+			// the red on the walls is baked into their vertex colors in the game. there is no red lamp that it comes from
+			"name" : "red light on the garage door",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [4.525, 29.2, 3.9],
+			"direction" : [0.905, 0.425, -1],
+			"axis" : [-0.425, 0.905, 0],
+			"size" : [9.39, 0.08],
+			"color" : [1.0, 0.06, 0.06],
+			"intensity" : 20,
+		},
+		{
+			"name" : "red light around the corner of the garage",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [9.85, 24.555, 3.9],
+			"direction" : [0.084, 0.996, -1],
+			"axis" : [0.996, -0.084, 0],
+			"size" : [6.52, 0.08],
+			"color" : [1.0, 0.06, 0.06],
+			"intensity" : 14,
+		},
 		{
 			"name" : "neon under the car",
 			"match" : [
