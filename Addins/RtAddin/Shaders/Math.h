@@ -89,4 +89,22 @@ float3 rotatePoint(float4 q, float3 v)
 	return 2.0f * dot(qAxis, v) * qAxis + (q.w * q.w - dot(qAxis, qAxis)) * v + 2.0f * q.w * cross(qAxis, v);
 }
 
+// octahedral mapping of a unit vector to [0, 1], to store a normal in two unorm channels
+float2 encode_normal(float3 n)
+{
+	n /= abs(n.x) + abs(n.y) + abs(n.z);
+	const float2 folded = (1.0 - abs(n.yx)) * float2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+	return (n.z >= 0.0 ? n.xy : folded) * 0.5 + 0.5;
+}
+
+float3 decode_normal(float2 e)
+{
+	e = e * 2.0 - 1.0;
+	float3 n = float3(e, 1.0 - abs(e.x) - abs(e.y));
+	const float t = saturate(-n.z);
+	n.x += n.x >= 0.0 ? -t : t;
+	n.y += n.y >= 0.0 ? -t : t;
+	return normalize(n);
+}
+
 #endif //COMMON_HLSL
