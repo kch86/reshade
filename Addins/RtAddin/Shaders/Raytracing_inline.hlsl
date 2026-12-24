@@ -691,8 +691,9 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		// russian roulette. if expected lum is low, randomly kill
 		// even though not all paths take this, it does help perf
 		{
-			const float kill = get_luminance(throughput);
-			if (rng.gen().x > kill)
+			// clamp to 1, otherwise paths with throughput > 1 always survive but still get scaled down
+			const float kill = saturate(get_luminance(throughput));
+			if (rng.gen().x >= kill)
 				break;
 
 			// mul throughput by the pdf of the decision
@@ -723,8 +724,8 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		if (vertex > 1)
 		{
-			const float kill = get_luminance(throughput);
-			if (rng.gen().x > kill)
+			const float kill = saturate(get_luminance(throughput));
+			if (rng.gen().x >= kill)
 				break;
 
 			// throughput by the pdf of the decision
