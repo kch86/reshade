@@ -462,7 +462,7 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V)
 	brdf.roughness = mtrl.roughness;
 	brdf.alpha = pow2(brdf.roughness);
 	brdf.alpha2 = pow2(brdf.alpha);
-	brdf.diffuse_reflectance = diffuse_reflectance(mtrl.base_color, mtrl.metalness);
+	brdf.diffuse_reflectance = diffuse_reflectance(mtrl.base_color, mtrl.metalness) * diffuse_transmission(mtrl, brdf.N, brdf.V);
 	brdf.specular_f0 = specular_f0(mtrl.base_color, mtrl.metalness);
 
 	const float3 spec_f90 = specular_f90(brdf.specular_f0);
@@ -559,7 +559,7 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 	{
 		//diffuse ray
 		throughput *= rcp(1.0 - brdf_prob);
-		throughput *= shade.diffuse_reflectance; //weight by NoL and 1-F?
+		throughput *= shade.diffuse_reflectance; // includes 1-F, NoL cancels with the cosine pdf
 		ray_dir = get_diffuse_ray(rng.gen(), surface.geom_normal);
 	}
 #else
@@ -580,7 +580,7 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 	{
 		//diffuse ray
 		throughput *= rcp(1.0 - brdf_prob);
-		throughput *= shade.diffuse_reflectance; //weight by NoL and 1-F?
+		throughput *= shade.diffuse_reflectance; // includes 1-F, NoL cancels with the cosine pdf
 	}
 #endif
 

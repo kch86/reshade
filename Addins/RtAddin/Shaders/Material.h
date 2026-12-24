@@ -225,6 +225,13 @@ float3 ambient_brdf(Material mtrl, float3 N, float3 V, bool approximate = false)
 	return ambBRDF;
 }
 
+// fraction of light that is not reflected by the specular lobe and is left for diffuse
+float3 diffuse_transmission(Material mtrl, float3 normal, float3 V)
+{
+	const float3 f0 = specular_f0(mtrl.base_color, mtrl.metalness);
+	return 1.0 - enironment_term_ross(f0, saturate(dot(normal, V)), mtrl.roughness);
+}
+
 float estimate_specular_probability_ross(Material mtrl, float3 normal, float3 V)
 {
 	float3 albedo = diffuse_reflectance(mtrl.base_color, mtrl.metalness);
