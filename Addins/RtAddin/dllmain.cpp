@@ -406,55 +406,48 @@ StreamData::stream get_stream_data(
 
 }
 
+static uint64_t find_hash(const std::unordered_map<uint64_t, uint64_t> &hashes, uint64_t handle)
+{
+	const auto iter = hashes.find(handle);
+	return iter != hashes.end() ? iter->second : 0;
+}
+
 static uint64_t find_content_hash(uint64_t handle)
 {
 	const auto iter = s_content_hashes.find(handle);
 	return iter != s_content_hashes.end() ? iter->second.get() : 0;
 }
 
-MaterialType get_material_type(FrameState frame, int index_count, int index_offset)
+static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_texture, uint32_t index_count, uint32_t index_offset)
 {
-	const uint64_t vshash = s_vs_hash_map[frame.vs.handle];
-	const uint64_t pshash = s_ps_hash_map[frame.ps.handle];
-	MaterialType type = mtrldb::get_material_type(vshash, pshash);
+	return {
+		.vs = find_hash(s_vs_hash_map, frame.vs.handle),
+		.ps = find_hash(s_ps_hash_map, frame.ps.handle),
+		.vb = find_content_hash(frame.stream_data.pos.res.handle),
+		.ib = find_content_hash(frame.stream_data.index.res.handle),
+		.texture = find_content_hash(albedo_texture),
+		.index_offset = index_offset,
+		.index_count = index_count,
+	};
+}
 
-	// apply the submesh override
+static MaterialType get_material_type(const FrameState &frame, const mtrldb::DrawKey &key)
+{
+	const mtrldb::MaterialDef *material = mtrldb::find_material(key);
+	if (!material)
 	{
-		const uint64_t vbhash = find_content_hash(frame.stream_data.pos.res.handle);
-		const uint64_t ibhash = find_content_hash(frame.stream_data.index.res.handle);
-		if (const auto submesh_type = mtrldb::get_submesh_material(vbhash, ibhash, index_count, index_offset))
-		{
-			// explicitly tagged, don't let the blend state detection below change it
-			return *submesh_type;
-		}
+		return frame.blend_enable && frame.dst_blend == blend_factor::one ? Material_Standard_Additive : Material_Standard;
 	}
 
-	if (type == Material_Coat)
+	// auto detect headlights and glass based on blend states
+	// this works well for a large portion of cars.
+	// otherwise I'll need to tag every piece of headlight geo
+	if (material->glass_from_blend && frame.blend_enable)
 	{
-		// auto detect headlights and glass based on blend states
-		// this works well for a large portion of cars.
-		// otherwise I'll need to tag every piece of headlight geo
-		if (frame.blend_enable)
-		{
-			if (frame.dst_blend == blend_factor::one)
-			{
-				type = Material_Headlight;
-			}
-			else
-			{
-				type = Material_Glass;
-			}
-		}		
-	}
-	else if (type == Material_Standard && frame.blend_enable)
-	{
-		if (frame.dst_blend == blend_factor::one)
-		{
-			type = Material_Standard_Additive;
-		}
+		return frame.dst_blend == blend_factor::one ? Material_Headlight : Material_Glass;
 	}
 
-	return type;
+	return material->type;
 }
 
 static void clear_bvhs()
@@ -1608,7 +1601,7 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 		{
 			assert(s_ps_hash_map.contains(s_frame_state.ps.handle));
 			const uint64_t hash = s_ps_hash_map[s_frame_state.ps.handle];
-			if(int slot = mtrldb::get_albedo_tex_slot(hash); slot != mtrldb::InvalidOffset)
+			if(int slot = mtrldb::get_albedo_tex_slot(hash); slot != mtrldb::InvalidSlot)
 			{
 				texslot = slot;
 			}
@@ -1657,7 +1650,7 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	};
 
 	Material mtrl = s_frame_state.mtrl;
-	mtrl.type = get_material_type(s_frame_state, index_count, first_index);
+	mtrl.type = get_material_type(s_frame_state, get_draw_key(s_frame_state, texhandle, index_count, first_index));
 #if 0
 	// disable this for now as multiplying roughness by texture.a seems to work well
 	if (reflection_view_bound)
