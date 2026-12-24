@@ -107,7 +107,7 @@
       <AdditionalDependencies>superluminal\lib\PerformanceAPI_MDd.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PreBuildEvent>
-      <Command>robocopy "$(OutputPath)\" $(ProjectDir) Reshade.ini /XO /NJH /NJS /NDL</Command>
+      <Command>robocopy "$(OutputPath)\" $(ProjectDir) Reshade.ini /XO /NJH /NJS /NDL &amp; if errorlevel 8 (exit /b 8) else (exit /b 0)</Command>
       <Message>robocopy "$(OutputPath)\" $(ProjectDir) Reshade.ini /XO /NJH /NJS /NDL</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
