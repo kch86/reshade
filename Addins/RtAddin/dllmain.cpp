@@ -389,8 +389,12 @@ MaterialType get_material_type(FrameState frame, int index_count, int index_offs
 	{
 		const uint64_t vbhash = s_vb_hash_map[frame.stream_data.pos.res.handle];
 		const uint64_t ibhash = s_ib_hash_map[frame.stream_data.index.res.handle];
-		type = mtrldb::get_submesh_material(type, vbhash, ibhash, index_count, index_offset);
-	}	
+		if (const auto submesh_type = mtrldb::get_submesh_material(vbhash, ibhash, index_count, index_offset))
+		{
+			// explicitly tagged, don't let the blend state detection below change it
+			return *submesh_type;
+		}
+	}
 
 	if (type == Material_Coat)
 	{
@@ -409,7 +413,7 @@ MaterialType get_material_type(FrameState frame, int index_count, int index_offs
 			}
 		}		
 	}
-	else if(frame.blend_enable)
+	else if (type == Material_Standard && frame.blend_enable)
 	{
 		if (frame.dst_blend == blend_factor::one)
 		{

@@ -125,7 +125,7 @@ namespace mtrldb
 		return Material_Standard;
 	}
 
-	MaterialType get_submesh_material(MaterialType basetype, uint64_t vbhash, uint64_t ibhash, int index_count, int index_offset)
+	std::optional<MaterialType> get_submesh_material(uint64_t vbhash, uint64_t ibhash, int index_count, int index_offset)
 	{
 		SubMeshInfo info = {
 			.vb_hash = vbhash,
@@ -140,7 +140,7 @@ namespace mtrldb
 			return entry->second;
 		}
 
-		return basetype;
+		return std::nullopt;
 	}
 
 	int get_wvp_offset(uint64_t vshash)
