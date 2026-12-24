@@ -28,6 +28,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "raytracing.h"
 #include "bvh_manager.h"
 #include "Shaders/RtShared.h"
+#include "content_hash.h"
 #include "hash.h"
 #include "camera.h"
 #include "timing.h"
@@ -338,8 +339,7 @@ namespace
 	std::unordered_set<uint64_t> s_static_geo_vs_pipelines;
 	std::unordered_map<uint64_t, uint64_t> s_vs_hash_map;
 	std::unordered_map<uint64_t, uint64_t> s_ps_hash_map;
-	std::unordered_map<uint64_t, uint64_t> s_vb_hash_map;
-	std::unordered_map<uint64_t, uint64_t> s_ib_hash_map;
+	std::unordered_map<uint64_t, ContentHash> s_content_hashes; // of buffers and textures
 
 	const uint64_t UiVsHash = 9844442386646808009;
 	const uint64_t UiPsHash = 15657049591930699901;
@@ -406,6 +406,12 @@ StreamData::stream get_stream_data(
 
 }
 
+static uint64_t find_content_hash(uint64_t handle)
+{
+	const auto iter = s_content_hashes.find(handle);
+	return iter != s_content_hashes.end() ? iter->second.get() : 0;
+}
+
 MaterialType get_material_type(FrameState frame, int index_count, int index_offset)
 {
 	const uint64_t vshash = s_vs_hash_map[frame.vs.handle];
@@ -414,8 +420,8 @@ MaterialType get_material_type(FrameState frame, int index_count, int index_offs
 
 	// apply the submesh override
 	{
-		const uint64_t vbhash = s_vb_hash_map[frame.stream_data.pos.res.handle];
-		const uint64_t ibhash = s_ib_hash_map[frame.stream_data.index.res.handle];
+		const uint64_t vbhash = find_content_hash(frame.stream_data.pos.res.handle);
+		const uint64_t ibhash = find_content_hash(frame.stream_data.index.res.handle);
 		if (const auto submesh_type = mtrldb::get_submesh_material(vbhash, ibhash, index_count, index_offset))
 		{
 			// explicitly tagged, don't let the blend state detection below change it
@@ -1068,8 +1074,7 @@ static void on_destroy_resource(device *device, resource handle)
 	s_resources.erase(handle.handle);
 
 	// handles get reused, a stale hash would match the new buffer to the old buffer's material
-	s_vb_hash_map.erase(handle.handle);
-	s_ib_hash_map.erase(handle.handle);
+	s_content_hashes.erase(handle.handle);
 
 	auto iter = s_shadow_resources.find(handle.handle);
 	if (iter != s_shadow_resources.end())
@@ -1168,23 +1173,8 @@ map_range on_unmap_buffer_region(device *device, resource handle)
 			.access_flags = region.buffer.flags
 		};
 
-		// hash vb
-		{
-			const bool shouldHash = desc.type == resource_type::buffer && desc.usage == resource_usage::vertex_buffer && !s_vb_hash_map.contains(handle.handle);
-			if (shouldHash)
-			{
-				s_vb_hash_map[handle.handle] = hash::hash(region.buffer.data, (size_t)region.buffer.size);
-			}
-		}
-
-		// hash ib
-		{
-			const bool shouldHash = desc.type == resource_type::buffer && desc.usage == resource_usage::index_buffer && !s_ib_hash_map.contains(handle.handle);
-			if (shouldHash)
-			{
-				s_ib_hash_map[handle.handle] = hash::hash(region.buffer.data, (size_t)region.buffer.size);
-			}
-		}
+		s_content_hashes[handle.handle].write(
+			region.buffer.data, region.buffer.offset, region.buffer.size, desc.buffer.size, s_dynamic_resources.contains(handle.handle));
 
 		s_mapped_resources.erase(handle.handle);
 
@@ -1218,6 +1208,38 @@ static void on_map_texture_region(device *device, resource resource, uint32_t su
 
 	}
 }
+static void hash_texture(resource handle, const MapRegion::Texture &region, const resource_desc &desc)
+{
+	// the largest mip is enough to identify a texture
+	if (region.subresource != 0 || region.data.data == nullptr)
+		return;
+
+	// the d3d9 box is empty if the whole texture is mapped
+	const bool whole_texture = region.box.width() == 0 ||
+		(region.box.width() == desc.texture.width && region.box.height() == desc.texture.height);
+	if (!whole_texture)
+		return;
+
+	const bool dynamic = (desc.flags & resource_flags::dynamic) != 0;
+	ContentHash &content_hash = s_content_hashes[handle.handle];
+	if (dynamic && content_hash.get() != 0)
+		return;
+
+	// skip the padding at the end of the rows, it can have anything in it
+	const uint32_t row_size = format_row_pitch(desc.texture.format, desc.texture.width);
+	if (row_size == 0 || row_size > region.data.row_pitch)
+		return;
+	const uint32_t row_count = format_slice_pitch(desc.texture.format, row_size, desc.texture.height) / row_size;
+
+	std::vector<uint64_t> row_hashes(row_count);
+	for (uint32_t row = 0; row < row_count; row++)
+	{
+		row_hashes[row] = hash::hash(static_cast<const uint8_t *>(region.data.data) + size_t(row) * region.data.row_pitch, row_size);
+	}
+
+	const uint64_t size = row_hashes.size() * sizeof(uint64_t);
+	content_hash.write(row_hashes.data(), 0, size, size, dynamic);
+}
 static void on_unmap_texture_region(device *device, resource handle, uint32_t subresource)
 {
 	const std::unique_lock<std::shared_mutex> lock(s_mutex);
@@ -1230,6 +1252,8 @@ static void on_unmap_texture_region(device *device, resource handle, uint32_t su
 	//create shadow copy
 	if (s_mapped_resources.find(handle.handle) != s_mapped_resources.end())
 	{
+		hash_texture(handle, s_mapped_resources[handle.handle].texture, s_resources[handle.handle]);
+
 		// execute command list crashes when d3d debug enabled
 		if (!s_d3d_debug_enabled)
 		{
@@ -2423,6 +2447,7 @@ static void do_shutdown()
 	s_empty_srv.free();
 
 	s_dynamic_resources.clear();
+	s_content_hashes.clear();
 	s_shadow_resources.clear();
 
 	timing::destroy(s_d3d12device);
