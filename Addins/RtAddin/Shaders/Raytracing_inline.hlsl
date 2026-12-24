@@ -359,12 +359,17 @@ float3 get_lamp_glow(Material mtrl, Surface surface, float3 V)
 		if (distance >= local.glow_radius)
 			continue;
 
-		const float falloff = pow2(1.0 - pow2(distance / local.glow_radius));
+		// inverse square, but never brighter than right next to the bulb. it ends at the glow radius
+		const float bulb_size = 0.1;
+		const float falloff = pow2(1.0 - pow2(distance / local.glow_radius)) / (1.0 + pow2(distance / bulb_size));
 		// light also comes from the other parts around the bulb, so nothing in there is fully dark
 		const float facing = 0.5 + 0.5 * dot(surface.shading_normal, to_bulb / max(distance, 1e-4));
 
 		const float3 diffuse = diffuse_reflectance(mtrl.base_color, mtrl.metalness) * facing;
-		const float3 mirror = specular_f0(mtrl.base_color, mtrl.metalness) * get_spot_falloff(local, V) * local.mirror_glow;
+		// the reflection of the bulb is blurred a lot, or it would be tiny. the rest of it shows the shape of the reflector
+		const float3 reflected = reflect(-V, surface.shading_normal);
+		const float bulb_reflection = lerp(0.1, 1.0, pow2(pow2(saturate(dot(reflected, to_bulb / max(distance, 1e-4))))));
+		const float3 mirror = specular_f0(mtrl.base_color, mtrl.metalness) * get_spot_falloff(local, V) * bulb_reflection * local.mirror_glow;
 		radiance += local.glow * falloff * (diffuse + mirror);
 	}
 	return radiance;
