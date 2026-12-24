@@ -120,7 +120,6 @@
 				{ "constants" : 329139912716476069 }, // under the rear bumper
 				{ "constants" : 3661635920978555283 }, // grille mesh
 				{ "constants" : 1493915829088631879 }, // license plate
-				{ "constants" : 14503492967839095919 }, // red lamps
 				{ "constants" : 9340804094331904301 }, // reflectors in the headlights, exhaust tip. too dark as metal
 				{ "vb" : 14286157441575364990, "ib" : 1314649138729583648, "index_offset" : 0, "index_count" : 72 }, // edge around the headlights of the peugeot 206
 			],
@@ -132,6 +131,17 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2571, "index_count" : 180 },
 			],
 			"type" : "emissive",
+			"cast_light" : 60,
+		},
+		{
+			// the color comes from the texture. the brightness is a guess, because they are off in the menus of the game
+			"name" : "tail light",
+			"match" : [
+				{ "constants" : 14503492967839095919 }, // red lamps, shared by all cars
+				{ "texture" : 7446880098628053559 }, // the ford focus uses other constants for most of its lamps
+			],
+			"type" : "emissive",
+			"emission" : 3,
 			"cast_light" : 60,
 		},
 	],
