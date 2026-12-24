@@ -119,6 +119,7 @@
 				{ "constants" : 1493915829088631879 }, // license plate
 				{ "constants" : 14503492967839095919 }, // red lamps
 				{ "constants" : 9340804094331904301 }, // reflectors in the headlights, exhaust tip. too dark as metal
+				{ "vb" : 14286157441575364990, "ib" : 1314649138729583648, "index_offset" : 0, "index_count" : 72 }, // edge around the headlights of the peugeot 206
 			],
 			"type" : "standard",
 		},
