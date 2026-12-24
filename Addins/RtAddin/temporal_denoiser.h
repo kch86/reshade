@@ -42,5 +42,6 @@ private:
 	DirectX::XMVECTOR m_prev_view_pos;
 
 	int m_max_history = 128;
+	int m_max_moving_history = 32;
 	bool m_jitter = true;
 };

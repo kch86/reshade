@@ -62,8 +62,9 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 	float2 prev_pixel = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * size - g_constants.jitter;
 	moved_pixels = length(prev_pixel - pixel);
 
-	// ignore rounding errors, or static pixels would slowly blur
-	const bool still = moved_pixels < 0.05;
+	// ignore rounding errors, or static pixels would slowly blur. slow camera moves still have to be followed,
+	// or they would add up to a blur too
+	const bool still = moved_pixels < (g_constants.cameraMoved ? 0.005 : 0.05);
 	if (still)
 		prev_pixel = pixel;
 
@@ -73,40 +74,74 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 	const float expected_dist = length(prev_pos - g_constants.prevViewPos.xyz);
 	const float max_error = expected_dist * (0.01 + 2.0 * pixel_angle / NoV);
 
-	// bilinear filter over the history samples that belong to the same surface
 	const float2 base = floor(prev_pixel - 0.5);
 	const float2 f = prev_pixel - 0.5 - base;
 
+	// the weights of the 4x4 pixels around the sample. each frame resamples the result of the last one, so the
+	// blur of a bilinear filter would add up while the camera moves. the negative weights of catmull-rom prevent that
+	const float2 f2 = f * f;
+	const float2 f3 = f2 * f;
+	const float2 weights[4] = {
+		-0.5 * f + f2 - 0.5 * f3,
+		1.0 - 2.5 * f2 + 1.5 * f3,
+		0.5 * f + 2.0 * f2 - 1.5 * f3,
+		-0.5 * f2 + 0.5 * f3,
+	};
+
+	float4 sharp_sum = 0.0;
+	bool use_sharp = !still;
+
+	// bilinear filter over the inner 2x2 history samples that belong to the same surface
 	float4 sum = 0.0;
 	float weight_sum = 0.0;
-	for (uint i = 0; i < 4; i++)
+
+	const int first = still ? 1 : 0;
+	const int last = still ? 2 : 3;
+	for (int y = first; y <= last; y++)
 	{
-		const int2 offset = int2(i & 1, i >> 1);
-		const int2 p = int2(base) + offset;
-		if (any(p < 0) || any(p >= int2(size)))
-			continue;
-
-		const float2 w = lerp(1.0 - f, f, float2(offset));
-		const float weight = w.x * w.y;
-
-		// the distance of see-through surfaces is random, so it can't be used to reject the history of something else.
-		// at least don't take over objects that moved past, or a car would stay visible in the smoke after it is gone
-		const float prev_dist = g_prevDistance[p];
-		bool same_surface = see_through ? (moving || prev_dist >= 0.0) : abs(abs(prev_dist) - expected_dist) < max_error;
-
-		// the jitter makes the pixels on an edge switch between the surfaces on both sides. they have to share the history,
-		// or edges would never converge. only do this while nothing moves, or the edges would leave trails
-		if (still && share_edges && prev_dist >= dist_range.x - max_error && prev_dist <= dist_range.y + max_error)
-			same_surface = true;
-
-		if (weight > 0.0 && same_surface)
+		for (int x = first; x <= last; x++)
 		{
-			sum += g_prevRadiance[p] * weight;
-			weight_sum += weight;
+			const int2 p = int2(base) + int2(x, y) - 1;
+			bool same_surface = all(p >= 0) && all(p < int2(size));
+			if (same_surface)
+			{
+				// the distance of see-through surfaces is random, so it can't be used to reject the history of something else.
+				// at least don't take over objects that moved past, or a car would stay visible in the smoke after it is gone
+				const float prev_dist = g_prevDistance[p];
+				same_surface = see_through ? (moving || prev_dist >= 0.0) : abs(abs(prev_dist) - expected_dist) < max_error;
+
+				// the jitter makes the pixels on an edge switch between the surfaces on both sides. they have to share the history,
+				// or edges would never converge. only do this while nothing moves, or the edges would leave trails
+				if (still && share_edges && prev_dist >= dist_range.x - max_error && prev_dist <= dist_range.y + max_error)
+					same_surface = true;
+			}
+
+			if (!same_surface)
+			{
+				// the sharp filter needs all of its samples
+				use_sharp = false;
+				continue;
+			}
+
+			const float4 history = g_prevRadiance[p];
+			sharp_sum += history * weights[x].x * weights[y].y;
+
+			if (x >= 1 && x <= 2 && y >= 1 && y <= 2)
+			{
+				const float2 w = lerp(1.0 - f, f, float2(x - 1, y - 1));
+				sum += history * w.x * w.y;
+				weight_sum += w.x * w.y;
+			}
 		}
 	}
 
-	return weight_sum > 0.01 ? sum / weight_sum : 0.0;
+	if (weight_sum <= 0.01)
+		return 0.0;
+
+	sum /= weight_sum;
+	if (use_sharp)
+		sum.rgb = max(0.0, sharp_sum.rgb);
+	return sum;
 }
 
 [numthreads(8, 8, 1)]
@@ -179,7 +214,11 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	// reflections don't move with the surface. keep less history on smooth surfaces that move
 	float max_history = g_constants.maxHistory;
 	if (moved_pixels >= 0.05)
+	{
+		// resampling still loses a bit of detail every frame
+		max_history = min(max_history, g_constants.maxMovingHistory);
 		max_history = min(max_history, lerp(8.0, max_history, saturate(roughness * 2.0)));
+	}
 
 	const float count = min(history.a + 1.0, max_history);
 	const float3 radiance = lerp(history.rgb, noisy, 1.0 / count);

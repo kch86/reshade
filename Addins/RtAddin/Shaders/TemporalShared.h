@@ -14,6 +14,10 @@ struct TemporalConstants
 	float maxHistory; // in frames
 	uint reset;
 	float2 jitter; // of this frame, in pixels
+
+	float maxMovingHistory; // same as maxHistory, for pixels that move on the screen
+	uint cameraMoved; // since last frame
+	float2 pad;
 };
 
 #endif

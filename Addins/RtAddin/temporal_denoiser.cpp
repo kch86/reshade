@@ -2,6 +2,7 @@
 #include "temporal_denoiser.h"
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <utility>
@@ -134,8 +135,11 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 	cb.viewPos = frame.view_pos;
 	cb.prevViewPos = reset ? frame.view_pos : m_prev_view_pos;
 	cb.maxHistory = static_cast<float>(std::max(m_max_history, 1));
+	cb.maxMovingHistory = static_cast<float>(std::max(m_max_moving_history, 1));
 	cb.reset = reset;
 	cb.jitter = frame.jitter;
+
+	cb.cameraMoved = memcmp(&cb.prevViewProj, &frame.viewproj, sizeof(frame.viewproj)) != 0;
 
 	m_prev_viewproj = frame.viewproj;
 	m_prev_view_pos = frame.view_pos;
@@ -185,5 +189,6 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 void TemporalDenoiser::draw_ui()
 {
 	ImGui::SliderInt("Max History Frames", &m_max_history, 1, 1024);
+	ImGui::SliderInt("Max History Frames (Moving)", &m_max_moving_history, 1, 128);
 	ImGui::Checkbox("Anti-Aliasing", &m_jitter);
 }
