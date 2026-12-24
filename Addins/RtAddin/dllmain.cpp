@@ -327,6 +327,8 @@ namespace
 	bool s_ui_pause = false;
 	bool s_ui_render_before_ui = true;
 	bool s_ui_furnace = false;
+	float s_ui_exposure = 0.0f; // in stops
+	bool s_ui_tone_map = true;
 
 	uint32_t s_mouse_x = 0;
 	uint32_t s_mouse_y = 0;
@@ -554,6 +556,7 @@ static void init_pipeline()
 	{
 		pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 1, .visibility = shader_stage::pixel, .type = descriptor_type::shader_resource_view }),
+			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(BlitConstants) / sizeof(int), .visibility = shader_stage::pixel }),
 		};
 
 		shader_desc vs_desc = {
@@ -1858,6 +1861,30 @@ static uint32_t get_trace_output_mask()
 	return mask;
 }
 
+static float halton(uint32_t index, uint32_t base)
+{
+	float result = 0.0f;
+	float digit = 1.0f;
+	for (; index > 0; index /= base)
+	{
+		digit /= base;
+		result += digit * (index % base);
+	}
+	return result;
+}
+
+// offset of the primary rays from the pixel center, in pixels. averaging the frames smooths the edges
+static XMFLOAT2 get_jitter()
+{
+	const Denoiser *denoiser = get_active_denoiser();
+	if (!denoiser || !denoiser->wants_jitter())
+		return { 0.0f, 0.0f };
+
+	// index 0 is the pixel corner for every base
+	const uint32_t index = s_frame_id % 64 + 1;
+	return { halton(index, 2) - 0.5f, halton(index, 3) - 0.5f };
+}
+
 static void create_trace_outputs(uint32_t mask, resource_desc src_desc)
 {
 	for (uint32_t i = 0; i < TraceOutput_Count; i++)
@@ -1912,6 +1939,7 @@ static void run_denoiser(uint32_t width, uint32_t height)
 		frame.target = s_output_uav.handle();
 		frame.viewproj = s_ui_use_game_camera ? s_game_camera.get_viewproj() : s_camera.get_viewproj();
 		frame.view_pos = getViewPos();
+		frame.jitter = get_jitter();
 		frame.reset = s_frame_id == 0 || !s_denoiser_has_history;
 
 		std::vector<resource> resources;
@@ -1989,6 +2017,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.furnace = s_ui_furnace;
 	cb.outputMask = output_mask;
 	cb.writeImage = get_active_denoiser() == nullptr;
+	cb.jitter = get_jitter();
 	if (s_ui_furnace)
 	{
 		// only the uniform sky lights the scene
@@ -2104,6 +2133,14 @@ void blit(uint32_t width, uint32_t height, resource_desc target_desc, resource t
 	   },
 	};
 	s_d3d12cmdlist->push_descriptors(shader_stage::pixel, s_blit_layout, 0, updates[0]);
+
+	// debug views and the furnace test are shown as they are
+	const Denoiser *denoiser = get_active_denoiser();
+	const bool show_raw = s_ui_show_debug != DebugView_None || s_ui_furnace || (denoiser && denoiser->shows_debug_view());
+	BlitConstants cb = {};
+	cb.exposure = show_raw ? 1.0f : exp2f(s_ui_exposure);
+	cb.toneMap = !show_raw && s_ui_tone_map;
+	s_d3d12cmdlist->push_constants(shader_stage::pixel, s_blit_layout, 1, 0, sizeof(cb) / sizeof(int), &cb);
 
 	const viewport viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
 	s_d3d12cmdlist->bind_viewports(0, 1, &viewport);
@@ -2299,6 +2336,9 @@ static void draw_ui(reshade::api::effect_runtime *)
 		if (s_denoisers[s_ui_denoiser])
 			s_denoisers[s_ui_denoiser]->draw_ui();
 	}
+
+	ImGui::SliderFloat("Exposure", &s_ui_exposure, -5.0f, 5.0f);
+	ImGui::Checkbox("Tone Mapping", &s_ui_tone_map);
 
 	ImGui::Checkbox("Write All Denoiser Outputs", &s_ui_write_all_outputs);
 	ImGui::Checkbox("Enable Transparent", &s_ui_transparent_enable);

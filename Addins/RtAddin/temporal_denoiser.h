@@ -8,6 +8,8 @@ class TemporalDenoiser : public Denoiser
 public:
 	const char *name() const override { return "Temporal"; }
 	uint32_t required_outputs() const override;
+	bool wants_jitter() const override { return m_jitter; }
+	bool shows_debug_view() const override { return m_show_motion; }
 	void load(reshade::api::device *device) override;
 	void denoise(const DenoiserFrame &frame) override;
 	void draw_ui() override;
@@ -41,4 +43,7 @@ private:
 	DirectX::XMVECTOR m_prev_view_pos;
 
 	int m_max_history = 128;
+	int m_max_moving_history = 32;
+	bool m_jitter = true;
+	bool m_show_motion = false;
 };

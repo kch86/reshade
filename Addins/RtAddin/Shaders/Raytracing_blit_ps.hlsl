@@ -1,7 +1,13 @@
 
 #include "Color.h"
+#include "RtShared.h"
 
 Texture2D<float4> texture : register(t0);
+
+cbuffer constants : register(b0)
+{
+	BlitConstants g_constants;
+}
 
 float4 blit_ps(in float4 position : SV_Position, in float2 texcoord : TEXCOORD0) : SV_TARGET0
 {
@@ -10,8 +16,9 @@ float4 blit_ps(in float4 position : SV_Position, in float2 texcoord : TEXCOORD0)
 	// texcoord is already at the pixel center
 	uint2 index = uint2(texcoord * float2(width, height));
 
-	//TODO: exposure and tone mapping
-	float3 color = texture[index].rgb;
+	float3 color = texture[index].rgb * g_constants.exposure;
+	if (g_constants.toneMap)
+		color = tone_map_neutral(color);
 	color = to_srgb_from_linear(color);
 
 	return float4(color, 1.0);
