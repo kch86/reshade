@@ -196,6 +196,7 @@
     <ClInclude Include="d3dx12.h" />
     <ClInclude Include="dxhelpers.h" />
     <ClInclude Include="hash.h" />
+    <ClInclude Include="instance_matching.h" />
     <ClInclude Include="materialdb.h" />
     <ClInclude Include="profiling.h" />
     <ClInclude Include="raytracing.h" />

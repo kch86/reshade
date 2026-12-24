@@ -37,7 +37,29 @@ enum DebugViewEnum : uint
 	DebugView_Mtrl,
 	DebugView_Texture,
 	DebugView_Motion,
+	// views of the path tracer outputs. these run the path tracer instead of a single ray
+	DebugView_Diffuse,			// alpha: hit distance
+	DebugView_Specular,			// alpha: hit distance
+	DebugView_BaseColor,		// alpha: metalness
+	DebugView_Emission,
+	DebugView_ShadingNormal,	// alpha: roughness
+	DebugView_HitDistance,
+	DebugView_MotionValid,		// red: no match in the last frame
 	DebugView_Count,
+};
+
+// per pixel outputs of the path tracer. they are only written when something asks for them, see RtConstants::outputMask.
+// the path tracer doesn't know who reads them. the reader, such as a denoiser, picks what it needs from this list
+enum TraceOutput : uint
+{
+	TraceOutput_Diffuse = 0,		// rgb: radiance, a: distance to the next hit, 0 if this lobe was not sampled
+	TraceOutput_Specular,			// same as diffuse. also holds light that is seen through glass
+	TraceOutput_NormalRoughness,	// xy: octahedral world space shading normal, z: linear roughness. see encode_normal
+	TraceOutput_BaseColorMetalness,	// rgb: square root of the base color, a: metalness. gives the diffuse and specular color
+	TraceOutput_Emission,			// rgb: light emitted by the surface, not noisy
+	TraceOutput_Motion,				// xyz: world space movement since last frame, a: 1 if it is valid
+	TraceOutput_HitDistance,		// distance from the camera, negative if nothing was hit
+	TraceOutput_Count,
 };
 
 enum InstanceMask : uint
@@ -58,6 +80,12 @@ enum MaterialType : uint
 	Material_Glass,				// non-headlight glass
 	Material_Headlight,			// headlight only
 	Material_Emissive,			// interprets albedo as emissive
+};
+
+enum InstanceFlag : uint
+{
+	InstanceFlag_opaque = 1 << 0,
+	InstanceFlag_has_prev = 1 << 1, // the instance was also traced last frame, so toWorldPrevT is valid
 };
 
 struct RtInstanceAttachElem
@@ -92,7 +120,12 @@ struct RtInstanceData
 
 inline bool instance_is_opaque(RtInstanceData instance)
 {
-	return instance.flags == 1;
+	return (instance.flags & InstanceFlag_opaque) != 0;
+}
+
+inline bool instance_has_prev(RtInstanceData instance)
+{
+	return (instance.flags & InstanceFlag_has_prev) != 0;
 }
 
 struct RtConstants
@@ -116,7 +149,8 @@ struct RtConstants
 
 	float max_t;
 	uint furnace; // white surfaces under uniform white light
-	uint2 pad;
+	uint outputMask; // which TraceOutputs to write, one bit each
+	uint pad;
 };
 
 #endif

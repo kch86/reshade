@@ -4,7 +4,6 @@
 #include "Sampling.h"
 #include "Raytracing.h"
 
-#define EXTRACT_PRIMARY 1
 #define SAMPLE_SPEUCULAR_GGX 1
 #define INTEGRATED_TRANSMISSION 1
 #define OPAQUE_TRANSPARENCY 1
@@ -36,6 +35,17 @@ Buffer<float> g_sample_buffer : register(t3, space1);
 
 RWTexture2D<float4> g_rtOutput : register(u0);
 RWTexture2D<float2> g_hitHistory : register(u1);
+
+// path tracer outputs, see TraceOutput. these are raw values for this frame only: nothing is accumulated, clamped,
+// demodulated or packed for a specific denoiser. diffuse + specular + emission is the noisy image.
+// all of them describe the first surface that is hit, which can be glass
+RWTexture2D<float4> g_outDiffuse : register(u2);
+RWTexture2D<float4> g_outSpecular : register(u3);
+RWTexture2D<unorm float4> g_outNormalRoughness : register(u4);
+RWTexture2D<unorm float4> g_outBaseColorMetalness : register(u5);
+RWTexture2D<float3> g_outEmission : register(u6);
+RWTexture2D<float4> g_outMotion : register(u7);
+RWTexture2D<float> g_outHitDistance : register(u8);
 
 cbuffer constants : register(b0)
 {
@@ -498,8 +508,6 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface
 	// do lighting
 	Shade shade = shadeSurface(surface, mtrl, to_view);
 
-	float3 radiance = shade.diffuse_radiance + shade.specular_radiance;
-
 	// launch shadow ray
 	if(shade.attenuation > 0.0 && shadow)
 	{
@@ -514,12 +522,13 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface
 
 		if (hit.hitT >= 0.0)
 		{
-			radiance.rgb = 0.0;
+			shade.diffuse_radiance = 0.0;
+			shade.specular_radiance = 0.0;
 		}
 	}
 
 	ShadeRayResult result;
-	result.radiance = radiance;
+	result.radiance = shade.diffuse_radiance + shade.specular_radiance;
 	result.shade = shade;
 	result.surface = surface;
 	result.mtrl = mtrl;
@@ -550,7 +559,7 @@ float3 get_sky(float3 dir)
 // highest roughness that a rough bounce can force onto the surfaces that follow it
 #define PATH_REGULARIZATION_ROUGHNESS 0.5
 
-float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout float path_roughness, inout Rng rng)
+float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout float path_roughness, out bool is_specular, inout Rng rng)
 {
 	// do multiple importance sampling
 	// choose spec or diffuse ray based on estimated specular strength
@@ -559,7 +568,8 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 #if SAMPLE_SPEUCULAR_GGX
 	const float brdf_prob = estimate_specular_probability_ross(mtrl, surface.shading_normal, V);
 
-	if (rng.gen().x < brdf_prob)
+	is_specular = rng.gen().x < brdf_prob;
+	if (is_specular)
 	{
 		//specular ray
 		throughput *= rcp(brdf_prob);
@@ -582,7 +592,8 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 	const float brdf_prob = estimate_specular_probability_simple(mtrl);
 
 	ray_dir = get_diffuse_ray(rng.gen(), surface.geom_normal);
-	if (rng.gen().x < brdf_prob)
+	is_specular = rng.gen().x < brdf_prob;
+	if (is_specular)
 	{
 		//specular ray
 		throughput *= rcp(brdf_prob);
@@ -628,10 +639,25 @@ RayDesc get_refraction_ray(RayDesc ray, Surface surface, Material mtrl, float3 V
 	return ray;
 }
 
-float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
+// light leaving the primary surface, split by the lobe that reflected it. does not include emission
+struct PathResult
 {
-#if EXTRACT_PRIMARY
-	float3 total_radiance = primaryShade.radiance + primaryShade.mtrl.emissive;
+	float3 diffuse;
+	float3 specular;
+	float hitT;			// distance from the primary surface to the next hit
+	bool is_specular;	// lobe that hitT belongs to
+};
+
+PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
+{
+	PathResult result;
+	result.diffuse = primaryShade.shade.diffuse_radiance;
+	result.specular = primaryShade.shade.specular_radiance;
+	result.hitT = 0.0;
+	result.is_specular = false;
+
+	// light that arrives after the first bounce
+	float3 total_radiance = 0.0;
 	float3 throughput = 1.0;
 	float path_roughness = 0.0;
 
@@ -645,6 +671,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		rng.set_dim(vertex);
 
+		bool is_specular = true; // light through glass counts as specular
 #if INTEGRATED_TRANSMISSION
 		bool is_transmission = false;
 		float reflect_pdf = 1.0;
@@ -684,13 +711,19 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 #endif
 		{
 			ray.Origin = get_ray_origin_offset(ray, shade.surface);
-			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, rng);
+			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
 			throughput *= rcp(reflect_pdf);
 		}
 
 		Visitor::rng = rng;
 		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
 		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
+
+		if (vertex == 1)
+		{
+			result.is_specular = is_specular;
+			result.hitT = hit.hitT < 0.0 ? g_constants.max_t : hit.hitT;
+		}
 
 		if (hit.hitT < 0.0)
 		{
@@ -725,46 +758,13 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			throughput *= rcp(kill);
 		}
 	}
-#else
-	float3 total_radiance = 0.0;
-	float3 throughput = 1.0;
-	float path_roughness = 0.0;
 
-	float bounce_boost = 1.0;
+	if (result.is_specular)
+		result.specular += total_radiance;
+	else
+		result.diffuse += total_radiance;
 
-	for (uint vertex = 0; vertex < g_constants.pathCount; vertex++)
-	{
-		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, InstanceMask_opaque_alphatest);
-		if (hit.hitT < 0.0)
-		{
-			//TODO: sample a skybox
-			total_radiance += throughput * get_sky(ray.Direction);
-			break;
-		}
-
-		ShadeRayResult shade = shade_ray(ray, hit, rng);
-		total_radiance += throughput * shade.mtrl.emissive;
-
-		bounce_boost += g_constants.bounceBoost * vertex;
-		total_radiance += throughput * shade.radiance * bounce_boost;
-
-		if (vertex > 1)
-		{
-			const float kill = saturate(get_luminance(throughput));
-			if (rng.gen().x >= kill)
-				break;
-
-			// throughput by the pdf of the decision
-			throughput *= rcp(kill);
-		}
-
-		const float3 V = -ray.Direction;
-		ray.Origin = get_ray_origin_offset(ray, shade.surface);
-		ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, rng);
-	}
-#endif
-
-	return total_radiance;
+	return result;
 }
 
 float3 trace_transparent(RayDesc ray, ShadeRayResult primaryShade, bool is_reflection, uint additional_bounces, inout Rng rng)
@@ -862,6 +862,81 @@ float3 trace_transparent(RayDesc ray, ShadeRayResult primaryShade, bool is_refle
 	return total_radiance;
 }
 
+// everything the path tracer knows about a pixel. see TraceOutput for the meaning, these are not packed yet
+struct PixelOutput
+{
+	float4 diffuse;
+	float4 specular;
+	float3 normal;
+	float roughness;
+	float3 base_color;
+	float metalness;
+	float3 emission;
+	float4 motion;
+	float hit_distance;
+};
+
+bool needs_output(TraceOutput output)
+{
+	return (g_constants.outputMask & (1u << output)) != 0;
+}
+
+void write_pixel_output(uint2 index, PixelOutput pixel)
+{
+	if (needs_output(TraceOutput_Diffuse))
+		g_outDiffuse[index] = pixel.diffuse;
+	if (needs_output(TraceOutput_Specular))
+		g_outSpecular[index] = pixel.specular;
+	if (needs_output(TraceOutput_NormalRoughness))
+		g_outNormalRoughness[index] = float4(encode_normal(pixel.normal), pixel.roughness, 0.0);
+	if (needs_output(TraceOutput_BaseColorMetalness))
+		g_outBaseColorMetalness[index] = float4(sqrt(saturate(pixel.base_color)), pixel.metalness);
+	if (needs_output(TraceOutput_Emission))
+		g_outEmission[index] = pixel.emission;
+	if (needs_output(TraceOutput_Motion))
+		g_outMotion[index] = pixel.motion;
+	if (needs_output(TraceOutput_HitDistance))
+		g_outHitDistance[index] = pixel.hit_distance;
+}
+
+float4 get_pixel_output_view(PixelOutput pixel)
+{
+	const float distance_scale = 1.0 / 20.0;
+	const bool hit = pixel.hit_distance >= 0.0;
+
+	switch (g_constants.debugView)
+	{
+		case DebugView_Diffuse:
+			return float4(pixel.diffuse.rgb, pixel.diffuse.a * distance_scale);
+		case DebugView_Specular:
+			return float4(pixel.specular.rgb, pixel.specular.a * distance_scale);
+		case DebugView_BaseColor:
+			return float4(pixel.base_color, pixel.metalness);
+		case DebugView_Emission:
+			return float4(pixel.emission, 0.0);
+		case DebugView_ShadingNormal:
+			return hit ? float4(pixel.normal * 0.5 + 0.5, pixel.roughness) : 0.0;
+		case DebugView_HitDistance:
+			return hit ? pixel.hit_distance * distance_scale : 0.0;
+		case DebugView_MotionValid:
+			return float4(pixel.motion.a > 0.0 ? abs(pixel.motion.xyz) / 2.0 : float3(1.0, 0.0, 0.0), pixel.motion.a);
+		default:
+			return 0.0;
+	}
+}
+
+float3 apply_debug_channel(float4 value)
+{
+	switch (g_constants.debugChannel)
+	{
+		case 0: return value.rrr;
+		case 1: return value.ggg;
+		case 2: return value.bbb;
+		case 3: return value.aaa;
+		default: return value.rgb;
+	}
+}
+
 [numthreads(8, 8, 1)]
 void ray_gen(uint3 tid : SV_DispatchThreadID)
 {
@@ -887,7 +962,8 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 	ray.Origin = rayorigin;
 	ray.Direction = raydir;
 
-	if (g_constants.debugView == DebugView_None)
+	const bool view_output = g_constants.debugView >= DebugView_Diffuse && g_constants.debugView < DebugView_Count;
+	if (g_constants.debugView == DebugView_None || view_output)
 	{
 		Rng rng;
 		rng.init(tid.xy, g_constants.frameIndex, RngType::Pcg);
@@ -903,39 +979,78 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 		}		
 #endif
 
-		float3 radiance = 0.0;
-
 		// send a primary ray, ignoring transparent geo, but include alpha-tested geo
 		Visitor::rng = rng;
 		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
 		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
 
-		float3 mv = 0.0;
+		PixelOutput pixel = (PixelOutput)0;
+		pixel.hit_distance = hit.hitT;
+		pixel.normal = float3(0.0, 0.0, 1.0);
+		pixel.motion.a = 1.0; // the background doesn't move
+
 		if (hit.hitT >= 0.0)
 		{
 			ShadeRayResult shade = shade_ray(ray, hit, rng);
 
-			for (int i = 0; i < g_constants.iterCount; i++)
+			// the hit distances are averaged over the samples that chose the lobe
+			float diffuse_count = 0.0;
+			float specular_count = 0.0;
+			for (uint i = 0; i < g_constants.iterCount; i++)
 			{
-				radiance += path_trace(ray, shade, rng);
-			}
-			radiance /= float(g_constants.iterCount);
+				const PathResult path = path_trace(ray, shade, rng);
+				pixel.diffuse.rgb += path.diffuse;
+				pixel.specular.rgb += path.specular;
 
-			radiance = max(0.0, radiance);
+				if (path.hitT > 0.0)
+				{
+					if (path.is_specular)
+					{
+						pixel.specular.a += path.hitT;
+						specular_count += 1.0;
+					}
+					else
+					{
+						pixel.diffuse.a += path.hitT;
+						diffuse_count += 1.0;
+					}
+				}
+			}
+			pixel.diffuse.rgb = max(0.0, pixel.diffuse.rgb / float(g_constants.iterCount));
+			pixel.specular.rgb = max(0.0, pixel.specular.rgb / float(g_constants.iterCount));
+			pixel.diffuse.a /= max(1.0, diffuse_count);
+			pixel.specular.a /= max(1.0, specular_count);
+
+			pixel.emission = shade.mtrl.emissive;
+			pixel.normal = shade.surface.shading_normal;
+			pixel.roughness = shade.mtrl.roughness;
+			pixel.base_color = shade.mtrl.base_color;
+			pixel.metalness = shade.mtrl.metalness;
 
 			const RtInstanceData data = g_instance_data_buffer[hit.instanceId];
 			const float3 hitpos = get_ray_hitpoint(ray, hit);
 			const float3 prev_hitpos = mul(data.toWorldPrevT, float4(hitpos, 1.0));
-			mv = hitpos - prev_hitpos;
+			pixel.motion = float4(hitpos - prev_hitpos, instance_has_prev(data) ? 1.0 : 0.0);
 		}
 		else
 		{
 			if (g_constants.furnace)
-				radiance = get_sky(ray.Direction);
+				pixel.emission = get_sky(ray.Direction);
 
 			//sample sky?
 			//radiance = g_spec_cube.SampleLevel(g_cube_sampler, ray.Direction, 0);
 		}
+
+		write_pixel_output(tid.xy, pixel);
+
+		if (view_output)
+		{
+			g_rtOutput[tid.xy] = float4(apply_debug_channel(get_pixel_output_view(pixel)), 1.0);
+			return;
+		}
+
+		float3 radiance = pixel.diffuse.rgb + pixel.specular.rgb + pixel.emission;
+		const float3 mv = pixel.motion.xyz;
 
 		//trace transparent
 #if INTEGRATED_TRANSMISSION == 0 && OPAQUE_TRANSPARENCY == 0
@@ -1123,14 +1238,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 				value.rgb = 0;
 			}
 
-			if (g_constants.debugChannel == 0)
-				value.rgb = value.rrr;
-			else if (g_constants.debugChannel == 1)
-				value.rgb = value.ggg;
-			else if (g_constants.debugChannel == 2)
-				value.rgb = value.bbb;
-			else if (g_constants.debugChannel == 3)
-				value.rgb = value.aaa;
+			value.rgb = apply_debug_channel(value);
 		}
 
 		g_rtOutput[tid.xy] = float4(value.rgb, 1.0);

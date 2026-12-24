@@ -271,6 +271,20 @@ namespace
 	scopedresourceview s_output_uav, s_output_srv;
 	scopedresource s_history;
 	scopedresourceview s_history_uav;
+
+	// textures for the path tracer outputs, bound from u2 in this order. they only exist while something needs them
+	constexpr format s_trace_output_formats[] = {
+		format::r16g16b16a16_float,	// TraceOutput_Diffuse
+		format::r16g16b16a16_float,	// TraceOutput_Specular
+		format::r10g10b10a2_unorm,	// TraceOutput_NormalRoughness
+		format::r8g8b8a8_unorm,		// TraceOutput_BaseColorMetalness
+		format::r11g11b10_float,	// TraceOutput_Emission
+		format::r16g16b16a16_float,	// TraceOutput_Motion
+		format::r32_float,			// TraceOutput_HitDistance
+	};
+	static_assert(ARRAYSIZE(s_trace_output_formats) == TraceOutput_Count);
+	scopedresource s_trace_outputs[TraceOutput_Count];
+	scopedresourceview s_trace_output_uavs[TraceOutput_Count];
 	uint32_t s_width = 0, s_height = 0;
 
 	FrameState s_frame_state;
@@ -296,6 +310,7 @@ namespace
 	int s_ui_pathtrace_path_count = 3;
 	int s_ui_pathtrace_iter_count = 2;
 	int s_ui_show_debug = 0;
+	bool s_ui_write_all_outputs = false; // to test and time the path tracer outputs without a denoiser
 	int s_ui_debug_channel = 4;
 	bool s_ui_use_game_camera = true;
 	bool s_ui_show_rt = false;
@@ -495,7 +510,7 @@ static void load_rt_pipeline()
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 4, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
 
@@ -1818,6 +1833,13 @@ bool create_trace_resources(uint32_t width, uint32_t height, resource_desc src_d
 			s_history_uav = scopedresourceview(s_d3d12device, uav);
 		}
 
+		// create_trace_outputs makes new ones with the right size
+		for (uint32_t i = 0; i < TraceOutput_Count; i++)
+		{
+			s_trace_outputs[i].free();
+			s_trace_output_uavs[i].free();
+		}
+
 		s_width = width;
 		s_height = height;
 
@@ -1825,6 +1847,54 @@ bool create_trace_resources(uint32_t width, uint32_t height, resource_desc src_d
 	}
 
 	return false;
+}
+
+// TraceOutputs that have to be written this frame, one bit each
+static uint32_t get_trace_output_mask()
+{
+	// nothing reads the outputs yet. the active denoiser will add the ones it needs here
+	uint32_t mask = 0;
+
+	if (s_ui_write_all_outputs)
+		mask |= (1u << TraceOutput_Count) - 1;
+
+	return mask;
+}
+
+static void create_trace_outputs(uint32_t mask, resource_desc src_desc)
+{
+	for (uint32_t i = 0; i < TraceOutput_Count; i++)
+	{
+		const bool needed = (mask & (1u << i)) != 0;
+		const bool exists = s_trace_outputs[i].handle().handle != 0;
+
+		if (needed && exists)
+		{
+			s_d3d12cmdlist->barrier(s_trace_outputs[i].handle(), resource_usage::unordered_access, resource_usage::unordered_access);
+		}
+		else if (needed)
+		{
+			resource_desc desc = src_desc;
+			desc.usage = resource_usage::unordered_access | resource_usage::shader_resource;
+			desc.heap = memory_heap::gpu_only;
+			desc.texture.format = s_trace_output_formats[i];
+
+			resource res;
+			ThrowIfFailed(s_d3d12device->create_resource(desc, nullptr, resource_usage::unordered_access, &res));
+			s_trace_outputs[i] = scopedresource(s_d3d12device, res);
+
+			resource_view_desc view_desc(desc.texture.format);
+
+			resource_view uav;
+			ThrowIfFailed(s_d3d12device->create_resource_view(res, resource_usage::unordered_access, view_desc, &uav));
+			s_trace_output_uavs[i] = scopedresourceview(s_d3d12device, uav);
+		}
+		else if (exists)
+		{
+			s_trace_outputs[i].free();
+			s_trace_output_uavs[i].free();
+		}
+	}
 }
 
 static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
@@ -1852,6 +1922,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		//1st allocation, reset the frame id to "clear" out the history textures
 		s_frame_id = 0;
 	}
+
+	const uint32_t output_mask = get_trace_output_mask();
+	create_trace_outputs(output_mask, src_desc);
 
 	resource_view tlas_srv;
 	{
@@ -1888,6 +1961,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.bounceBoost = s_ui_bounce_boost;
 	cb.max_t = s_ui_max_t;
 	cb.furnace = s_ui_furnace;
+	cb.outputMask = output_mask;
 	if (s_ui_furnace)
 	{
 		// only the uniform sky lights the scene
@@ -1915,10 +1989,16 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv(s_samples_srv)
 	};
 
-	resource_view uavs[] = {
+	resource_view uavs[2 + TraceOutput_Count] = {
 		s_output_uav.handle(),
 		s_history_uav.handle(),
 	};
+	for (uint32_t i = 0; i < TraceOutput_Count; i++)
+	{
+		// every slot needs a valid view. the shader doesn't touch the ones that are not in the mask
+		const resource_view uav = s_trace_output_uavs[i].handle();
+		uavs[2 + i] = uav.handle ? uav : s_output_uav.handle();
+	}
 
 	//update descriptors
 	descriptor_set_update updates[] = {
@@ -2119,6 +2199,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	{
 		const char *debug_views[] = {
 			"none", "instanceid", "normals", "uvs", "color", "mtrl", "texture", "motion",
+			"pt diffuse", "pt specular", "pt base color", "pt emission", "pt normal", "pt hit distance", "pt motion",
 		};
 		static_assert(ARRAYSIZE(debug_views) == DebugView_Count);
 
@@ -2175,6 +2256,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 		}
 	}	
 
+	ImGui::Checkbox("Write All Denoiser Outputs", &s_ui_write_all_outputs);
 	ImGui::Checkbox("Enable Transparent", &s_ui_transparent_enable);
 
 	// energy check: nothing should be brighter than the background.
@@ -2238,6 +2320,12 @@ static void do_shutdown()
 	s_output_uav.free();
 	s_output_srv.free();
 	s_history_uav.free();
+
+	for (uint32_t i = 0; i < TraceOutput_Count; i++)
+	{
+		s_trace_outputs[i].free();
+		s_trace_output_uavs[i].free();
+	}
 
 	s_bvh_manager.destroy();
 
