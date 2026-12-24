@@ -4,7 +4,6 @@
 #include "Sampling.h"
 #include "Raytracing.h"
 
-#define EXTRACT_PRIMARY 1
 #define SAMPLE_SPEUCULAR_GGX 1
 #define INTEGRATED_TRANSMISSION 1
 #define OPAQUE_TRANSPARENCY 1
@@ -630,7 +629,6 @@ RayDesc get_refraction_ray(RayDesc ray, Surface surface, Material mtrl, float3 V
 
 float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 {
-#if EXTRACT_PRIMARY
 	float3 total_radiance = primaryShade.radiance + primaryShade.mtrl.emissive;
 	float3 throughput = 1.0;
 	float path_roughness = 0.0;
@@ -725,44 +723,6 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			throughput *= rcp(kill);
 		}
 	}
-#else
-	float3 total_radiance = 0.0;
-	float3 throughput = 1.0;
-	float path_roughness = 0.0;
-
-	float bounce_boost = 1.0;
-
-	for (uint vertex = 0; vertex < g_constants.pathCount; vertex++)
-	{
-		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, InstanceMask_opaque_alphatest);
-		if (hit.hitT < 0.0)
-		{
-			//TODO: sample a skybox
-			total_radiance += throughput * get_sky(ray.Direction);
-			break;
-		}
-
-		ShadeRayResult shade = shade_ray(ray, hit, rng);
-		total_radiance += throughput * shade.mtrl.emissive;
-
-		bounce_boost += g_constants.bounceBoost * vertex;
-		total_radiance += throughput * shade.radiance * bounce_boost;
-
-		if (vertex > 1)
-		{
-			const float kill = saturate(get_luminance(throughput));
-			if (rng.gen().x >= kill)
-				break;
-
-			// throughput by the pdf of the decision
-			throughput *= rcp(kill);
-		}
-
-		const float3 V = -ray.Direction;
-		ray.Origin = get_ray_origin_offset(ray, shade.surface);
-		ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, rng);
-	}
-#endif
 
 	return total_radiance;
 }
