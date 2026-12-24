@@ -51,6 +51,8 @@
 	// roughness: 0 to 1. it is worked out from the material data and texture of the game if this is missing
 	"materials" : [
 		{
+			// the body paint has its own constants on every car. the other parts share theirs between all cars and have
+			// their own entries below, so what is left here is paint, glass and decals
 			"name" : "car",
 			"match" : [
 				{ "vs" : 5461187419696972836, "ps" : 7314718503845779620 },
@@ -60,13 +62,64 @@
 			"glass_from_blend" : true,
 		},
 		{
-			// all cars share these constants. the tires have their own
+			// all cars share these constants
 			"name" : "wheel rim",
 			"match" : [
 				{ "constants" : 15174794733875320817 },
 			],
 			"type" : "standard",
 			"metalness" : 1,
+		},
+		{
+			"name" : "tire",
+			"match" : [
+				{ "constants" : 8066476744576632543 }, // tires
+			],
+			"type" : "standard",
+			"roughness" : 0.85,
+		},
+		{
+			"name" : "black trim",
+			"match" : [
+				{ "constants" : 10818537488987514562 }, // side strips, bumper inserts, window frames, some mirrors and door handles
+			],
+			"type" : "standard",
+			"roughness" : 0.5,
+		},
+		{
+			"name" : "chrome",
+			"match" : [
+				{ "constants" : 9340804094331904301 }, // exhaust tip, spoiler supports
+				{ "constants" : 17987557079292120431 }, // mirror glass, inside of the exhaust
+			],
+			"type" : "standard",
+			"metalness" : 1,
+		},
+		{
+			"name" : "black gaps",
+			"match" : [
+				{ "constants" : 2095794343127005626 }, // wheel wells, underbody. all of its constants are 0
+			],
+			"type" : "standard",
+			"roughness" : 0.9,
+		},
+		{
+			// not paint, and nothing special about them yet
+			"name" : "other car parts",
+			"match" : [
+				{ "constants" : 7919323932804868701 }, // window pillars
+				{ "constants" : 16109921076708292501 }, // brakes, some light housings
+				{ "constants" : 4563280263514378788 }, // brake discs
+				{ "constants" : 17375092478199145236 }, // brake discs
+				{ "constants" : 15625817117936713900 }, // behind the rims
+				{ "constants" : 9640723526657511399 }, // wheel bolts
+				{ "constants" : 2749635562392935838 }, // under the rear bumper
+				{ "constants" : 329139912716476069 }, // under the rear bumper
+				{ "constants" : 3661635920978555283 }, // grille mesh
+				{ "constants" : 1493915829088631879 }, // license plate
+				{ "constants" : 14503492967839095919 }, // red lamps
+			],
+			"type" : "standard",
 		},
 		{
 			"name" : "road sign lamp",
