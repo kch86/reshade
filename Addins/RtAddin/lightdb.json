@@ -6,11 +6,10 @@
 	//
 	// color: linear, scales everything below
 	//
-	// the beam that leaves the lamp:
+	// the lamp is a disc that is about as large as its glass and faces the end of the car. its light forms a beam:
 	//   intensity: light in the center of the beam at a distance of 1 meter. the sun has about 6
 	//   inner_angle, outer_angle: degrees from the center of the beam to where it starts to fade, and to where it ends
 	//   down_angle: degrees that the beam points down
-	//   radius: size of the lamp in meters, larger ones have softer shadows
 	//
 	// how bright the parts behind the glass are:
 	//   glow: brightness of a white part next to the bulb
@@ -27,7 +26,6 @@
 			"inner_angle" : 8,
 			"outer_angle" : 40,
 			"down_angle" : 3,
-			"radius" : 0.06,
 			"glow" : 4,
 			"beam_glow" : 12,
 		},

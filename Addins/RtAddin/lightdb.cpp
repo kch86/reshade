@@ -29,7 +29,7 @@ namespace lightdb
 
 		void add_light(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "end", "color", "intensity", "inner_angle", "outer_angle", "down_angle", "radius", "glow", "beam_glow" });
+			check_members(json, { "name", "match", "end", "color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "beam_glow" });
 
 			const float deg_to_rad = 3.14159265f / 180.0f;
 
@@ -53,7 +53,6 @@ namespace lightdb
 			if (light.inner_angle >= light.outer_angle)
 				throw std::runtime_error("\"inner_angle\" has to be smaller than \"outer_angle\"");
 			light.down_angle = get_float(json, "down_angle", 0.0f, -90.0f, 90.0f) * deg_to_rad;
-			light.radius = get_float(json, "radius", 0.05f, 0.001f, 10.0f);
 			light.glow = get_float(json, "glow", 0.0f, 0.0f, 1e6f);
 			light.beam_glow = get_float(json, "beam_glow", 0.0f, 0.0f, 1e6f);
 

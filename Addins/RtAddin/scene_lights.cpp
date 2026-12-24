@@ -105,7 +105,7 @@ void SceneLights::add_lamps(const XMMATRIX &viewproj, float brightness)
 			XMStoreFloat3(&light.pos, transform(lamp.outside, 1.0f));
 			XMStoreFloat3(&light.dir, XMVector3Normalize(transform(down, 0.0f)));
 			XMStoreFloat3(&light.glow_pos, transform(lamp.center, 1.0f));
-			light.radius = def.radius;
+			light.radius = lamp.disc_radius;
 			light.cos_inner = cosf(def.inner_angle);
 			light.cos_outer = cosf(def.outer_angle);
 			// the parts behind the glass can be a bit further away than the glass itself

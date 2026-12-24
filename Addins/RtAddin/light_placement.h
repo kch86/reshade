@@ -28,6 +28,7 @@ namespace light_placement
 		Vec3 outside;	// in front of all of the glass
 		Vec3 direction;	// away from the car
 		float radius = 0.0f; // of a sphere around the center that holds all of the glass
+		float disc_radius = 0.0f; // of a disc that faces the direction, about as large as the glass looks from there
 	};
 
 	// one mesh has the glass of both sides, and sometimes the glass of both ends.
@@ -42,6 +43,7 @@ namespace light_placement
 		{
 			Vec3 sum;
 			float area = 0.0f;
+			float facing_area = 0.0f; // seen from the front or rear
 			float outermost = 0.0f;
 			std::vector<Vec3> vertices;
 		};
@@ -64,6 +66,7 @@ namespace light_placement
 			side.sum.y += center.y * area;
 			side.sum.z += center.z * area;
 			side.area += area;
+			side.facing_area += 0.5f * std::fabs(n.x);
 			for (const Vec3 &vertex : v)
 			{
 				side.outermost = std::max(side.outermost, vertex.x * front);
@@ -82,11 +85,20 @@ namespace light_placement
 			// a beam that starts inside of the car would be blocked by it
 			lamp.outside = { (side.outermost + outside_distance) * front, lamp.center.y, lamp.center.z };
 			lamp.direction = { front, 0.0f, 0.0f };
+			Vec3 min = side.vertices[0];
+			Vec3 max = side.vertices[0];
 			for (const Vec3 &vertex : side.vertices)
 			{
+				min = { std::min(min.x, vertex.x), std::min(min.y, vertex.y), std::min(min.z, vertex.z) };
+				max = { std::max(max.x, vertex.x), std::max(max.y, vertex.y), std::max(max.z, vertex.z) };
+
 				const Vec3 d = vertex - lamp.center;
 				lamp.radius = std::max(lamp.radius, std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z));
 			}
+			// same area as the glass, but it shouldn't stick out above or below a flat one
+			lamp.disc_radius = std::sqrt(side.facing_area / 3.14159265f);
+			lamp.disc_radius = std::min(lamp.disc_radius, 0.5f * std::min(max.y - min.y, max.z - min.z));
+			lamp.disc_radius = std::max(lamp.disc_radius, 0.01f);
 			lamps.push_back(lamp);
 		}
 		return lamps;

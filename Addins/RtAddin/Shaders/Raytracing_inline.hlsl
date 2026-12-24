@@ -188,25 +188,45 @@ float get_beam(RtLight light, float3 dir)
 	return pow2(smoothstep(light.cos_outer, light.cos_inner, dot(dir, light.dir)));
 }
 
-// light that arrives at a position, without shadows
-Light get_light(RtLight source, float3 pos)
+// random point on a light. position is a direction for the sun
+float3 get_light_point(RtLight source, float2 random)
+{
+	const float2 xy = sample_disk(random) * source.radius;
+	const float3x3 basis = create_basis_fast(source.dir);
+	const float3 offset = basis[0] * xy.x + basis[1] * xy.y;
+	return source.type == Light_Sun ? normalize(source.dir + offset) : source.pos + offset;
+}
+
+// light that arrives at a position from a point on the light, without shadows
+Light get_light(RtLight source, float3 light_point, float3 pos)
 {
 	Light light;
 	if (source.type == Light_Sun)
 	{
+		// it is the same everywhere on the sun, so there is no need for more noise
 		light.dir = source.dir;
+		light.sample_dir = source.dir;
 		light.color = source.color;
 		light.radius = source.radius;
 		return light;
 	}
 
-	const float3 to_light = source.pos - pos;
-	const float distance2 = max(dot(to_light, to_light), 1e-6);
-	const float distance = sqrt(distance2);
+	const float3 to_point = light_point - pos;
+	const float distance2 = max(dot(to_point, to_point), 1e-6);
+	light.sample_dir = to_point / sqrt(distance2);
 
-	light.dir = to_light / distance;
-	light.color = source.color * get_beam(source, -light.dir) / (distance2 + pow2(source.radius));
-	light.radius = source.radius / max(distance, source.radius);
+	// the beam is the angle that each point of the disc shines in. it is averaged over the disc by the random points.
+	// very close surfaces would only add noise
+	const float min_distance = 0.05;
+	const float cos_light = saturate(dot(-light.sample_dir, source.dir));
+	light.color = source.color * get_beam(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
+
+	// highlights use the whole disc instead of the point. smooth surfaces would rarely find the right point.
+	// a disc looks smaller from the side
+	const float3 to_center = source.pos - pos;
+	const float center_distance = max(length(to_center), 1e-3);
+	light.dir = to_center / center_distance;
+	light.radius = min(source.radius * sqrt(saturate(dot(-light.dir, source.dir))) / center_distance, 1.0);
 	return light;
 }
 
@@ -234,7 +254,7 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V, Light light)
 	const float diffuse = diffuse_brdf_burley(brdf);
 	const float3 specular = specular_brdf_ggx(brdf);
 
-	const float3 light_intensity = brdf.n_dot_l * light.color;
+	const float3 light_intensity = saturate(dot(brdf.N, light.sample_dir)) * light.color;
 
 	Shade shade;
 	shade.diffuse_reflectance = brdf.diffuse_reflectance;
@@ -245,22 +265,17 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V, Light light)
 	return shade;
 }
 
-// true if nothing is between the surface and a random point of the light
-bool light_is_visible(RayDesc ray, Surface surface, RtLight light, float2 random)
+// true if nothing is between the surface and a point from get_light_point
+bool light_is_visible(RayDesc ray, Surface surface, RtLight light, float3 light_point)
 {
 	ray.Origin = get_ray_origin_offset(ray, surface);
-
-	const float2 xy = sample_disk(random) * light.radius;
 	if (light.type == Light_Sun)
 	{
-		const float3x3 basis = create_basis_fast(light.dir);
-		ray.Direction = normalize(basis[0] * xy.x + basis[1] * xy.y + basis[2]);
+		ray.Direction = light_point;
 	}
 	else
 	{
-		// lamps are round and face the surface
-		const float3x3 basis = create_basis_fast(normalize(light.pos - surface.pos));
-		const float3 to_light = light.pos + basis[0] * xy.x + basis[1] * xy.y - ray.Origin;
+		const float3 to_light = light_point - ray.Origin;
 		ray.TMax = length(to_light);
 		ray.Direction = to_light / ray.TMax;
 	}
@@ -289,8 +304,8 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout
 		if (source.type == Light_Lamp && mtrl.type == Material_Headlight)
 			continue;
 
-		const Light light = get_light(source, surface.pos);
-		if (!any(light.color > 0.0) || dot(surface.shading_normal, light.dir) <= 0.0)
+		const Light light = get_light(source, get_light_point(source, light_random), surface.pos);
+		if (!any(light.color > 0.0) || dot(surface.shading_normal, light.sample_dir) <= 0.0)
 			continue;
 
 		const Shade shade = shadeSurface(surface, mtrl, V, light);
@@ -313,7 +328,8 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout
 		}
 	}
 
-	if (chosen_weight > 0.0 && light_is_visible(ray, surface, g_lights[chosen], light_random))
+	// the point has to be the same as above, it is part of the weight
+	if (chosen_weight > 0.0 && light_is_visible(ray, surface, g_lights[chosen], get_light_point(g_lights[chosen], light_random)))
 	{
 		const float scale = total_weight / chosen_weight;
 		chosen_shade.diffuse_radiance *= scale;

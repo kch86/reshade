@@ -2490,8 +2490,8 @@ static void draw_ui(reshade::api::effect_runtime *)
 	{
 		if (light.type != Light_Lamp)
 			continue;
-		ImGui::Text("light at %.2f %.2f %.2f, direction %.2f %.2f %.2f, glass at %.2f %.2f %.2f",
-			light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.glow_pos.x, light.glow_pos.y, light.glow_pos.z);
+		ImGui::Text("light at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f, glass at %.2f %.2f %.2f",
+			light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius, light.glow_pos.x, light.glow_pos.y, light.glow_pos.z);
 	}
 
 	int path_count = s_ui_pathtrace_path_count;

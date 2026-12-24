@@ -20,7 +20,6 @@ namespace lightdb
 		float inner_angle = 0.0f; // in radians, like the other angles
 		float outer_angle = 0.0f;
 		float down_angle = 0.0f;
-		float radius = 0.0f;
 
 		// how bright the parts behind the glass are
 		float glow = 0.0f;
