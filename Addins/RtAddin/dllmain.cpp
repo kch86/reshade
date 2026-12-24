@@ -323,6 +323,7 @@ namespace
 	float s_ui_sun_elevation = 0.0f;
 	float s_ui_sun_intensity = 2.0f;
 	float s_ui_sun_radius = 0.1f;
+	float s_ui_sky_color[3] = { 0.03f, 0.03f, 0.027f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	float s_ui_max_t = 4000.0f;
 	int s_ui_drawCallBegin = 0;
@@ -2317,6 +2318,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.pathCount = s_ui_pathtrace_path_count;
 	cb.iterCount = s_ui_pathtrace_iter_count;
 	cb.frameIndex = s_frame_id;
+	cb.skyColor = { s_ui_sky_color[0], s_ui_sky_color[1], s_ui_sky_color[2] };
 	cb.bounceBoost = s_ui_bounce_boost;
 	cb.max_t = s_ui_max_t;
 	cb.furnace = s_ui_furnace;
@@ -2670,7 +2672,8 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::InputFloat("Sun Intensity: ", &s_ui_sun_intensity, 0.1f, 0.5f);
 	ImGui::InputFloat("Sun Radius: ", &s_ui_sun_radius, 0.05f, 0.5f);
 
-	bool lights_changed = ImGui::Checkbox("Local Lights", &s_ui_local_lights);
+	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
+	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
 	if (lights_changed)
 	{

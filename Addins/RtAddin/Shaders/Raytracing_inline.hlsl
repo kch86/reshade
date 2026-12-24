@@ -699,9 +699,7 @@ float3 get_sky(float3 dir)
 	if (g_constants.furnace)
 		return 1.0;
 
-	const float3 high = float3(0.1, 0.1, 0.25);
-	const float3 low = float3(0.2, 0.2, 0.25);
-	return lerp(low, high, saturate(dir.z)) * 1.0;
+	return g_constants.skyColor;
 }
 
 // highest roughness that a rough bounce can force onto the surfaces that follow it

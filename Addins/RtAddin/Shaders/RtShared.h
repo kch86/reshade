@@ -228,6 +228,9 @@ struct RtConstants
 	uint outputMask; // which TraceOutputs to write, one bit each
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
 	float pad;
+
+	float3 skyColor; // radiance of rays that don't hit anything
+	float pad2;
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 
