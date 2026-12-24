@@ -671,6 +671,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		Visitor::rng = rng;
 		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
+		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
 
 		if (hit.hitT < 0.0)
 		{
@@ -882,6 +883,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 		// send a primary ray, ignoring transparent geo, but include alpha-tested geo
 		Visitor::rng = rng;
 		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
+		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
 
 		float3 mv = 0.0;
 		if (hit.hitT >= 0.0)
