@@ -410,6 +410,9 @@
     <ClInclude Include="include\reshade_overlay.hpp">
       <Filter>core\api</Filter>
     </ClInclude>
+    <ClInclude Include="include\reshade_user_vertices.hpp">
+      <Filter>core\api</Filter>
+    </ClInclude>
     <ClInclude Include="source\hook.hpp">
       <Filter>core\hook</Filter>
     </ClInclude>

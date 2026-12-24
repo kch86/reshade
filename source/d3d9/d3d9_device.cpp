@@ -12,6 +12,7 @@
 #include "ini_file.hpp"
 #include "com_utils.hpp"
 #include "hook_manager.hpp"
+#include "reshade_user_vertices.hpp"
 #include <d3d12/d3d12_command_queue.hpp>
 
 using reshade::d3d9::to_handle;
@@ -1799,7 +1800,11 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE Prim
 #  endif
 	}
 
-	if (reshade::invoke_addon_event<reshade::addon_event::draw>(this, reshade::d3d9::calc_vertex_from_prim_count(PrimitiveType, PrimitiveCount), 1, 0, 0))
+	const reshade::api::user_vertices user_vertices = { pVertexStreamZeroData, VertexStreamZeroStride };
+	set_private_data(reinterpret_cast<const uint8_t *>(&__uuidof(reshade::api::user_vertices)), reinterpret_cast<uintptr_t>(&user_vertices));
+	const bool skip_draw = reshade::invoke_addon_event<reshade::addon_event::draw>(this, reshade::d3d9::calc_vertex_from_prim_count(PrimitiveType, PrimitiveCount), 1, 0, 0);
+	set_private_data(reinterpret_cast<const uint8_t *>(&__uuidof(reshade::api::user_vertices)), 0);
+	if (skip_draw)
 		return D3D_OK;
 #endif
 
