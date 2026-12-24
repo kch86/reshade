@@ -50,6 +50,22 @@ static bool draw_type_combo(const char *label, int &index)
 	return changed;
 }
 
+static std::string get_label(const MaterialEditor::DrawInfo &info)
+{
+	const mtrldb::MaterialDef *material = mtrldb::find_material(info.key);
+
+	// where the type comes from
+	const char *source = "auto";
+	if (material)
+		source = material->glass_from_blend && info.blend ? "db, blend" : "db";
+
+	char label[192];
+	snprintf(label, sizeof(label), "[%s] %s%s%s, %u triangles, texture %ux%u",
+		source, get_type_name(info.type), material ? ", " : "", material ? material->name.c_str() : "",
+		info.key.index_count / 3, info.texture_width, info.texture_height);
+	return label;
+}
+
 static int get_type_index(MaterialType type)
 {
 	const auto &types = mtrldb::get_material_types();
@@ -297,10 +313,8 @@ void MaterialEditor::select(uint32_t draw)
 
 void MaterialEditor::draw_ui(effect_runtime *runtime)
 {
-	m_open = ImGui::CollapsingHeader("Material Editor");
+	m_open = true;
 	m_ui_frame = m_frame;
-	if (!m_open)
-		return;
 
 	m_typing = ImGui::GetIO().WantTextInput;
 
@@ -334,13 +348,8 @@ void MaterialEditor::draw_ui(effect_runtime *runtime)
 		ImGui::Text("Under the mouse, from front to back:");
 		for (size_t i = 0; i < m_picked.size(); i++)
 		{
-			const DrawInfo &info = m_draws[m_picked[i] - 1].info;
-			const mtrldb::MaterialDef *material = mtrldb::find_material(info.key);
-
-			char label[160];
-			snprintf(label, sizeof(label), "%s, %s, %u triangles##picked%u",
-				material ? material->name.c_str() : "no entry", get_type_name(info.type), info.key.index_count / 3, static_cast<uint32_t>(i));
-			if (ImGui::Selectable(label, m_picked[i] == m_selected))
+			const std::string label = get_label(m_draws[m_picked[i] - 1].info) + "##picked" + std::to_string(i);
+			if (ImGui::Selectable(label.c_str(), m_picked[i] == m_selected))
 				select(m_picked[i]);
 		}
 	}
@@ -487,21 +496,24 @@ void MaterialEditor::draw_list()
 
 	if (ImGui::BeginChild("draws", ImVec2(0.0f, 300.0f), true, 0))
 	{
-		for (uint32_t i = 0; i < m_draws.size(); i++)
+		// the ones without an entry come first
+		for (const bool with_entry : { false, true })
 		{
-			const Draw &draw = m_draws[i];
-			const mtrldb::MaterialDef *material = mtrldb::find_material(draw.info.key);
-			if (!is_visible(draw) || (m_only_without_entry && material))
-				continue;
+			if (with_entry && m_only_without_entry)
+				break;
 
-			char label[160];
-			snprintf(label, sizeof(label), "%s, %s, %u triangles, texture %ux%u##draw%u",
-				material ? material->name.c_str() : "no entry", get_type_name(draw.info.type), draw.info.key.index_count / 3,
-				draw.info.texture_width, draw.info.texture_height, i);
-			if (ImGui::Selectable(label, m_selected == i + 1))
+			for (uint32_t i = 0; i < m_draws.size(); i++)
 			{
-				m_picked.clear();
-				select(i + 1);
+				const Draw &draw = m_draws[i];
+				if (!is_visible(draw) || (mtrldb::find_material(draw.info.key) != nullptr) != with_entry)
+					continue;
+
+				const std::string label = get_label(draw.info) + "##draw" + std::to_string(i);
+				if (ImGui::Selectable(label.c_str(), m_selected == i + 1))
+				{
+					m_picked.clear();
+					select(i + 1);
+				}
 			}
 		}
 	}

@@ -28,7 +28,7 @@ public:
 
 	static constexpr uint32_t NoDraw = 0;
 
-	// draw_ui isn't called anymore when the whole overlay is closed
+	// draw_ui is only called while the tab is visible
 	bool is_open() const { return m_open && m_frame - m_ui_frame <= 2; }
 
 	// true while the keyboard is used for the ui

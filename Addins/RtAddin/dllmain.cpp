@@ -2326,7 +2326,7 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 	return true;
 }
 
-static void draw_ui(reshade::api::effect_runtime *runtime)
+static void draw_ui(reshade::api::effect_runtime *)
 {
 	ImGui::Checkbox("Enable", &s_ui_enable);
 	ImGui::Checkbox("Pause", &s_ui_pause);
@@ -2450,7 +2450,10 @@ static void draw_ui(reshade::api::effect_runtime *runtime)
 	{
 		s_frame_id = 0;
 	}
+}
 
+static void draw_material_editor(reshade::api::effect_runtime *runtime)
+{
 	s_material_editor.draw_ui(runtime);
 }
 
@@ -2562,6 +2565,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 		reshade::register_event<reshade::addon_event::execute_command_list>(on_execute_cmd_list);
 
 		reshade::register_overlay(nullptr, draw_ui);
+		reshade::register_overlay("Material Editor", draw_material_editor);
 
 		do_init();
 		register_state_tracking();
