@@ -2,6 +2,8 @@
 #include "dxhelpers.h"
 #include "hash.h"
 
+#include <reshade.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
