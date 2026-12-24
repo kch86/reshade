@@ -42,6 +42,9 @@
     <ClCompile Include="camera.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="temporal_denoiser.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="timing.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -104,6 +107,15 @@
     <ClInclude Include="Shaders\Math.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="denoiser.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="temporal_denoiser.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Shaders\TemporalShared.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="timing.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -146,6 +158,9 @@
     <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
+    <CustomBuild Include="Shaders\Denoise_temporal.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="Shaders\Raytracing_inline.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>

@@ -188,12 +188,14 @@
     <ClCompile Include="raytracing.cpp" />
     <ClCompile Include="sample_gen.cpp" />
     <ClCompile Include="state_tracking.cpp" />
+    <ClCompile Include="temporal_denoiser.cpp" />
     <ClCompile Include="timing.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="bvh_manager.h" />
     <ClInclude Include="camera.h" />
     <ClInclude Include="d3dx12.h" />
+    <ClInclude Include="denoiser.h" />
     <ClInclude Include="dxhelpers.h" />
     <ClInclude Include="hash.h" />
     <ClInclude Include="instance_matching.h" />
@@ -208,7 +210,9 @@
     <ClInclude Include="Shaders\RayTracingHlslCompat.h" />
     <ClInclude Include="Shaders\RtShared.h" />
     <ClInclude Include="Shaders\Sampling.h" />
+    <ClInclude Include="Shaders\TemporalShared.h" />
     <ClInclude Include="state_tracking.hpp" />
+    <ClInclude Include="temporal_denoiser.h" />
     <ClInclude Include="timing.h" />
   </ItemGroup>
   <ItemGroup>
@@ -248,6 +252,21 @@
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Vertex</ShaderType>
       <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">6.0</ShaderModel>
     </FxCompile>
+    <CustomBuild Include="Shaders\Denoise_temporal.hlsl">
+      <FileType>Document</FileType>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">dxc -E temporal -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compiling %(Filename).hlsl: dxc -E temporal -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</TreatOutputAsContent>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">dxc -E temporal -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E temporal -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
+    </CustomBuild>
     <CustomBuild Include="Shaders\Raytracing_inline.hlsl">
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compute</ShaderType>
       <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">6.6</ShaderModel>
@@ -263,13 +282,13 @@
       <FileType>Document</FileType>
       <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">dxc -E ray_gen -Vn g_p%(Filename) -WX -T cs_6_6 -HV 2021 -Fh $(ProjectDir)CompiledShaders\%(Filename).hlsl.h -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
       <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compiling %(Filename).hlsl: dxc -E ray_gen -Vn g_p%(Filename) -WX -T cs_6_6 -HV 2021 -Fh $(ProjectDir)CompiledShaders\%(Filename).hlsl.h -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)CompiledShaders\%(Filename).hlsl.h</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)CompiledShaders\%(Filename).hlsl.h;$(OutDir)Shaders\%(Filename).cso</Outputs>
       <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</LinkObjects>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
       <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</TreatOutputAsContent>
       <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">dxc -E ray_gen -Vn g_p%(Filename) -WX -T cs_6_6 -HV 2021 -Fh $(ProjectDir)CompiledShaders\%(Filename).hlsl.h -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
       <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E ray_gen -Vn g_p%(Filename) -WX -T cs_6_6 -HV 2021 -Fh $(ProjectDir)CompiledShaders\%(Filename).hlsl.h -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)CompiledShaders\%(Filename).hlsl.h</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)CompiledShaders\%(Filename).hlsl.h;$(OutDir)Shaders\%(Filename).cso</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
       <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
       <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>

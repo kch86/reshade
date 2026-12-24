@@ -1,0 +1,44 @@
+#pragma once
+
+#include "denoiser.h"
+
+// averages each surface over time. follows moving objects and the camera, but does no spatial filtering
+class TemporalDenoiser : public Denoiser
+{
+public:
+	const char *name() const override { return "Temporal"; }
+	uint32_t required_outputs() const override;
+	void load(reshade::api::device *device) override;
+	void denoise(const DenoiserFrame &frame) override;
+	void draw_ui() override;
+	void free() override;
+
+private:
+	struct Texture
+	{
+		scopedresource res;
+		scopedresourceview srv, uav;
+	};
+
+	// one side is read while the other is written, and they swap every frame
+	struct History
+	{
+		Texture radiance; // a: number of accumulated frames
+		Texture distance; // from the camera
+	};
+
+	void create_textures(uint32_t width, uint32_t height);
+
+	reshade::api::device *m_device = nullptr;
+	reshade::api::pipeline_layout m_layout = {};
+	reshade::api::pipeline m_pipeline = {};
+
+	History m_history[2];
+	uint32_t m_current = 0;
+	uint32_t m_width = 0, m_height = 0;
+
+	DirectX::XMMATRIX m_prev_viewproj;
+	DirectX::XMVECTOR m_prev_view_pos;
+
+	int m_max_history = 128;
+};

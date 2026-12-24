@@ -34,18 +34,17 @@ TextureCube<float3> g_spec_cube : register(t2, space1);
 Buffer<float> g_sample_buffer : register(t3, space1);
 
 RWTexture2D<float4> g_rtOutput : register(u0);
-RWTexture2D<float2> g_hitHistory : register(u1);
 
 // path tracer outputs, see TraceOutput. these are raw values for this frame only: nothing is accumulated, clamped,
 // demodulated or packed for a specific denoiser. diffuse + specular + emission is the noisy image.
 // all of them describe the first surface that is hit, which can be glass
-RWTexture2D<float4> g_outDiffuse : register(u2);
-RWTexture2D<float4> g_outSpecular : register(u3);
-RWTexture2D<unorm float4> g_outNormalRoughness : register(u4);
-RWTexture2D<unorm float4> g_outBaseColorMetalness : register(u5);
-RWTexture2D<float3> g_outEmission : register(u6);
-RWTexture2D<float4> g_outMotion : register(u7);
-RWTexture2D<float> g_outHitDistance : register(u8);
+RWTexture2D<float4> g_outDiffuse : register(u1);
+RWTexture2D<float4> g_outSpecular : register(u2);
+RWTexture2D<unorm float4> g_outNormalRoughness : register(u3);
+RWTexture2D<unorm float4> g_outBaseColorMetalness : register(u4);
+RWTexture2D<float3> g_outEmission : register(u5);
+RWTexture2D<float4> g_outMotion : register(u6);
+RWTexture2D<float> g_outHitDistance : register(u7);
 
 cbuffer constants : register(b0)
 {
@@ -874,6 +873,7 @@ struct PixelOutput
 	float3 emission;
 	float4 motion;
 	float hit_distance;
+	bool see_through;
 };
 
 bool needs_output(TraceOutput output)
@@ -888,7 +888,7 @@ void write_pixel_output(uint2 index, PixelOutput pixel)
 	if (needs_output(TraceOutput_Specular))
 		g_outSpecular[index] = pixel.specular;
 	if (needs_output(TraceOutput_NormalRoughness))
-		g_outNormalRoughness[index] = float4(encode_normal(pixel.normal), pixel.roughness, 0.0);
+		g_outNormalRoughness[index] = float4(encode_normal(pixel.normal), pixel.roughness, pixel.see_through ? 1.0 : 0.0);
 	if (needs_output(TraceOutput_BaseColorMetalness))
 		g_outBaseColorMetalness[index] = float4(sqrt(saturate(pixel.base_color)), pixel.metalness);
 	if (needs_output(TraceOutput_Emission))
@@ -1027,6 +1027,10 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 			pixel.base_color = shade.mtrl.base_color;
 			pixel.metalness = shade.mtrl.metalness;
 
+			// glass is always hit, everything else that is not opaque rolls the dice in the visitor
+			const bool is_glass = shade.mtrl.type == Material_Glass || shade.mtrl.type == Material_Headlight;
+			pixel.see_through = (!shade.mtrl.opaque && !is_glass) || hit.minT < hit.hitT;
+
 			const RtInstanceData data = g_instance_data_buffer[hit.instanceId];
 			const float3 hitpos = get_ray_hitpoint(ray, hit);
 			const float3 prev_hitpos = mul(data.toWorldPrevT, float4(hitpos, 1.0));
@@ -1050,7 +1054,6 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 		}
 
 		float3 radiance = pixel.diffuse.rgb + pixel.specular.rgb + pixel.emission;
-		const float3 mv = pixel.motion.xyz;
 
 		//trace transparent
 #if INTEGRATED_TRANSMISSION == 0 && OPAQUE_TRANSPARENCY == 0
@@ -1088,81 +1091,8 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 		}
 #endif
 
-#if 0
-		// variance clamping
-		float3 m1 = rgb_to_ycocg(radiance);
-		float3 m2 = m1 * m1;
-		for (int y = -1; y <= 1; y++)
-		{
-			for (int x = -1; x <= 1; x++)
-			{
-				int2 index = clamp(int2(tid.xy) + int2(x, y), 0.xx, int2(width-1, height-1));
-
-				float3 c = rgb_to_ycocg(g_rtOutput[index].rgb);
-				m1 += c;
-				m2 += c * c;
-			}
-		}
-
-		const float velocityConfidenceFactor = saturate(1.0 - length(mv) / 2.0);
-		const float varianceGamma = lerp(0.75, 4.0, velocityConfidenceFactor * velocityConfidenceFactor);
-
-		const float3 mean = m1 * (1.0/9.0);
-		const float3 variance = sqrt(m2 * (1.0 / 9.0) - mean * mean) * varianceGamma;
-
-		const float3 minC = float3(mean - variance);
-		const float3 maxC = float3(mean + variance);
-
-		float4 prevRadiance = g_rtOutput[tid.xy];
-		prevRadiance.rgb = clamp(prevRadiance.rgb, ycocg_to_rgb(minC), ycocg_to_rgb(maxC));
-
-		//TODO: load into groupshared, change to group shared barrier
-		DeviceMemoryBarrierWithGroupSync();
-
-		const float prevHitT = g_hitHistory[tid.xy];
-
-		const bool hitInvalidate = abs(hit.hitT - prevHitT) > 0.1;
-		const bool motionInvalidate = dot(mv, mv) > 0.1;
-		const bool reset = g_constants.frameIndex == 0;// || motionInvalidate || hitInvalidate;
-
-		float weight = reset ? 0.0 : velocityConfidenceFactor * prevRadiance.a;
-		radiance = lerp(radiance, prevRadiance.rgb, weight);
-		weight = saturate(1.0 / 2.0 - weight);
-#else // !variance clamping
-		const float prevHitT = g_hitHistory[tid.xy].x;
-		const float prevMv = g_hitHistory[tid.xy].y;
-
-#if INTEGRATED_TRANSMISSION || OPAQUE_TRANSPARENCY
-		const float hitT = hit.minT;
-#else
-		const float hitT = hit.hitT;
-#endif
-		const float hit_diff = abs(hit.minT - hit.hitT);
-		const float hit_thresh = hit_diff > 0.5 ? 100.0 : 2.1;
-		// subtract .1 to account for loss of precision in the storage
-		const float hit_weight = saturate((abs(hitT - prevHitT) - .1) / hit_thresh);
-
-		// divide by maximum accepted mv length (8 cm)
-		const float motion_len2 = dot(mv, mv);
-		const float motion_weight = saturate(motion_len2 / 0.08);
-
-		const float hit_lerp = (motion_len2 + prevMv ) > 0.0 ? 1.0 : 0.5;
-
-		const float4 prevRadiance = g_rtOutput[tid.xy];
-		const float time_weight = 1.0f / (1.0f + (1.0f / prevRadiance.a));
-
-		float weight = 0.0;
-		weight = time_weight;
-		weight = lerp(weight, hit_lerp, hit_weight);
-		weight = lerp(weight, 1.0, motion_weight);
-
-		const bool reset = g_constants.frameIndex == 0;
-		weight = reset ? 1.0 : saturate(weight);
-		radiance = lerp(prevRadiance.rgb, radiance, weight);
-#endif // variance clamping
-
-		g_rtOutput[tid.xy] = float4(radiance, weight);
-		g_hitHistory[tid.xy] = float2(hitT, motion_len2);
+		if (g_constants.writeImage)
+			g_rtOutput[tid.xy] = float4(radiance, 1.0);
 	}
 	else
 	{

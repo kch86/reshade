@@ -54,7 +54,8 @@ enum TraceOutput : uint
 {
 	TraceOutput_Diffuse = 0,		// rgb: radiance, a: distance to the next hit, 0 if this lobe was not sampled
 	TraceOutput_Specular,			// same as diffuse. also holds light that is seen through glass
-	TraceOutput_NormalRoughness,	// xy: octahedral world space shading normal, z: linear roughness. see encode_normal
+	TraceOutput_NormalRoughness,	// xy: octahedral world space shading normal, z: linear roughness, see encode_normal.
+									// a: 1 if a see-through surface such as smoke was hit or passed at random, so the surface can change every frame
 	TraceOutput_BaseColorMetalness,	// rgb: square root of the base color, a: metalness. gives the diffuse and specular color
 	TraceOutput_Emission,			// rgb: light emitted by the surface, not noisy
 	TraceOutput_Motion,				// xyz: world space movement since last frame, a: 1 if it is valid
@@ -150,7 +151,7 @@ struct RtConstants
 	float max_t;
 	uint furnace; // white surfaces under uniform white light
 	uint outputMask; // which TraceOutputs to write, one bit each
-	uint pad;
+	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
 };
 
 #endif
