@@ -485,10 +485,9 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V)
 	brdf.n_dot_h = saturate(dot(brdf.N, brdf.H));
 	brdf.n_dot_v = saturate(dot(brdf.N, brdf.V));
 	brdf.roughness = mtrl.roughness;
-	// widen the lobe by the size of the sun. a highlight can't be brighter than a mirror image of the sun,
-	// but smooth surfaces would get one that is many times brighter if the sun was a point
-	brdf.alpha2 = pow2(pow2(brdf.roughness)) + pow2(0.5 * g_constants.sunRadius);
-	brdf.alpha = sqrt(brdf.alpha2);
+	brdf.alpha = pow2(brdf.roughness);
+	brdf.alpha2 = pow2(brdf.alpha);
+	brdf.light_radius = g_constants.sunRadius;
 	brdf.diffuse_reflectance = diffuse_reflectance(mtrl.base_color, mtrl.metalness) * diffuse_transmission(mtrl, brdf.N, brdf.V);
 	brdf.specular_f0 = specular_f0(mtrl.base_color, mtrl.metalness);
 
