@@ -575,6 +575,10 @@ float3 get_sky(float3 dir)
 // a rough surface rarely finds the highlight of a mirror-like one, and each time shows up as a white speck
 #define MAX_INDIRECT_HIGHLIGHT 0.5
 
+// how often a path can go through the glass of a light without using up one of its bounces. it needs one to get to the
+// reflector and one to get out again, otherwise it ends inside of the light and the reflector is black
+#define MAX_FREE_GLASS_PASSES 2
+
 float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout float path_roughness, out bool is_specular, inout Rng rng)
 {
 	// do multiple importance sampling
@@ -681,7 +685,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 	ShadeRayResult shade = primaryShade;
 
-	for (uint vertex = 1; vertex < g_constants.pathCount; vertex++)
+	uint path_count = g_constants.pathCount;
+
+	for (uint vertex = 1; vertex < path_count; vertex++)
 	{
 		const float3 V = -ray.Direction;
 
@@ -722,6 +728,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			ray = get_refraction_ray(ray, shade.surface, shade.mtrl, V, throughput, rng);
 			throughput *= rcp(1.0 - reflect_pdf);
 			throughput *= transmission;
+
+			if (shade.mtrl.type == Material_Headlight && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
+				path_count++;
 		}
 		else
 #endif
