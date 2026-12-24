@@ -10,7 +10,7 @@ Texture2D<float4> g_motion : register(t4);
 Texture2D<float> g_hitDistance : register(t5);
 
 Texture2D<float4> g_prevRadiance : register(t6);	// a: number of accumulated frames
-Texture2D<float> g_prevDistance : register(t7);	// negative if the surface was moving
+Texture2D<float> g_prevDistance : register(t7);	// has HistoryFlags, see pack_distance
 
 RWTexture2D<float4> g_target : register(u0);
 RWTexture2D<float4> g_historyRadiance : register(u1);
@@ -23,6 +23,24 @@ cbuffer constants : register(b0)
 
 // stands in for the distance of pixels where nothing was hit
 #define BACKGROUND_DISTANCE 1e6
+
+// what the history was made from
+#define HistoryFlag_Moving 1
+#define HistoryFlag_SeeThrough 2
+#define HistoryFlag_Shared 4		// has the color of both sides of an edge
+#define HistoryFlag_Mask 7
+
+// the flags replace the lowest bits of the distance, which are far below its precision
+float pack_distance(float dist, uint flags)
+{
+	return asfloat((asuint(dist) & ~HistoryFlag_Mask) | flags);
+}
+
+float unpack_distance(float packed, out uint flags)
+{
+	flags = asuint(packed) & HistoryFlag_Mask;
+	return asfloat(asuint(packed) & ~HistoryFlag_Mask);
+}
 
 float3 get_ray_dir(float2 pixel, float2 size)
 {
@@ -38,9 +56,10 @@ bool is_moving(float4 motion, bool see_through)
 }
 
 // finds this surface in last frame's history. a is the number of accumulated frames, 0 if there is no history
-float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, float3 normal, bool see_through, bool moving, bool share_edges, float4 motion, out float2 screen_motion)
+float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, float3 normal, bool see_through, bool moving, bool share_edges, float4 motion, out float2 screen_motion, out bool is_shared)
 {
 	screen_motion = 0.0;
+	is_shared = false;
 
 	if (g_constants.reset)
 		return 0.0;
@@ -74,6 +93,9 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 	const float expected_dist = length(prev_pos - g_constants.prevViewPos.xyz);
 	const float max_error = expected_dist * (0.01 + 2.0 * pixel_angle / NoV);
 
+	// is there another surface in or next to this pixel?
+	const bool on_edge = max(dist_range.y - dist, dist - dist_range.x) > max_error;
+
 	const float2 base = floor(prev_pixel - 0.5);
 	const float2 f = prev_pixel - 0.5 - base;
 
@@ -105,15 +127,36 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 			bool same_surface = all(p >= 0) && all(p < int2(size));
 			if (same_surface)
 			{
-				// the distance of see-through surfaces is random, so it can't be used to reject the history of something else.
-				// at least don't take over objects that moved past, or a car would stay visible in the smoke after it is gone
-				const float prev_dist = g_prevDistance[p];
-				same_surface = see_through ? (moving || prev_dist >= 0.0) : abs(abs(prev_dist) - expected_dist) < max_error;
+				uint flags;
+				const float prev_dist = unpack_distance(g_prevDistance[p], flags);
+				const bool in_range = prev_dist >= dist_range.x - max_error && prev_dist <= dist_range.y + max_error;
+
+				if (see_through)
+				{
+					// the distance of see-through surfaces is random, so it can't be compared directly.
+					// at least don't take over solid objects that were in front, or a car would stay visible in the smoke
+					// after it is gone
+					same_surface = moving || ((flags & HistoryFlag_Moving) == 0 && ((flags & HistoryFlag_SeeThrough) != 0 || in_range));
+				}
+				else
+				{
+					same_surface = abs(prev_dist - expected_dist) < max_error;
+
+					// the edge moved away, so the color of the other surface doesn't belong here anymore
+					if ((flags & HistoryFlag_Shared) != 0 && !on_edge)
+						same_surface = false;
+				}
 
 				// the jitter makes the pixels on an edge switch between the surfaces on both sides. they have to share the history,
 				// or edges would never converge. only do this while nothing moves, or the edges would leave trails
-				if (still && share_edges && prev_dist >= dist_range.x - max_error && prev_dist <= dist_range.y + max_error)
+				if (!same_surface && still && share_edges && on_edge && in_range && (flags & HistoryFlag_Moving) == 0)
+				{
 					same_surface = true;
+					is_shared = true;
+				}
+
+				if (same_surface && (flags & HistoryFlag_Shared) != 0)
+					is_shared = true;
 			}
 
 			if (!same_surface)
@@ -217,7 +260,8 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	}
 
 	float2 screen_motion;
-	const float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, screen_motion);
+	bool is_shared;
+	const float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, screen_motion, is_shared);
 
 	// reflections don't move with the surface. keep less history on smooth surfaces that move
 	float max_history = g_constants.maxHistory;
@@ -232,7 +276,13 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	const float3 radiance = lerp(history.rgb, noisy, 1.0 / count);
 
 	g_historyRadiance[index] = float4(radiance, count);
-	g_historyDistance[index] = moving ? -dist : dist;
+
+	uint flags = 0;
+	flags |= moving ? HistoryFlag_Moving : 0;
+	flags |= see_through ? HistoryFlag_SeeThrough : 0;
+	flags |= is_shared ? HistoryFlag_Shared : 0;
+	g_historyDistance[index] = pack_distance(dist, flags);
+
 	g_target[index] = float4(radiance + emission, 1.0);
 
 	if (g_constants.showMotion)
