@@ -80,8 +80,6 @@ bool bvh_manager::attachment_is_dirty(const Attachment &stored, std::span<Attach
 
 void bvh_manager::init()
 {
-	m_instance_data_desc.buffer.size = 0;
-	m_attachment_data_desc.buffer.size = 0;
 }
 
 void bvh_manager::update()
@@ -112,9 +110,7 @@ void bvh_manager::destroy()
 	m_per_frame_instance_counts.clear();
 
 	m_instance_data_buffer.free();
-	m_instance_data_srv.free();
 	m_attachment_data_buffer.free();
-	m_attachment_data_srv.free();
 
 	init();
 }
@@ -580,62 +576,73 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 	return {};
 }
 
+resource_view bvh_manager::FrameUploadBuffer::upload(device *d, const void *data, uint32_t count, uint32_t stride)
+{
+	m_current = (m_current + 1) % CopyCount;
+	Copy &copy = m_copies[m_current];
+
+	const uint64_t size = uint64_t(count) * stride;
+	if (copy.size < size)
+	{
+		//size for the resource is in bytes
+		resource_desc res_desc = resource_desc(size, memory_heap::cpu_to_gpu, resource_usage::shader_resource);
+		res_desc.buffer.stride = stride;
+		res_desc.flags = resource_flags::structured;
+
+		resource res;
+		ThrowIfFailed(d->create_resource(res_desc, nullptr, resource_usage::cpu_access, &res));
+
+		// size in element count not bytes
+		resource_view_desc view_desc(format::unknown, 0, count);
+		view_desc.flags = resource_view_flags::structured;
+		view_desc.buffer.stride = stride;
+
+		resource_view srv;
+		ThrowIfFailed(d->create_resource_view(res, resource_usage::shader_resource, view_desc, &srv));
+
+		copy.res.free();
+		copy.srv.free();
+		copy.res = scopedresource(d, res);
+		copy.srv = scopedresourceview(d, srv);
+		copy.size = size;
+	}
+
+	void *ptr;
+	ThrowIfFailed(d->map_buffer_region(copy.res.handle(), 0, size, map_access::write_only, &ptr));
+	memcpy(ptr, data, static_cast<size_t>(size));
+	d->unmap_buffer_region(copy.res.handle());
+
+	return copy.srv.handle();
+}
+
+void bvh_manager::FrameUploadBuffer::free()
+{
+	for (Copy &copy : m_copies)
+	{
+		copy.res.free();
+		copy.srv.free();
+		copy.size = 0;
+	}
+}
+
 resource_view bvh_manager::build_attachments(reshade::api::command_list *cmd_list)
 {
 	PROFILE_SCOPE("bvh_manager::build_attachments");
 
 	const std::unique_lock<std::shared_mutex> lock(m_mutex);
 
-	if (m_attachments_flat.size() > 0)
-	{
-		device *d = cmd_list->get_device();
+	if (m_attachments_flat.empty())
+		return resource_view{};
 
-		// 1 "element" is however many attachments we have
-		const uint32_t elem_byte_count = sizeof(RtInstanceAttachElem);
-		const uint32_t attachment_count = m_attachments[0].data.size();
-		const uint32_t attachment_byte_count = elem_byte_count * attachment_count;
-		const uint32_t total_count = m_attachments_flat.size() / attachment_count;
-		const uint32_t total_byte_count = total_count * attachment_byte_count;
-		assert((m_attachments_flat.size() % attachment_count) == 0);
+	// 1 "element" is however many attachments we have
+	const uint32_t attachment_count = m_attachments[0].data.size();
+	assert((m_attachments_flat.size() % attachment_count) == 0);
 
-		//size for the resource is in bytes
-		resource_desc res_desc = resource_desc(total_byte_count, memory_heap::cpu_to_gpu, resource_usage::shader_resource);
-		res_desc.buffer.stride = attachment_byte_count;
-		res_desc.flags = resource_flags::structured;
-
-		if (m_attachment_data_desc.buffer.size < res_desc.buffer.size)
-		{
-			resource d3d12res;
-			d->create_resource(
-				res_desc,
-				nullptr,
-				resource_usage::cpu_access,
-				&d3d12res);
-
-			// size in element count not bytes
-			resource_view_desc view_desc(format::unknown, 0, total_count);
-			view_desc.flags = resource_view_flags::structured;
-			view_desc.buffer.stride = attachment_byte_count;
-
-			resource_view srv;
-			d->create_resource_view(d3d12res, resource_usage::shader_resource, view_desc, &srv);
-
-			m_attachment_data_buffer.free();
-			m_attachment_data_srv.free();
-			m_attachment_data_buffer = scopedresource(d, d3d12res);
-			m_attachment_data_srv = scopedresourceview(d, srv);
-
-			m_attachment_data_desc = res_desc;
-		}		
-
-		void *ptr;
-		d->map_buffer_region(m_attachment_data_buffer.handle(), 0, total_byte_count, map_access::write_only, &ptr);
-		memcpy(ptr, m_attachments_flat.data(), total_byte_count);
-		d->unmap_buffer_region(m_attachment_data_buffer.handle());		
-
-		return m_attachment_data_srv.handle();
-	}
-	return resource_view{};
+	return m_attachment_data_buffer.upload(
+		cmd_list->get_device(),
+		m_attachments_flat.data(),
+		m_attachments_flat.size() / attachment_count,
+		sizeof(RtInstanceAttachElem) * attachment_count);
 }
 
 resource_view bvh_manager::build_instance_data(reshade::api::command_list *cmd_list)
@@ -644,51 +651,12 @@ resource_view bvh_manager::build_instance_data(reshade::api::command_list *cmd_l
 
 	const std::unique_lock<std::shared_mutex> lock(m_mutex);
 
-	if (m_instance_data_flat.size() > 0)
-	{
-		device *d = cmd_list->get_device();
+	if (m_instance_data_flat.empty())
+		return resource_view{};
 
-		// 1 "element" is however many attachments we have
-		const uint32_t elem_byte_count = sizeof(RtInstanceData);
-		const uint32_t total_count = m_instance_data_flat.size();
-		const uint32_t total_byte_count = total_count * elem_byte_count;
-
-		//size for the resource is in bytes
-		resource_desc res_desc = resource_desc(total_byte_count, memory_heap::cpu_to_gpu, resource_usage::shader_resource);
-		res_desc.buffer.stride = elem_byte_count;
-		res_desc.flags = resource_flags::structured;
-
-		if (m_instance_data_desc.buffer.size < res_desc.buffer.size)
-		{
-			resource d3d12res;
-			d->create_resource(
-				res_desc,
-				nullptr,
-				resource_usage::cpu_access,
-				&d3d12res);
-
-			// size in element count not bytes
-			resource_view_desc view_desc(format::unknown, 0, m_instance_data_flat.size());
-			view_desc.flags = resource_view_flags::structured;
-			view_desc.buffer.stride = elem_byte_count;
-
-			resource_view srv;
-			d->create_resource_view(d3d12res, resource_usage::shader_resource, view_desc, &srv);
-
-			m_instance_data_buffer.free();
-			m_instance_data_srv.free();
-			m_instance_data_buffer = scopedresource(d, d3d12res);
-			m_instance_data_srv = scopedresourceview(d, srv);
-
-			m_instance_data_desc = res_desc;
-		}		
-
-		void *ptr;
-		d->map_buffer_region(m_instance_data_buffer.handle(), 0, total_byte_count, map_access::write_only, &ptr);
-		memcpy(ptr, m_instance_data_flat.data(), total_byte_count);
-		d->unmap_buffer_region(m_instance_data_buffer.handle());
-
-		return m_instance_data_srv.handle();
-	}
-	return resource_view{};
+	return m_instance_data_buffer.upload(
+		cmd_list->get_device(),
+		m_instance_data_flat.data(),
+		m_instance_data_flat.size(),
+		sizeof(RtInstanceData));
 }

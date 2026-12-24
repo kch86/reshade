@@ -164,11 +164,29 @@ public:
 	uint32_t m_frame_id = 0;
 	uint32_t m_prune_iter = 0;
 
-	reshade::api::resource_desc m_instance_data_desc{};
-	scopedresource m_instance_data_buffer{};
-	scopedresourceview m_instance_data_srv{};
+	// buffer that the cpu fills every frame. the gpu can still be reading the data of the last frame while the next one
+	// is written, so every frame in flight needs its own copy
+	class FrameUploadBuffer
+	{
+	public:
+		reshade::api::resource_view upload(reshade::api::device *device, const void *data, uint32_t count, uint32_t stride);
+		void free();
 
-	reshade::api::resource_desc m_attachment_data_desc{};
-	scopedresource m_attachment_data_buffer{};
-	scopedresourceview m_attachment_data_srv{};
+	private:
+		struct Copy
+		{
+			uint64_t size = 0; // in bytes
+			scopedresource res;
+			scopedresourceview srv;
+		};
+
+		// timing::flush keeps the cpu at most two frames ahead
+		static constexpr uint32_t CopyCount = 3;
+
+		Copy m_copies[CopyCount];
+		uint32_t m_current = 0;
+	};
+
+	FrameUploadBuffer m_instance_data_buffer;
+	FrameUploadBuffer m_attachment_data_buffer;
 };
