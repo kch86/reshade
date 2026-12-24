@@ -547,7 +547,10 @@ float3 get_sky(float3 dir)
 	return lerp(low, high, saturate(dir.z)) * 1.0;
 }
 
-float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout Rng rng)
+// highest roughness that a rough bounce can force onto the surfaces that follow it
+#define PATH_REGULARIZATION_ROUGHNESS 0.5
+
+float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout float path_roughness, inout Rng rng)
 {
 	// do multiple importance sampling
 	// choose spec or diffuse ray based on estimated specular strength
@@ -564,6 +567,7 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		// do anisotropic ray generation
 		SpecularRay spec_ray = get_specular_ray_vndf_ggx(rng.gen(), mtrl, surface.shading_normal, V);
 		throughput *= spec_ray.weight;
+		path_roughness = max(path_roughness, mtrl.roughness);
 		ray_dir = spec_ray.dir;
 	}
 	else
@@ -571,6 +575,7 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		//diffuse ray
 		throughput *= rcp(1.0 - brdf_prob);
 		throughput *= shade.diffuse_reflectance; // includes 1-F, NoL cancels with the cosine pdf
+		path_roughness = 1.0;
 		ray_dir = get_diffuse_ray(rng.gen(), surface.geom_normal);
 	}
 #else
@@ -585,6 +590,7 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		// do anisotropic ray generation
 		SpecularRay spec_ray = get_specular_ray_simple(V, surface.shading_normal, ray_dir, mtrl.roughness, shade.specular_reflectance);
 		throughput *= spec_ray.weight;
+		path_roughness = max(path_roughness, mtrl.roughness);
 		ray_dir = spec_ray.dir;
 	}
 	else
@@ -592,6 +598,7 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		//diffuse ray
 		throughput *= rcp(1.0 - brdf_prob);
 		throughput *= shade.diffuse_reflectance; // includes 1-F, NoL cancels with the cosine pdf
+		path_roughness = 1.0;
 	}
 #endif
 
@@ -626,6 +633,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 #if EXTRACT_PRIMARY
 	float3 total_radiance = primaryShade.radiance + primaryShade.mtrl.emissive;
 	float3 throughput = 1.0;
+	float path_roughness = 0.0;
 
 	float bounce_boost = 1.0;
 
@@ -676,7 +684,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 #endif
 		{
 			ray.Origin = get_ray_origin_offset(ray, shade.surface);
-			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, rng);
+			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, rng);
 			throughput *= rcp(reflect_pdf);
 		}
 
@@ -692,6 +700,11 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		}
 
 		fetchMaterialAndSurface(ray, hit, shade.mtrl, shade.surface);
+
+		// a sharp sun highlight seen through a rough bounce is almost never sampled and shows up as fireflies.
+		// blur it instead. mirror-like bounces keep path_roughness low, so highlights in reflections stay sharp
+		shade.mtrl.roughness = max(shade.mtrl.roughness, min(path_roughness, PATH_REGULARIZATION_ROUGHNESS));
+
 		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, rng);
 
 		//shade = shade_ray(ray, hit, rng);
@@ -715,6 +728,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 #else
 	float3 total_radiance = 0.0;
 	float3 throughput = 1.0;
+	float path_roughness = 0.0;
 
 	float bounce_boost = 1.0;
 
@@ -746,7 +760,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		const float3 V = -ray.Direction;
 		ray.Origin = get_ray_origin_offset(ray, shade.surface);
-		ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, rng);
+		ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, rng);
 	}
 #endif
 
