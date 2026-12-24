@@ -206,6 +206,7 @@
     <ClInclude Include="Shaders\RayTracingHlslCompat.h" />
     <ClInclude Include="Shaders\RtShared.h" />
     <ClInclude Include="Shaders\Sampling.h" />
+    <ClInclude Include="Shaders\SceneMaterial.h" />
     <ClInclude Include="Shaders\TemporalShared.h" />
     <ClInclude Include="state_tracking.hpp" />
     <ClInclude Include="temporal_denoiser.h" />
