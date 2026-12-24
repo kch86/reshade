@@ -39,7 +39,8 @@ float3x3 create_basis(in float3 N)
 
 float3x3 create_basis_fast(float3 N)
 {
-	float sz = sign(N.z);
+	// sign() returns 0 for N.z == 0 (any vertical surface), which would divide by zero below
+	float sz = N.z < 0.0 ? -1.0 : 1.0;
 	float a = 1.0 / (sz + N.z);
 	float ya = N.y * a;
 	float b = N.x * ya;
