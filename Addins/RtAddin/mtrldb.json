@@ -89,7 +89,7 @@
 		{
 			"name" : "chrome",
 			"match" : [
-				{ "constants" : 9340804094331904301 }, // exhaust tip, spoiler supports
+				{ "constants" : 9340804094331904301, "texture" : 12931354705801298321 }, // spoiler supports
 				{ "constants" : 17987557079292120431 }, // mirror glass, inside of the exhaust
 			],
 			"type" : "standard",
@@ -118,6 +118,7 @@
 				{ "constants" : 3661635920978555283 }, // grille mesh
 				{ "constants" : 1493915829088631879 }, // license plate
 				{ "constants" : 14503492967839095919 }, // red lamps
+				{ "constants" : 9340804094331904301 }, // reflectors in the headlights, exhaust tip. too dark as metal
 			],
 			"type" : "standard",
 		},
