@@ -8,8 +8,8 @@
 #include "lightdb.h"
 #include "Shaders/RtShared.h"
 
-// the lights that belong to the geometry of the current frame
-class LocalLights
+// all lights of the current frame. the lamps belong to geometry of the game
+class SceneLights
 {
 public:
 	// the part of the buffers that a draw uses
@@ -28,9 +28,10 @@ public:
 
 	// adds the lights of a draw to this frame
 	void on_draw(const lightdb::LightDef &light, const mtrldb::DrawKey &key, const Mesh &mesh, const DirectX::XMMATRIX &wvp);
-	// call this once all draws of the frame are known. the brightness scales all lights
-	void build(const DirectX::XMMATRIX &viewproj, float brightness);
-	// turns all lights off, the draws are kept
+	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
+	// adds the lamps of all draws. call this once all draws of the frame are known. the brightness scales all lamps
+	void add_lamps(const DirectX::XMMATRIX &viewproj, float brightness);
+	// removes all lights, but keeps the draws
 	void remove_lights() { m_lights.clear(); }
 	// call this at the start of a frame
 	void clear();

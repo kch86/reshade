@@ -63,7 +63,7 @@
     <ClCompile Include="lightdb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="local_lights.cpp">
+    <ClCompile Include="scene_lights.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
@@ -158,7 +158,7 @@
     <ClInclude Include="lightdb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="local_lights.h">
+    <ClInclude Include="scene_lights.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

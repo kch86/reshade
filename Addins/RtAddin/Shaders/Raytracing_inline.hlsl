@@ -14,7 +14,6 @@ struct Shade
 	float3 specular_radiance;
 	float3 specular_reflectance;
 	float3 diffuse_reflectance;
-	float attenuation;
 };
 
 struct ShadeRayResult
@@ -183,17 +182,6 @@ struct VisitorShadow
 	}
 };
 
-Light get_sun()
-{
-	Light light;
-	light.dir = g_constants.sunDirection;
-	// sunIntensity is the radiance leaving a white diffuse surface that faces the sun.
-	// the matching irradiance is pi times that, which cancels the 1/pi in the diffuse brdf
-	light.color = float3(1.0.xxx) * g_constants.sunIntensity * M_PI;
-	light.radius = g_constants.sunRadius;
-	return light;
-}
-
 // 1 in the center of the beam, 0 outside of it
 float get_beam(RtLight light, float3 dir)
 {
@@ -201,29 +189,35 @@ float get_beam(RtLight light, float3 dir)
 }
 
 // light that arrives at a position, without shadows
-Light get_local_light(RtLight local, float3 pos)
+Light get_light(RtLight source, float3 pos)
 {
-	const float3 to_light = local.pos - pos;
+	Light light;
+	if (source.type == Light_Sun)
+	{
+		light.dir = source.dir;
+		light.color = source.color;
+		light.radius = source.radius;
+		return light;
+	}
+
+	const float3 to_light = source.pos - pos;
 	const float distance2 = max(dot(to_light, to_light), 1e-6);
 	const float distance = sqrt(distance2);
 
-	Light light;
 	light.dir = to_light / distance;
-	light.color = local.color * get_beam(local, -light.dir) / (distance2 + pow2(local.radius));
-	light.radius = local.radius / max(distance, local.radius);
+	light.color = source.color * get_beam(source, -light.dir) / (distance2 + pow2(source.radius));
+	light.radius = source.radius / max(distance, source.radius);
 	return light;
 }
 
 Shade shadeSurface(Surface surface, Material mtrl, float3 V, Light light)
 {
-	float NoL = dot(surface.shading_normal, light.dir);
-
 	Brdf brdf;
 	brdf.V = V;
 	brdf.L = light.dir;
 	brdf.N = surface.shading_normal;
 	brdf.H = normalize(brdf.L + brdf.V);
-	brdf.n_dot_l = saturate(NoL);
+	brdf.n_dot_l = saturate(dot(brdf.N, brdf.L));
 	brdf.l_dot_h = saturate(dot(brdf.L, brdf.H));
 	brdf.n_dot_h = saturate(dot(brdf.N, brdf.H));
 	brdf.n_dot_v = saturate(dot(brdf.N, brdf.V));
@@ -247,28 +241,61 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V, Light light)
 	shade.specular_reflectance = brdf.F;
 	shade.diffuse_radiance = light_intensity * diffuse * shade.diffuse_reflectance;
 	shade.specular_radiance = light_intensity * specular;
-	shade.attenuation = NoL;
 
 	return shade;
 }
 
-// adds the light of one lamp to the surface. it picks one of them at random by how much light arrives from each,
-// so this is a single shadow ray for any number of lamps, and none where they don't reach
-void add_local_light(RayDesc ray, Material mtrl, Surface surface, float3 V, inout Shade shade, inout Rng rng)
+// true if nothing is between the surface and a random point of the light
+bool light_is_visible(RayDesc ray, Surface surface, RtLight light, float2 random)
 {
-	// the lamps are right behind this glass, and most of their light goes straight through it
-	if (g_constants.lightCount == 0 || mtrl.type == Material_Headlight)
-		return;
+	ray.Origin = get_ray_origin_offset(ray, surface);
+
+	const float2 xy = sample_disk(random) * light.radius;
+	if (light.type == Light_Sun)
+	{
+		const float3x3 basis = create_basis_fast(light.dir);
+		ray.Direction = normalize(basis[0] * xy.x + basis[1] * xy.y + basis[2]);
+	}
+	else
+	{
+		// lamps are round and face the surface
+		const float3x3 basis = create_basis_fast(normalize(light.pos - surface.pos));
+		const float3 to_light = light.pos + basis[0] * xy.x + basis[1] * xy.y - ray.Origin;
+		ray.TMax = length(to_light);
+		ray.Direction = to_light / ray.TMax;
+	}
+
+	// glass is not in this mask, so it doesn't block its own lamp
+	return trace_ray_occlusion_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest).hitT < 0.0;
+}
+
+// light from one of the lights, picked at random by how much each of them would add without shadows.
+// this takes a single shadow ray for any number of lights
+Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout Rng rng)
+{
+	const float2 light_random = rng.gen();
+	// a single light is always picked
+	float random = g_constants.lightCount > 1 ? rng.gen().x : 0.0;
 
 	uint chosen = 0;
 	float chosen_weight = 0.0;
 	float total_weight = 0.0;
-	float random = rng.gen().x;
+	Shade chosen_shade = (Shade)0;
+
 	for (uint i = 0; i < g_constants.lightCount; i++)
 	{
-		const Light light = get_local_light(g_lights[i], surface.pos);
-		const float weight = get_luminance(light.color) * saturate(dot(surface.shading_normal, light.dir));
-		if (weight <= 0.0)
+		const RtLight source = g_lights[i];
+		// the lamps are right behind this glass, and most of their light goes straight through it
+		if (source.type == Light_Lamp && mtrl.type == Material_Headlight)
+			continue;
+
+		const Light light = get_light(source, surface.pos);
+		if (!any(light.color > 0.0) || dot(surface.shading_normal, light.dir) <= 0.0)
+			continue;
+
+		const Shade shade = shadeSurface(surface, mtrl, V, light);
+		const float weight = get_luminance(shade.diffuse_radiance + shade.specular_radiance);
+		if (!(weight > 0.0))
 			continue;
 
 		total_weight += weight;
@@ -277,6 +304,7 @@ void add_local_light(RayDesc ray, Material mtrl, Surface surface, float3 V, inou
 		{
 			chosen = i;
 			chosen_weight = weight;
+			chosen_shade = shade;
 			random /= probability;
 		}
 		else
@@ -285,28 +313,18 @@ void add_local_light(RayDesc ray, Material mtrl, Surface surface, float3 V, inou
 		}
 	}
 
-	if (chosen_weight <= 0.0)
-		return;
-
-	const RtLight local = g_lights[chosen];
-
-	// lamps are round and face the surface
-	const float3x3 basis = create_basis_fast(normalize(local.pos - surface.pos));
-	const float2 xy = sample_disk(rng.gen()) * local.radius;
-
-	ray.Origin = get_ray_origin_offset(ray, surface);
-	const float3 to_light = local.pos + basis[0] * xy.x + basis[1] * xy.y - ray.Origin;
-	ray.TMax = length(to_light);
-	ray.Direction = to_light / ray.TMax;
-
-	// the glass is not in this mask, so it doesn't block its own lamp
-	if (trace_ray_occlusion_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest).hitT >= 0.0)
-		return;
-
-	const Shade lamp = shadeSurface(surface, mtrl, V, get_local_light(local, surface.pos));
-	const float scale = total_weight / chosen_weight;
-	shade.diffuse_radiance += lamp.diffuse_radiance * scale;
-	shade.specular_radiance += lamp.specular_radiance * scale;
+	if (chosen_weight > 0.0 && light_is_visible(ray, surface, g_lights[chosen], light_random))
+	{
+		const float scale = total_weight / chosen_weight;
+		chosen_shade.diffuse_radiance *= scale;
+		chosen_shade.specular_radiance *= scale;
+	}
+	else
+	{
+		chosen_shade.diffuse_radiance = 0.0;
+		chosen_shade.specular_radiance = 0.0;
+	}
+	return chosen_shade;
 }
 
 // light that the parts inside of a lamp send to the viewer. the bulb is so close that its real highlights would be
@@ -317,6 +335,9 @@ float3 get_lamp_glow(Material mtrl, Surface surface, float3 V)
 	for (uint i = 0; i < g_constants.lightCount; i++)
 	{
 		const RtLight local = g_lights[i];
+		if (local.type != Light_Lamp)
+			continue;
+
 		const float3 to_bulb = local.glow_pos - surface.pos;
 		const float distance = length(to_bulb);
 		if (distance >= local.glow_radius)
@@ -333,35 +354,17 @@ float3 get_lamp_glow(Material mtrl, Surface surface, float3 V)
 	return radiance;
 }
 
-ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, inout Rng rng, bool shadow = true)
+ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, inout Rng rng)
 {
 	const float3 to_view = normalize(ray.Origin - surface.pos);
 
-	// do lighting
-	Shade shade = shadeSurface(surface, mtrl, to_view, get_sun());
-	const RayDesc view_ray = ray;
+	Shade shade = sample_lights(ray, mtrl, surface, to_view, rng);
 
-	// launch shadow ray
-	if(shade.attenuation > 0.0 && shadow)
-	{
-		float3x3 basis = create_basis_fast(g_constants.sunDirection); // TODO: move to CB
-		const float2 xy = sample_disk(rng.gen()) * g_constants.sunRadius;
-		float3 sunDirection = normalize(basis[0] * xy.x + basis[1] * xy.y + basis[2]);
-
-		ray.Direction = normalize(sunDirection);
-		ray.Origin = get_ray_origin_offset(ray, surface);
-
-		hit = trace_ray_occlusion_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest);
-
-		if (hit.hitT >= 0.0)
-		{
-			shade.diffuse_radiance = 0.0;
-			shade.specular_radiance = 0.0;
-		}
-	}
-
-	if (shadow)
-		add_local_light(view_ray, mtrl, surface, to_view, shade, rng);
+	// the bounces need these even if there is no light
+	const float n_dot_v = saturate(dot(surface.shading_normal, to_view));
+	const float3 f0 = specular_f0(mtrl.base_color, mtrl.metalness);
+	shade.diffuse_reflectance = diffuse_reflectance(mtrl.base_color, mtrl.metalness) * diffuse_transmission(mtrl, surface.shading_normal, to_view);
+	shade.specular_reflectance = f_schlick(f0, specular_f90(f0), n_dot_v);
 
 	ShadeRayResult result;
 	result.radiance = shade.diffuse_radiance + shade.specular_radiance;

@@ -150,17 +150,27 @@ inline bool instance_has_fixed_roughness(RtInstanceData instance)
 	return (instance.flags & InstanceFlag_fixed_roughness) != 0;
 }
 
-// a lamp behind glass, such as a headlight. see lightdb.json
+enum LightType : uint
+{
+	Light_Sun = 0,
+	Light_Lamp, // behind glass, such as a headlight. see lightdb.json
+};
+
+// everything that gets sampled with shadow rays. the sun only uses the first two groups and the type
 struct RtLight
 {
+	float3 dir; // of the light that leaves the lamp, or towards the sun
+	float radius; // angular for the sun
+
+	float3 color; // light in the center of the beam at a distance of 1, or everywhere for the sun
+	uint type; // LightType
+
 	float3 pos; // where the beam starts, in front of the glass
-	float radius;
+	float pad;
 
-	float3 dir;
 	float cos_inner; // the beam fades out between these two
-
-	float3 color; // light in the center of the beam, at a distance of 1
 	float cos_outer;
+	float2 pad2;
 
 	float3 glow_pos; // center of the glass
 	float glow_radius; // only parts in this distance glow
@@ -180,21 +190,18 @@ struct RtConstants
 	uint iterCount;
 	uint frameIndex;
 
-	float3 sunDirection;
 	float sunIntensity;
+	uint lightCount;
+	float2 jitter; // offset of the primary rays from the pixel center, in pixels
 
 	float bounceBoost;
-	float sunRadius;
+	float max_t;
 	uint transparentEnable;
 	uint debugChannel;
 
-	float max_t;
 	uint furnace; // white surfaces under uniform white light
 	uint outputMask; // which TraceOutputs to write, one bit each
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
-
-	float2 jitter; // offset of the primary rays from the pixel center, in pixels
-	uint lightCount;
 	float pad;
 };
 CHECK_CONSTANT_BUFFER(RtConstants);

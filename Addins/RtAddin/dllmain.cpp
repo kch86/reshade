@@ -31,7 +31,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "Shaders/RtShared.h"
 #include "content_hash.h"
 #include "lightdb.h"
-#include "local_lights.h"
+#include "scene_lights.h"
 #include "hash.h"
 #include "camera.h"
 #include "timing.h"
@@ -355,7 +355,7 @@ namespace
 	std::unordered_set<uint64_t> s_ui_pipelines;
 
 	bvh_manager s_bvh_manager;
-	LocalLights s_local_lights;
+	SceneLights s_lights;
 	GameCamera s_game_camera;
 	FpsCamera s_camera;
 	uint32_t s_frame_id = 0;
@@ -1743,7 +1743,7 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 		const lightdb::LightDef *light = lightdb::find_light(draw_key);
 		if (light && s_frame_state.stream_data.pos.fmt == format::r32g32b32_float)
 		{
-			s_local_lights.on_draw(*light, draw_key, {
+			s_lights.on_draw(*light, draw_key, {
 				.device = s_d3d12device,
 				.vb = { desc.vb.res },
 				.ib = { desc.ib.res },
@@ -1776,7 +1776,7 @@ static void on_present(effect_runtime *runtime)
 	s_bvh_manager.update();
 	s_frame_state.reset();
 	if (!s_ui_pause)
-		s_local_lights.clear();
+		s_lights.clear();
 
 	bool is_shift_down = runtime->is_key_down(VK_SHIFT) || runtime->is_key_down(VK_LSHIFT);
 	if (s_ctrl_down && is_shift_down && (runtime->is_key_down('r') || runtime->is_key_down('R')))
@@ -1788,7 +1788,7 @@ static void on_present(effect_runtime *runtime)
 		// the last frames can still be using the pipelines that get destroyed
 		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
-		s_local_lights.reload();
+		s_lights.reload();
 	}
 	else if (runtime->is_key_pressed(VK_F12))
 	{
@@ -2110,12 +2110,15 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		scopedresourceview scoped_tlas_view(s_d3d12device, spec_srv);
 	}
 
-	// the furnace test only has the light of the sky
-	if (s_ui_local_lights && !s_ui_furnace && s_frame_state.got_viewproj)
-		s_local_lights.build(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
-	else
-		s_local_lights.remove_lights();
-	resource_view lights_srv = s_local_lights.upload(s_d3d12device);
+	s_lights.remove_lights();
+	// only the uniform sky lights the scene in the furnace test
+	if (!s_ui_furnace)
+	{
+		s_lights.add_sun(getSunDirection(s_ui_sun_azimuth, s_ui_sun_elevation), s_ui_sun_intensity, s_ui_sun_radius);
+		if (s_ui_local_lights && s_frame_state.got_viewproj)
+			s_lights.add_lamps(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
+	}
+	resource_view lights_srv = s_lights.upload(s_d3d12device);
 
 	RtConstants cb = {};
 	cb.viewMatrix = getViewMatrix();
@@ -2123,9 +2126,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.debugView = (DebugViewEnum)s_ui_show_debug;
 	cb.debugChannel = s_ui_debug_channel;
 	cb.transparentEnable = s_ui_transparent_enable;
-	cb.sunDirection = getSunDirection(s_ui_sun_azimuth, s_ui_sun_elevation);
 	cb.sunIntensity = s_ui_sun_intensity;
-	cb.sunRadius = s_ui_sun_radius;
 	cb.pathCount = s_ui_pathtrace_path_count;
 	cb.iterCount = s_ui_pathtrace_iter_count;
 	cb.frameIndex = s_frame_id;
@@ -2135,10 +2136,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.outputMask = output_mask;
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
-	cb.lightCount = static_cast<uint32_t>(s_local_lights.get_lights().size());
+	cb.lightCount = static_cast<uint32_t>(s_lights.get_lights().size());
 	if (s_ui_furnace)
 	{
-		// only the uniform sky lights the scene
 		cb.sunIntensity = 0.0f;
 		cb.bounceBoost = 0.0f;
 	}
@@ -2486,8 +2486,10 @@ static void draw_ui(reshade::api::effect_runtime *)
 
 	ImGui::Checkbox("Local Lights", &s_ui_local_lights);
 	ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
-	for (const RtLight &light : s_local_lights.get_lights())
+	for (const RtLight &light : s_lights.get_lights())
 	{
+		if (light.type != Light_Lamp)
+			continue;
 		ImGui::Text("light at %.2f %.2f %.2f, direction %.2f %.2f %.2f, glass at %.2f %.2f %.2f",
 			light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.glow_pos.x, light.glow_pos.y, light.glow_pos.z);
 	}
@@ -2562,7 +2564,7 @@ static void do_shutdown()
 			denoiser->free();
 	}
 	s_material_editor.free();
-	s_local_lights.free();
+	s_lights.free();
 
 	s_bvh_manager.destroy();
 

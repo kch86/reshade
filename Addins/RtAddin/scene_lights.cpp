@@ -1,4 +1,4 @@
-#include "local_lights.h"
+#include "scene_lights.h"
 #include "dxhelpers.h"
 #include "hash.h"
 
@@ -11,7 +11,7 @@
 using namespace DirectX;
 using namespace reshade::api;
 
-LocalLights::Lamps LocalLights::find_lamps(const lightdb::LightDef &light, const Mesh &mesh)
+SceneLights::Lamps SceneLights::find_lamps(const lightdb::LightDef &light, const Mesh &mesh)
 {
 	const uint64_t ib_size = uint64_t(mesh.index_count) * mesh.index_stride;
 
@@ -47,7 +47,7 @@ LocalLights::Lamps LocalLights::find_lamps(const lightdb::LightDef &light, const
 	return lamps;
 }
 
-void LocalLights::on_draw(const lightdb::LightDef &light, const mtrldb::DrawKey &key, const Mesh &mesh, const XMMATRIX &wvp)
+void SceneLights::on_draw(const lightdb::LightDef &light, const mtrldb::DrawKey &key, const Mesh &mesh, const XMMATRIX &wvp)
 {
 	// the buffers don't have all of their data yet
 	if (key.vb == 0 || key.ib == 0)
@@ -66,9 +66,20 @@ void LocalLights::on_draw(const lightdb::LightDef &light, const mtrldb::DrawKey 
 		m_draws.push_back({ light, &lamps->second, wvp });
 }
 
-void LocalLights::build(const XMMATRIX &viewproj, float brightness)
+void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radius)
 {
-	m_lights.clear();
+	RtLight light = {};
+	light.type = Light_Sun;
+	light.dir = direction;
+	light.radius = radius;
+	// the intensity is the radiance leaving a white diffuse surface that faces the sun.
+	// the matching irradiance is pi times that, which cancels the 1/pi in the diffuse brdf
+	light.color = { intensity * XM_PI, intensity * XM_PI, intensity * XM_PI };
+	m_lights.push_back(light);
+}
+
+void SceneLights::add_lamps(const XMMATRIX &viewproj, float brightness)
+{
 	if (m_draws.empty())
 		return;
 
@@ -90,6 +101,7 @@ void LocalLights::build(const XMMATRIX &viewproj, float brightness)
 			const light_placement::Vec3 down = { lamp.direction.x * cosf(def.down_angle), 0.0f, -sinf(def.down_angle) };
 
 			RtLight light = {};
+			light.type = Light_Lamp;
 			XMStoreFloat3(&light.pos, transform(lamp.outside, 1.0f));
 			XMStoreFloat3(&light.dir, XMVector3Normalize(transform(down, 0.0f)));
 			XMStoreFloat3(&light.glow_pos, transform(lamp.center, 1.0f));
@@ -107,7 +119,7 @@ void LocalLights::build(const XMMATRIX &viewproj, float brightness)
 			for (const RtLight &other : m_lights)
 			{
 				const XMVECTOR delta = XMVectorSubtract(XMLoadFloat3(&other.pos), XMLoadFloat3(&light.pos));
-				exists |= XMVectorGetX(XMVector3LengthSq(delta)) < 0.05f * 0.05f;
+				exists |= other.type == Light_Lamp && XMVectorGetX(XMVector3LengthSq(delta)) < 0.05f * 0.05f;
 			}
 			if (!exists)
 				m_lights.push_back(light);
@@ -115,17 +127,17 @@ void LocalLights::build(const XMMATRIX &viewproj, float brightness)
 	}
 }
 
-void LocalLights::clear()
+void SceneLights::clear()
 {
 	m_draws.clear();
 }
 
-void LocalLights::reload()
+void SceneLights::reload()
 {
 	lightdb::reload_db();
 }
 
-void LocalLights::free()
+void SceneLights::free()
 {
 	m_draws.clear();
 	m_lights.clear();
@@ -133,7 +145,7 @@ void LocalLights::free()
 	m_buffer.free();
 }
 
-resource_view LocalLights::upload(device *device)
+resource_view SceneLights::upload(device *device)
 {
 	if (m_lights.empty())
 		return {};

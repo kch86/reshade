@@ -177,7 +177,7 @@
     <ClCompile Include="hash.cpp" />
     <ClCompile Include="materialdb.cpp" />
     <ClCompile Include="lightdb.cpp" />
-    <ClCompile Include="local_lights.cpp" />
+    <ClCompile Include="scene_lights.cpp" />
     <ClCompile Include="material_editor.cpp" />
     <ClCompile Include="profiling.cpp" />
     <ClCompile Include="raytracing.cpp" />
@@ -199,7 +199,7 @@
     <ClInclude Include="db_json.h" />
     <ClInclude Include="light_placement.h" />
     <ClInclude Include="lightdb.h" />
-    <ClInclude Include="local_lights.h" />
+    <ClInclude Include="scene_lights.h" />
     <ClInclude Include="material_editor.h" />
     <ClInclude Include="profiling.h" />
     <ClInclude Include="raytracing.h" />
