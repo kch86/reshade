@@ -1789,6 +1789,7 @@ static void on_present(effect_runtime *runtime)
 		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
 		s_lights.reload();
+		s_frame_id = 0;
 	}
 	else if (runtime->is_key_pressed(VK_F12))
 	{
@@ -2484,8 +2485,13 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::InputFloat("Sun Intensity: ", &s_ui_sun_intensity, 0.1f, 0.5f);
 	ImGui::InputFloat("Sun Radius: ", &s_ui_sun_radius, 0.05f, 0.5f);
 
-	ImGui::Checkbox("Local Lights", &s_ui_local_lights);
-	ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
+	bool lights_changed = ImGui::Checkbox("Local Lights", &s_ui_local_lights);
+	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
+	if (lights_changed)
+	{
+		// the old light would take seconds to fade out of the history
+		s_frame_id = 0;
+	}
 	for (const RtLight &light : s_lights.get_lights())
 	{
 		if (light.type != Light_Lamp)
