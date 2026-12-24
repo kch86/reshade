@@ -150,6 +150,25 @@ inline bool instance_has_fixed_roughness(RtInstanceData instance)
 	return (instance.flags & InstanceFlag_fixed_roughness) != 0;
 }
 
+// a lamp behind glass, such as a headlight. see lightdb.json
+struct RtLight
+{
+	float3 pos; // where the beam starts, in front of the glass
+	float radius;
+
+	float3 dir;
+	float cos_inner; // the beam fades out between these two
+
+	float3 color; // light in the center of the beam, at a distance of 1
+	float cos_outer;
+
+	float3 glow_pos; // center of the glass
+	float glow_radius; // only parts in this distance glow
+
+	float3 glow; // radiance of a white part next to the bulb
+	float beam_glow; // radiance of a mirror when looking into the beam, relative to glow
+};
+
 struct RtConstants
 {
 	float4x4 viewMatrix;
@@ -175,7 +194,8 @@ struct RtConstants
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
 
 	float2 jitter; // offset of the primary rays from the pixel center, in pixels
-	float2 pad;
+	uint lightCount;
+	float pad;
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 

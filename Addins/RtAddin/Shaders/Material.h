@@ -29,7 +29,8 @@ struct Material
 struct Light
 {
 	float3 dir;
-	float3 color;
+	float3 color; // irradiance of a surface that faces the light
+	float radius; // angular
 };
 
 struct Brdf

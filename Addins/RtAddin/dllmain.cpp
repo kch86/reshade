@@ -30,6 +30,8 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "bvh_manager.h"
 #include "Shaders/RtShared.h"
 #include "content_hash.h"
+#include "lightdb.h"
+#include "local_lights.h"
 #include "hash.h"
 #include "camera.h"
 #include "timing.h"
@@ -333,6 +335,8 @@ namespace
 	bool s_ui_pause = false;
 	bool s_ui_render_before_ui = true;
 	bool s_ui_furnace = false;
+	bool s_ui_local_lights = true;
+	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
 	bool s_ui_tone_map = true;
 
@@ -351,6 +355,7 @@ namespace
 	std::unordered_set<uint64_t> s_ui_pipelines;
 
 	bvh_manager s_bvh_manager;
+	LocalLights s_local_lights;
 	GameCamera s_game_camera;
 	FpsCamera s_camera;
 	uint32_t s_frame_id = 0;
@@ -426,7 +431,7 @@ static uint64_t find_content_hash(uint64_t handle)
 // true if the field of the DrawKey has to be filled in. the others are left at 0 to save time
 static bool needs_draw_key_field(mtrldb::MatchField field)
 {
-	return (mtrldb::get_used_fields() & field) != 0 || s_material_editor.is_open();
+	return ((mtrldb::get_used_fields() | lightdb::get_used_fields()) & field) != 0 || s_material_editor.is_open();
 }
 
 static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_texture, uint32_t index_count, uint32_t index_offset)
@@ -540,7 +545,7 @@ static void load_rt_pipeline()
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 4, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 5, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 1 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
@@ -1731,7 +1736,26 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	};
 
 	if (!s_ui_pause)
+	{
 		s_bvh_manager.on_geo_draw(draw_desc);
+
+		// the positions of the vertices are needed to find the lamps
+		const lightdb::LightDef *light = lightdb::find_light(draw_key);
+		if (light && s_frame_state.stream_data.pos.fmt == format::r32g32b32_float)
+		{
+			s_local_lights.on_draw(*light, draw_key, {
+				.device = s_d3d12device,
+				.vb = { desc.vb.res },
+				.ib = { desc.ib.res },
+				.vb_offset = uint64_t(desc.vb.offset) + s_frame_state.stream_data.pos.elem_offset,
+				.ib_offset = desc.ib.offset,
+				.vb_size = s_frame_state.stream_data.pos.size_bytes,
+				.vertex_stride = desc.vb.stride,
+				.index_stride = s_frame_state.stream_data.index.stride,
+				.index_count = index_count,
+			}, s_frame_state.wvp);
+		}
+	}
 
 	return false;
 }
@@ -1751,6 +1775,8 @@ static void on_present(effect_runtime *runtime)
 	s_frame_state.draw_count = 0;
 	s_bvh_manager.update();
 	s_frame_state.reset();
+	if (!s_ui_pause)
+		s_local_lights.clear();
 
 	bool is_shift_down = runtime->is_key_down(VK_SHIFT) || runtime->is_key_down(VK_LSHIFT);
 	if (s_ctrl_down && is_shift_down && (runtime->is_key_down('r') || runtime->is_key_down('R')))
@@ -1762,6 +1788,7 @@ static void on_present(effect_runtime *runtime)
 		// the last frames can still be using the pipelines that get destroyed
 		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
+		s_local_lights.reload();
 	}
 	else if (runtime->is_key_pressed(VK_F12))
 	{
@@ -2083,7 +2110,14 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		scopedresourceview scoped_tlas_view(s_d3d12device, spec_srv);
 	}
 
-	RtConstants cb;
+	// the furnace test only has the light of the sky
+	if (s_ui_local_lights && !s_ui_furnace && s_frame_state.got_viewproj)
+		s_local_lights.build(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
+	else
+		s_local_lights.remove_lights();
+	resource_view lights_srv = s_local_lights.upload(s_d3d12device);
+
+	RtConstants cb = {};
 	cb.viewMatrix = getViewMatrix();
 	cb.viewPos = getViewPos();
 	cb.debugView = (DebugViewEnum)s_ui_show_debug;
@@ -2101,6 +2135,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.outputMask = output_mask;
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
+	cb.lightCount = static_cast<uint32_t>(s_local_lights.get_lights().size());
 	if (s_ui_furnace)
 	{
 		// only the uniform sky lights the scene
@@ -2125,7 +2160,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv2(s_attachments_srv),
 		get_srv2(s_instance_data_srv),
 		get_srv2(spec_srv),
-		get_srv(s_samples_srv)
+		get_srv(s_samples_srv),
+		get_srv2(lights_srv)
 	};
 
 	resource_view uavs[1 + TraceOutput_Count] = {
@@ -2448,6 +2484,14 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::InputFloat("Sun Intensity: ", &s_ui_sun_intensity, 0.1f, 0.5f);
 	ImGui::InputFloat("Sun Radius: ", &s_ui_sun_radius, 0.05f, 0.5f);
 
+	ImGui::Checkbox("Local Lights", &s_ui_local_lights);
+	ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
+	for (const RtLight &light : s_local_lights.get_lights())
+	{
+		ImGui::Text("light at %.2f %.2f %.2f, direction %.2f %.2f %.2f, glass at %.2f %.2f %.2f",
+			light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.glow_pos.x, light.glow_pos.y, light.glow_pos.z);
+	}
+
 	int path_count = s_ui_pathtrace_path_count;
 	ImGui::SliderInt("Pathtrace path count: ", &s_ui_pathtrace_path_count, 1, 10);
 	ImGui::SliderInt("Pathtrace iter count: ", &s_ui_pathtrace_iter_count, 1, 10);
@@ -2494,6 +2538,7 @@ static void do_init()
 	// the build copies the file from the source directory, so changes have to be saved there too
 	const std::filesystem::path source_path = std::filesystem::path(__FILE__).replace_filename("mtrldb.json");
 	mtrldb::load_db("mtrldb.json", source_path.is_absolute() ? source_path.string() : "");
+	lightdb::load_db("lightdb.json");
 }
 
 static void do_shutdown()
@@ -2517,6 +2562,7 @@ static void do_shutdown()
 			denoiser->free();
 	}
 	s_material_editor.free();
+	s_local_lights.free();
 
 	s_bvh_manager.destroy();
 

@@ -60,6 +60,12 @@
     <ClCompile Include="materialdb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="lightdb.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="local_lights.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="state_tracking.hpp">
@@ -146,6 +152,15 @@
     <ClInclude Include="db_json.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="light_placement.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="lightdb.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="local_lights.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="Shaders\Raytracing_blit_vs.hlsl">
@@ -169,6 +184,9 @@
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
     <CopyFileToFolders Include="mtrldb.json">
+      <Filter>Resource Files</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="lightdb.json">
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
   </ItemGroup>
