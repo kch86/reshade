@@ -31,7 +31,7 @@
 	// albedo_tex_slot: texture slot of the albedo texture. it is at 0 if this is missing
 	"pixel_shaders" : [
 		{
-			"name" : "car",
+			"name" : "car_ps",
 			"hash" : 7314718503845779620,
 			"albedo_tex_slot" : 1,
 		},

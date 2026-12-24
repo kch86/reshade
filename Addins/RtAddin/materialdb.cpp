@@ -38,6 +38,7 @@ namespace mtrldb
 		{
 			std::unordered_map<uint64_t, VertexShaderLayout> vertex_shaders;
 			std::unordered_map<uint64_t, int> pixel_shader_albedo_slots;
+			std::unordered_map<uint64_t, std::string> shader_names;
 			std::vector<MaterialDef> materials;
 			std::vector<MatchGroup> groups; // most specific first
 			uint32_t used_fields = 0;
@@ -138,6 +139,12 @@ namespace mtrldb
 			return hash;
 		}
 
+		void add_shader_name(Database &db, const Json &json)
+		{
+			if (find_member(json, "name"))
+				db.shader_names[get_hash(json, "hash")] = get_string(json, "name");
+		}
+
 		void add_vertex_shader(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "hash", "transform_slot", "constants" });
@@ -156,12 +163,14 @@ namespace mtrldb
 				};
 			}
 			db.vertex_shaders[get_hash(json, "hash")] = layout;
+			add_shader_name(db, json);
 		}
 
 		void add_pixel_shader(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "hash", "albedo_tex_slot" });
 			db.pixel_shader_albedo_slots[get_hash(json, "hash")] = get_int(json, "albedo_tex_slot", InvalidSlot);
+			add_shader_name(db, json);
 		}
 
 		void add_material(Database &db, const Json &json)
@@ -573,6 +582,12 @@ namespace mtrldb
 	uint32_t get_used_fields()
 	{
 		return s_db.used_fields;
+	}
+
+	std::string get_shader_name(uint64_t hash)
+	{
+		const auto entry = s_db.shader_names.find(hash);
+		return entry != s_db.shader_names.end() ? entry->second : std::string();
 	}
 
 	int get_wvp_offset(uint64_t vshash)

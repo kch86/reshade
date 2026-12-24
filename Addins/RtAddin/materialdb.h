@@ -105,6 +105,9 @@ namespace mtrldb
 	// MatchFields that at least one entry uses. the others don't have to be looked up
 	uint32_t get_used_fields();
 
+	// name of a vertex or pixel shader in the file, or an empty string if it has none
+	std::string get_shader_name(uint64_t hash);
+
 	int get_wvp_offset(uint64_t vshash);
 	int get_albedo_tex_slot(uint64_t pshash);
 	const MaterialMapping& get_mtrl_constant_offsets(uint64_t vshash);

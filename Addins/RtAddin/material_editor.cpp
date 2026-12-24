@@ -94,7 +94,14 @@ static uint32_t get_available_fields(const mtrldb::DrawKey &key)
 	return fields;
 }
 
-static std::string get_fields_text(uint32_t fields)
+// " (name)" if the shader has one in the material db
+static std::string get_shader_suffix(uint64_t hash)
+{
+	const std::string name = mtrldb::get_shader_name(hash);
+	return name.empty() ? name : " (" + name + ")";
+}
+
+static std::string get_fields_text(uint32_t fields, const mtrldb::DrawKey &key)
 {
 	static constexpr std::pair<mtrldb::MatchField, const char *> names[] = {
 		{ mtrldb::MatchField_index_range, "index range" },
@@ -111,6 +118,10 @@ static std::string get_fields_text(uint32_t fields)
 	{
 		if ((fields & field) != 0)
 			text += (text.empty() ? "" : ", ") + std::string(name);
+		if ((fields & field) != 0 && field == mtrldb::MatchField_vs)
+			text += get_shader_suffix(key.vs);
+		if ((fields & field) != 0 && field == mtrldb::MatchField_ps)
+			text += get_shader_suffix(key.ps);
 	}
 	return text;
 }
@@ -371,8 +382,8 @@ void MaterialEditor::draw_selection()
 
 	if (ImGui::TreeNode("Hashes"))
 	{
-		ImGui::Text("vs %llu", info.key.vs);
-		ImGui::Text("ps %llu", info.key.ps);
+		ImGui::Text("vs %llu%s", info.key.vs, get_shader_suffix(info.key.vs).c_str());
+		ImGui::Text("ps %llu%s", info.key.ps, get_shader_suffix(info.key.ps).c_str());
 		ImGui::Text("vb %llu", info.key.vb);
 		ImGui::Text("ib %llu", info.key.ib);
 		ImGui::Text("index offset %u, count %u", info.key.index_offset, info.key.index_count);
@@ -403,7 +414,7 @@ void MaterialEditor::draw_selection()
 			if (match.matches(info.key))
 				fields = std::max(fields, match.fields);
 		}
-		ImGui::Text("entry: %s (by %s)", material->name.c_str(), get_fields_text(fields).c_str());
+		ImGui::Text("entry: %s (by %s)", material->name.c_str(), get_fields_text(fields, info.key).c_str());
 
 		// everything else that uses the entry changes too
 		mtrldb::MaterialDef edited = *material;
@@ -451,8 +462,8 @@ void MaterialEditor::draw_new_entry(const Draw &draw)
 		m_fields &= ~mtrldb::MatchField_index_range;
 	field_checkbox("Only This Part Of The Mesh", mtrldb::MatchField_index_range, has_mesh);
 	field_checkbox("Texture", mtrldb::MatchField_texture);
-	field_checkbox("Vertex Shader", mtrldb::MatchField_vs);
-	field_checkbox("Pixel Shader", mtrldb::MatchField_ps);
+	field_checkbox(("Vertex Shader" + get_shader_suffix(key.vs) + "###vs").c_str(), mtrldb::MatchField_vs);
+	field_checkbox(("Pixel Shader" + get_shader_suffix(key.ps) + "###ps").c_str(), mtrldb::MatchField_ps);
 
 	const mtrldb::Match match = { .key = key, .fields = m_fields };
 	uint32_t count = 0;
