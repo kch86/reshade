@@ -645,7 +645,7 @@ float3 path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			is_transmission = !is_reflection;
 
 			const float3 glass_tint = saturate(shade.mtrl.tint * 2.0 + 0.2);
-			transmission = glass_tint;
+			transmission = glass_tint * Tp;
 		}
 		else if (shade.mtrl.type == Material_Standard_Additive)
 		{
