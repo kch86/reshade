@@ -91,6 +91,7 @@ public:
 	struct MeshLight
 	{
 		RtMeshLight data;
+		BlasBuildDesc geometry;
 		float scale;
 	};
 	const std::vector<MeshLight> &get_mesh_lights() const { return m_mesh_lights; }

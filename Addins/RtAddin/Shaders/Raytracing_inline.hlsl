@@ -422,44 +422,157 @@ bool light_is_visible(RayDesc ray, Surface surface, RtLight light, LightPoint li
 	return trace_ray_occlusion_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest).hitT < 0.0;
 }
 
-// light from one of the lights, picked at random by how much each of them would add without shadows.
-// this takes a single shadow ray for any number of lights
-Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout Rng rng)
+// quick estimate of how much a light adds to a surface without shadows. it only decides how often a light gets picked, so it
+// doesn't have to be exact, but it must not be 0 for a light that reaches the surface
+float estimate_light(RtLight source, Material mtrl, Surface surface, float3 V, float2 reflectances, bool has_highlight)
+{
+	const float3 N = surface.shading_normal;
+
+	// the lamps are right behind this glass, and most of their light goes straight through it
+	if (source.glow_radius > 0.0 && mtrl.type == Material_Headlight)
+		return 0.0;
+
+	float irradiance = get_luminance(source.color);
+	float3 L = source.dir;
+	float size = source.radius; // as an angle, more or less
+	float max_sine = source.radius; // the farthest that a point of the light can be above its center, as seen from the surface
+	if (source.type != Light_Sun)
+	{
+		const float3 to_center = source.pos - surface.pos;
+		// nothing of a flat light shines behind it
+		if (source.type != Light_Mesh && dot(to_center, source.dir) >= 0.0)
+			return 0.0;
+
+		const float extent = max(source.radius, source.half_length);
+		const float distance2 = max(dot(to_center, to_center), 1e-6);
+		const float soft_distance2 = distance2 + pow2(max(extent, 0.05));
+		L = to_center / sqrt(distance2);
+		size = extent / sqrt(soft_distance2);
+		max_sine = (extent + source.half_width) / sqrt(distance2);
+
+		irradiance /= soft_distance2;
+		if (source.type == Light_Mesh)
+			irradiance *= source.area * 0.25; // the brightness of the texture is not known here
+		else
+		{
+			const float cos_light = dot(-L, source.dir);
+			// all of the light is outside of its spot angles
+			if (cos_light < source.cos_outer - 1.5 * max_sine)
+				return 0.0;
+			// the other points of the light can be at better angles than its center
+			irradiance *= max(saturate(cos_light) * get_spot_falloff(source, -L), 0.02 + 0.5 * size);
+		}
+	}
+	// all of it is below the surface
+	const float n_dot_l = dot(N, L);
+	if (n_dot_l <= -max_sine)
+		return 0.0;
+	irradiance *= saturate((n_dot_l + size) / (1.0 + size)) + 0.01;
+
+	float reflected = reflectances.x / M_PI;
+	if (has_highlight)
+	{
+		// ggx, blurred by the size of the light
+		const float n_dot_h = saturate(dot(N, normalize(L + V)));
+		const float alpha2 = saturate(pow2(pow2(mtrl.roughness)) + 0.25 * size * size);
+		reflected += reflectances.y * 0.25 * alpha2 / (M_PI * pow2(n_dot_h * n_dot_h * (alpha2 - 1.0) + 1.0));
+	}
+	return irradiance * reflected;
+}
+
+// smooth surfaces reflect the visible shape of these lights already, see sees_mesh_lights. random points would only add noise
+bool light_has_highlight(RtLight source, Material mtrl)
+{
+	return (source.type != Light_Mesh && source.type != Light_Rect) || mtrl.roughness >= MESH_LIGHT_MIN_ROUGHNESS;
+}
+
+#define MAX_LIGHT_CANDIDATES 8
+// for the surfaces after the first one. most of their noise comes from the direction of the bounce
+#define BOUNCE_LIGHT_CANDIDATES 2
+
+// light from one of the lights, picked at random. this takes a single shadow ray for any number of lights.
+// evaluating all of them is slow, so a reservoir only streams a few candidates, picked by a quick estimate for each light.
+// it keeps one of them by how much they really add without shadows (resampled importance sampling). on average, this adds up
+// to all lights
+Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint candidate_count, inout Rng rng)
 {
 	const float2 light_random = rng.gen();
 	// a single light is always picked
-	float random = g_constants.lightCount > 1 ? rng.gen().x : 0.0;
+	const float2 pick_random = g_constants.lightCount > 1 ? rng.gen() : 0.0;
 
-	uint chosen = 0;
-	float chosen_weight = 0.0;
+	const float2 reflectances = float2(
+		get_luminance(diffuse_reflectance(mtrl.base_color, mtrl.metalness)), get_luminance(specular_f0(mtrl.base_color, mtrl.metalness)));
+
+	// evenly spaced random numbers, so the candidates are less likely to be the same light
+	float randoms[MAX_LIGHT_CANDIDATES];
+	uint candidates[MAX_LIGHT_CANDIDATES];
+	float weights[MAX_LIGHT_CANDIDATES];
+	for (uint c = 0; c < candidate_count; c++)
+	{
+		randoms[c] = frac(pick_random.x + float(c) / candidate_count);
+		candidates[c] = 0;
+		weights[c] = 0.0;
+	}
 	float total_weight = 0.0;
-	Shade chosen_shade = (Shade)0;
-
 	for (uint i = 0; i < g_constants.lightCount; i++)
 	{
 		const RtLight source = g_lights[i];
-		// the lamps are right behind this glass, and most of their light goes straight through it
-		if (source.glow_radius > 0.0 && mtrl.type == Material_Headlight)
-			continue;
-
-		const Light light = get_light(source, get_light_point(source, light_random, surface.pos), surface.pos);
-		if (!any(light.color > 0.0) || dot(surface.shading_normal, light.sample_dir) <= 0.0)
-			continue;
-
-		Shade shade = shadeSurface(surface, mtrl, V, light);
-		// sharp reflections see the mesh itself, see sees_mesh_lights
-		if (source.type == Light_Mesh && mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS)
-			shade.specular_radiance = 0.0;
-		const float weight = get_luminance(shade.diffuse_radiance + shade.specular_radiance);
+		const float weight = estimate_light(source, mtrl, surface, V, reflectances, light_has_highlight(source, mtrl));
 		if (!(weight > 0.0))
 			continue;
 
 		total_weight += weight;
 		const float probability = weight / total_weight;
+		for (uint c = 0; c < candidate_count; c++)
+		{
+			const bool is_picked = randoms[c] < probability;
+			candidates[c] = is_picked ? i : candidates[c];
+			weights[c] = is_picked ? weight : weights[c];
+			randoms[c] = is_picked ? randoms[c] / probability : (randoms[c] - probability) / max(1.0 - probability, 1e-6);
+		}
+	}
+
+	Shade chosen_shade = (Shade)0;
+	if (!(total_weight > 0.0))
+		return chosen_shade;
+
+	uint chosen = 0;
+	float chosen_weight = 0.0;
+	float total_candidate_weight = 0.0;
+	float random = pick_random.y;
+	for (uint c = 0; c < candidate_count; c++)
+	{
+		// evaluate a light only once if it was picked several times
+		bool is_repeated = false;
+		uint count = 0;
+		for (uint other = 0; other < candidate_count; other++)
+		{
+			const bool is_same = candidates[other] == candidates[c];
+			count += is_same;
+			is_repeated = is_repeated || (is_same && other < c);
+		}
+		if (is_repeated)
+			continue;
+
+		const RtLight source = g_lights[candidates[c]];
+		const Light light = get_light(source, get_light_point(source, light_random, surface.pos), surface.pos);
+		if (!any(light.color > 0.0) || dot(surface.shading_normal, light.sample_dir) <= 0.0)
+			continue;
+
+		Shade shade = shadeSurface(surface, mtrl, V, light);
+		if (!light_has_highlight(source, mtrl))
+			shade.specular_radiance = 0.0;
+		const float luminance = get_luminance(shade.diffuse_radiance + shade.specular_radiance);
+		if (!(luminance > 0.0))
+			continue;
+
+		const float weight = luminance * count * total_weight / (weights[c] * candidate_count);
+		total_candidate_weight += weight;
+		const float probability = weight / total_candidate_weight;
 		if (random < probability)
 		{
-			chosen = i;
-			chosen_weight = weight;
+			chosen = candidates[c];
+			chosen_weight = luminance;
 			chosen_shade = shade;
 			random /= probability;
 		}
@@ -472,7 +585,7 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout
 	// the point has to be the same as above, it is part of the weight
 	if (chosen_weight > 0.0 && light_is_visible(ray, surface, g_lights[chosen], get_light_point(g_lights[chosen], light_random, surface.pos)))
 	{
-		const float scale = total_weight / chosen_weight;
+		const float scale = total_candidate_weight / chosen_weight;
 		chosen_shade.diffuse_radiance *= scale;
 		chosen_shade.specular_radiance *= scale;
 	}
@@ -513,11 +626,11 @@ float3 get_lamp_glow(Material mtrl, Surface surface, float3 V)
 	return radiance;
 }
 
-ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, inout Rng rng)
+ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, inout Rng rng)
 {
 	const float3 to_view = normalize(ray.Origin - surface.pos);
 
-	Shade shade = sample_lights(ray, mtrl, surface, to_view, rng);
+	Shade shade = sample_lights(ray, mtrl, surface, to_view, light_candidates, rng);
 
 	// the bounces need these even if there is no light
 	const float n_dot_v = saturate(dot(surface.shading_normal, to_view));
@@ -541,7 +654,7 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, inout Rng rng)
 	Surface surface;
 	fetchMaterialAndSurface(ray, hit, mtrl, surface);
 
-	return shade_ray(ray, hit, mtrl, surface, rng);
+	return shade_ray(ray, hit, mtrl, surface, MAX_LIGHT_CANDIDATES, rng);
 }
 
 float3 get_sky(float3 dir)
@@ -768,7 +881,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		// blur it instead. mirror-like bounces keep path_roughness low, so highlights in reflections stay sharp
 		shade.mtrl.roughness = max(shade.mtrl.roughness, min(path_roughness, PATH_REGULARIZATION_ROUGHNESS));
 
-		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, rng);
+		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, rng);
 
 		//shade = shade_ray(ray, hit, rng);
 		if (sees_mesh_lights || !shade.mtrl.is_mesh_light)
@@ -876,7 +989,7 @@ float3 trace_transparent(RayDesc ray, ShadeRayResult primaryShade, bool is_refle
 				//WIP... good? bad?
 				shade.mtrl.metalness = 1.0;
 			}
-			ShadeRayResult shade_local = shade_ray(ray, hit, shade.mtrl, shade.surface, rng);
+			ShadeRayResult shade_local = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, rng);
 
 			// need better ambient estimate....
 			const float3 ambient = 0.5 * shade.mtrl.base_color * ambient_brdf(shade.mtrl, shade.surface.shading_normal, V);
@@ -1117,7 +1230,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 
 				float3 transparent = 0.0;
 
-				shade = shade_ray(trans_ray, trans_hit, shade.mtrl, shade.surface, rng);
+				shade = shade_ray(trans_ray, trans_hit, shade.mtrl, shade.surface, MAX_LIGHT_CANDIDATES, rng);
 				transparent += shade.radiance;
 				transparent += trace_transparent(trans_ray, shade, true, 2, rng);
 				transparent += trace_transparent(trans_ray, shade, false, 2, rng);

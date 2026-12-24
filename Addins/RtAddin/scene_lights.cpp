@@ -219,12 +219,14 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 			// if it is not a spot light, every direction is inside of the inner angle
 			light.cos_inner = def.is_spot ? cosf(def.inner_angle) : -1.0f;
 			light.cos_outer = def.is_spot ? cosf(def.outer_angle) : -2.0f;
-			light.color = { def.color[0] * def.intensity * brightness, def.color[1] * def.intensity * brightness, def.color[2] * def.intensity * brightness };
 
 			XMStoreFloat3(&light.glow_pos, transform(placement.glow_pos, 1.0f));
 			light.glow_radius = placement.glow_radius;
 			light.glow = { def.color[0] * def.glow * brightness, def.color[1] * def.glow * brightness, def.color[2] * def.glow * brightness };
 			light.mirror_glow = def.glow > 0.0f ? def.mirror_glow / def.glow : 0.0f;
+
+			const float scale = def.intensity * brightness;
+			light.color = { def.color[0] * scale, def.color[1] * scale, def.color[2] * scale };
 
 			// the game can draw the same mesh more than once
 			bool exists = false;
@@ -240,7 +242,45 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 	}
 }
 
-void SceneLights::add_mesh_lights(const std::vector<bvh_manager::MeshLight> &meshes, float brightness)
+SceneLights::MeshBounds SceneLights::find_bounds(device *device, const BlasBuildDesc &geometry)
+{
+	const uint32_t index_stride = geometry.ib.fmt == format::r16_uint ? 2 : 4;
+	const uint32_t index_count = geometry.ib.count;
+
+	// same as in find_placements, this only happens once for each mesh
+	std::vector<uint32_t> indices(index_count);
+	void *ptr = nullptr;
+	if (indices.empty() || !device->map_buffer_region({ geometry.ib.res }, geometry.ib.offset, uint64_t(index_count) * index_stride, map_access::read_only, &ptr))
+		return {};
+	for (uint32_t i = 0; i < index_count; i++)
+		indices[i] = index_stride == 2 ? static_cast<const uint16_t *>(ptr)[i] : static_cast<const uint32_t *>(ptr)[i];
+	device->unmap_buffer_region({ geometry.ib.res });
+
+	const uint64_t last_vertex = *std::max_element(indices.begin(), indices.end());
+	const uint64_t used_size = last_vertex * geometry.vb.stride + sizeof(light_placement::Vec3);
+	if (!device->map_buffer_region({ geometry.vb.res }, geometry.vb.offset, used_size, map_access::read_only, &ptr))
+		return {};
+	std::vector<light_placement::Vec3> vertices(index_count);
+	for (uint32_t i = 0; i < index_count; i++)
+		memcpy(&vertices[i], static_cast<const uint8_t *>(ptr) + size_t(indices[i]) * geometry.vb.stride, sizeof(vertices[i]));
+	device->unmap_buffer_region({ geometry.vb.res });
+
+	light_placement::Vec3 low = vertices[0], high = vertices[0];
+	for (const light_placement::Vec3 &v : vertices)
+	{
+		low = { std::min(low.x, v.x), std::min(low.y, v.y), std::min(low.z, v.z) };
+		high = { std::max(high.x, v.x), std::max(high.y, v.y), std::max(high.z, v.z) };
+	}
+
+	MeshBounds bounds;
+	bounds.center = (low + high) * 0.5f;
+	bounds.radius = 0.5f * light_placement::length(high - low);
+	for (size_t i = 0; i + 2 < vertices.size(); i += 3)
+		bounds.area += 0.5f * light_placement::length(light_placement::cross(vertices[i + 1] - vertices[i], vertices[i + 2] - vertices[i]));
+	return bounds;
+}
+
+void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness)
 {
 	for (const bvh_manager::MeshLight &mesh : meshes)
 	{
@@ -248,6 +288,26 @@ void SceneLights::add_mesh_lights(const std::vector<bvh_manager::MeshLight> &mes
 		light.type = Light_Mesh;
 		light.color = { mesh.scale * brightness, mesh.scale * brightness, mesh.scale * brightness };
 		light.mesh_index = static_cast<uint32_t>(m_mesh_lights.size());
+
+		const BlasBuildDesc &geometry = mesh.geometry;
+		const uint64_t id[] = {
+			geometry.vb.res, geometry.ib.res, geometry.vb.offset, geometry.ib.offset, geometry.ib.count, geometry.vb.stride, uint64_t(geometry.ib.fmt) };
+		const uint64_t hash = hash::hash(id, sizeof(id));
+		auto bounds = m_mesh_bounds.find(hash);
+		if (bounds == m_mesh_bounds.end())
+			bounds = m_mesh_bounds.emplace(hash, find_bounds(device, geometry)).first;
+		if (!(bounds->second.area > 0.0f))
+			continue;
+
+		// row major with column vectors, and without scale
+		const auto &to_world = mesh.data.toWorld;
+		const light_placement::Vec3 &center = bounds->second.center;
+		const auto transform_row = [&](int row) {
+			return to_world.m[row][0] * center.x + to_world.m[row][1] * center.y + to_world.m[row][2] * center.z + to_world.m[row][3];
+		};
+		light.pos = { transform_row(0), transform_row(1), transform_row(2) };
+		light.radius = bounds->second.radius;
+		light.area = bounds->second.area;
 		m_lights.push_back(light);
 		m_mesh_lights.push_back(mesh.data);
 	}
@@ -268,6 +328,7 @@ void SceneLights::free()
 	m_draws.clear();
 	m_lights.clear();
 	m_placements.clear();
+	m_mesh_bounds.clear();
 	m_mesh_lights.clear();
 	m_buffer.free();
 	m_mesh_buffer.free();

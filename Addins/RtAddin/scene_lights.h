@@ -49,7 +49,7 @@ public:
 	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them
 	void add_local_lights(const DirectX::XMMATRIX &viewproj, float brightness);
 	// adds the emissive meshes
-	void add_mesh_lights(const std::vector<bvh_manager::MeshLight> &meshes, float brightness);
+	void add_mesh_lights(reshade::api::device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness);
 	// removes all lights, but keeps the draws
 	void remove_lights() { m_lights.clear(); m_mesh_lights.clear(); }
 	// call this at the start of a frame
@@ -90,6 +90,15 @@ private:
 
 	void add_draw(const mtrldb::DrawKey &key, const DirectX::XMMATRIX &wvp, const Mesh &mesh);
 	void add_neon_tube(const light_placement::NeonTube &tube);
+	// a sphere around a mesh and the area of its triangles, in the space of the mesh
+	struct MeshBounds
+	{
+		light_placement::Vec3 center;
+		float radius = 0.0f;
+		float area = 0.0f;
+	};
+	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
+
 	static Placements find_placements(const lightdb::LightDef &light, const Mesh &mesh);
 
 	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw
@@ -97,6 +106,7 @@ private:
 	std::vector<RtLight> m_lights;
 	std::unordered_map<uint64_t, Placements> m_placements; // by the contents of the mesh and how to place the lights
 	std::vector<RtMeshLight> m_mesh_lights;
+	std::unordered_map<uint64_t, MeshBounds> m_mesh_bounds; // by the buffers of the mesh
 	bvh_manager::FrameUploadBuffer m_buffer;
 	bvh_manager::FrameUploadBuffer m_mesh_buffer;
 };

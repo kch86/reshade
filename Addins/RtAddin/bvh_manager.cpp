@@ -572,6 +572,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 					memcpy(&light.data.toWorld, instance.transform, sizeof(light.data.toWorld));
 					light.data.instance_id = instance.instance_id;
 					light.data.triangle_count = blas_desc.ib.count / 3;
+					light.geometry = blas_desc;
 					light.scale = instanceData.mtrl.cast_light;
 					m_mesh_lights.push_back(light);
 				}

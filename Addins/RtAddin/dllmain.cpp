@@ -2302,7 +2302,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
 			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
 		if (s_ui_local_lights)
-			s_lights.add_mesh_lights(s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness);
+			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness);
 	}
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
 	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
@@ -2686,7 +2686,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 			ImGui::Text("rect at %.2f %.2f %.2f, direction %.2f %.2f %.2f, size %.2f x %.2f",
 				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, 2.0f * light.half_length, 2.0f * light.half_width);
 		else if (light.type == Light_Mesh)
-			ImGui::Text("mesh with %u triangles", s_bvh_manager.get_mesh_lights()[light.mesh_index].data.triangle_count);
+			ImGui::Text("mesh at %.2f %.2f %.2f, radius %.2f, area %.4f", light.pos.x, light.pos.y, light.pos.z, light.radius, light.area);
 	}
 
 	int path_count = s_ui_pathtrace_path_count;
