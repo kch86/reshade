@@ -330,9 +330,13 @@
     </PropertyGroup>
     <Message Importance="high" Condition="'$(GameDiscMounted)'=='true'" Text="Mounting speed2: skipped, $(GameDiscLetter): already has a disc" />
     <Message Importance="high" Condition="'$(GameDiscMounted)'!='true'" Text="Mounting speed2: $(GameDiscImage) on $(GameDiscLetter):" />
-    <Exec Condition="'$(GameDiscMounted)'!='true'" Command="%DTOOLS%\DTCommandLine.exe -m -l &quot;$(GameDiscLetter)&quot; --ro -p &quot;$(GameDiscImage)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true" Timeout="60000">
+    <!-- "mount" creates the virtual drive and fails if the letter already has an empty one. "mount_to" uses an existing drive. -->
+    <Exec Condition="'$(GameDiscMounted)'!='true'" Command="%DTOOLS%\DTCommandLine.exe --mount -l &quot;$(GameDiscLetter)&quot; --ro -p &quot;$(GameDiscImage)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true" Timeout="30000" StandardOutputImportance="low" StandardErrorImportance="low">
       <Output TaskParameter="ExitCode" PropertyName="GameDiscExitCode" />
     </Exec>
-    <Warning Condition="'$(GameDiscMounted)'!='true' and '$(GameDiscExitCode)'!='0'" Text="Could not mount the game disc on $(GameDiscLetter): (DTCommandLine.exe exit code $(GameDiscExitCode)). Check that Daemon Tools is running and that DTOOLS is set." />
+    <Exec Condition="'$(GameDiscMounted)'!='true' and '$(GameDiscExitCode)'!='0'" Command="%DTOOLS%\DTCommandLine.exe --mount_to -l &quot;$(GameDiscLetter)&quot; --ro -p &quot;$(GameDiscImage)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true" Timeout="30000">
+      <Output TaskParameter="ExitCode" PropertyName="GameDiscExitCode" />
+    </Exec>
+    <Warning Condition="'$(GameDiscMounted)'!='true' and '$(GameDiscExitCode)'!='0'" Text="Could not mount the game disc on $(GameDiscLetter): (DTCommandLine.exe exit code $(GameDiscExitCode)). See the Daemon Tools output above, and check that it is running and that DTOOLS is set." />
   </Target>
 </Project>
