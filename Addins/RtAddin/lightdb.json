@@ -27,8 +27,8 @@
 			"inner_angle" : 8,
 			"outer_angle" : 40,
 			"down_angle" : 3,
-			"glow" : 4,
-			"mirror_glow" : 12,
+			"glow" : 1,
+			"mirror_glow" : 3,
 		},
 	],
 }
