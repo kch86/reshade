@@ -131,7 +131,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2571, "index_count" : 180 },
 			],
 			"type" : "emissive",
-			"cast_light" : 60,
+			"cast_light" : 150,
 		},
 		{
 			// these only glow. the light on the garage comes from the light db
@@ -140,7 +140,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 11490, "index_count" : 267 },
 			],
 			"type" : "emissive",
-			"emission" : 2,
+			"emission" : 1.5,
 		},
 		{
 			"name" : "city and lit windows",

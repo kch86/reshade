@@ -230,7 +230,13 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	float3 emissive = data.emissive.xyz;
 	if (data.mtrl == Material_Emissive)
 	{
-		emissive += combined_base * data.emissive.a;
+		float3 glow = combined_base * data.emissive.a;
+		if (att.col.id != 0x7FFFFFFF)
+		{
+			// nothing lights it, so the vertex colors are not baked light here but part of its color. the game doubles them
+			glow *= pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
+		}
+		emissive += glow;
 	}
 
 	Material mtrl;
