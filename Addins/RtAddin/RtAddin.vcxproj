@@ -191,6 +191,7 @@
     <ClInclude Include="denoiser.h" />
     <ClInclude Include="dxhelpers.h" />
     <ClInclude Include="content_hash.h" />
+    <ClInclude Include="shader_constants.h" />
     <ClInclude Include="hash.h" />
     <ClInclude Include="instance_matching.h" />
     <ClInclude Include="materialdb.h" />

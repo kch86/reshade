@@ -143,3 +143,58 @@ DirectX::XMMATRIX& GameCamera::get_viewproj()
 {
 	return viewproj;
 }
+
+// rotation, mirroring and uniform scale
+static bool is_rigid(const XMMATRIX &world)
+{
+	const XMMATRIX axes = XMMatrixTranspose(world);
+
+	const float xx = XMVectorGetX(XMVector3Dot(axes.r[0], axes.r[0]));
+	const float yy = XMVectorGetX(XMVector3Dot(axes.r[1], axes.r[1]));
+	const float zz = XMVectorGetX(XMVector3Dot(axes.r[2], axes.r[2]));
+	const float xy = XMVectorGetX(XMVector3Dot(axes.r[0], axes.r[1]));
+	const float xz = XMVectorGetX(XMVector3Dot(axes.r[0], axes.r[2]));
+	const float yz = XMVectorGetX(XMVector3Dot(axes.r[1], axes.r[2]));
+
+	const float tolerance = 0.02f * xx;
+	return fabs(yy - xx) < tolerance && fabs(zz - xx) < tolerance &&
+		fabs(xy) < tolerance && fabs(xz) < tolerance && fabs(yz) < tolerance;
+}
+
+bool change_camera(const XMMATRIX &from, const XMMATRIX &to, bool check_camera, XMMATRIX &wvp, XMMATRIX &out_world)
+{
+	const XMVECTOR last_row = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
+
+	// a perspective projection only scales and offsets the view depth, which is also in w: z = w * scale + offset
+	const float w_length_sq = XMVectorGetX(XMVector3Dot(wvp.r[3], wvp.r[3]));
+	if (w_length_sq < 1e-8f)
+		return false;
+
+	const float depth_scale = XMVectorGetX(XMVector3Dot(wvp.r[2], wvp.r[3])) / w_length_sq;
+	const XMVECTOR depth_rest = wvp.r[2] - wvp.r[3] * depth_scale;
+	const float depth_offset = XMVectorGetW(depth_rest);
+	if (XMVectorGetX(XMVector3Dot(depth_rest, depth_rest)) > w_length_sq * 1e-6f)
+		return false;
+
+	// without z, the matrices are affine and the world matrix comes out without the precision loss of the depth range
+	const XMMATRIX from_affine(from.r[0], from.r[1], from.r[3], last_row);
+	const XMMATRIX to_affine(to.r[0], to.r[1], to.r[3], last_row);
+
+	XMVECTOR determinant;
+	const XMMATRIX from_inverse = XMMatrixInverse(&determinant, from_affine);
+	if (fabs(XMVectorGetX(determinant)) < 1e-8f)
+		return false;
+
+	// matrices are row major, so mult happens right to left
+	const XMMATRIX world = from_inverse * XMMATRIX(wvp.r[0], wvp.r[1], wvp.r[3], last_row);
+	if (check_camera && !is_rigid(world))
+		return false;
+
+	const XMMATRIX moved = to_affine * world;
+	wvp.r[0] = moved.r[0];
+	wvp.r[1] = moved.r[1];
+	wvp.r[2] = moved.r[2] * depth_scale + last_row * depth_offset;
+	wvp.r[3] = moved.r[2];
+	out_world = world;
+	return true;
+}
