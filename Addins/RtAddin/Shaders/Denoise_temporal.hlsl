@@ -10,7 +10,7 @@ Texture2D<float4> g_motion : register(t4);
 Texture2D<float> g_hitDistance : register(t5);
 
 Texture2D<float4> g_prevRadiance : register(t6);	// a: number of accumulated frames
-Texture2D<float> g_prevDistance : register(t7);
+Texture2D<float> g_prevDistance : register(t7);	// negative if the surface was moving
 
 RWTexture2D<float4> g_target : register(u0);
 RWTexture2D<float4> g_historyRadiance : register(u1);
@@ -32,7 +32,7 @@ float3 get_ray_dir(float2 pixel, float2 size)
 }
 
 // finds this surface in last frame's history. a is the number of accumulated frames, 0 if there is no history
-float4 sample_history(uint2 index, float2 size, float dist, float3 normal, bool see_through, float4 motion, out float moved_pixels)
+float4 sample_history(uint2 index, float2 size, float dist, float3 normal, bool see_through, bool moving, float4 motion, out float moved_pixels)
 {
 	moved_pixels = 0.0;
 
@@ -81,7 +81,12 @@ float4 sample_history(uint2 index, float2 size, float dist, float3 normal, bool 
 		const float2 w = lerp(1.0 - f, f, float2(offset));
 		const float weight = w.x * w.y;
 
-		if (weight > 0.0 && (see_through || abs(g_prevDistance[p] - expected_dist) < max_error))
+		// the distance of see-through surfaces is random, so it can't be used to reject the history of something else.
+		// at least don't take over objects that moved past, or a car would stay visible in the smoke after it is gone
+		const float prev_dist = g_prevDistance[p];
+		const bool same_surface = see_through ? (moving || prev_dist >= 0.0) : abs(abs(prev_dist) - expected_dist) < max_error;
+
+		if (weight > 0.0 && same_surface)
 		{
 			sum += g_prevRadiance[p] * weight;
 			weight_sum += weight;
@@ -120,8 +125,12 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 		emission = 0.0;
 	}
 
+	// solid objects without a valid motion are new, and are most likely moving too
+	const float4 motion = g_motion[index];
+	const bool moving = motion.a > 0.0 ? dot(motion.xyz, motion.xyz) > 1e-6 : !see_through;
+
 	float moved_pixels;
-	const float4 history = sample_history(index, float2(width, height), dist, normal, see_through, g_motion[index], moved_pixels);
+	const float4 history = sample_history(index, float2(width, height), dist, normal, see_through, moving, motion, moved_pixels);
 
 	// reflections don't move with the surface. keep less history on smooth surfaces that move
 	float max_history = g_constants.maxHistory;
@@ -132,6 +141,6 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	const float3 radiance = lerp(history.rgb, noisy, 1.0 / count);
 
 	g_historyRadiance[index] = float4(radiance, count);
-	g_historyDistance[index] = dist;
+	g_historyDistance[index] = moving ? -dist : dist;
 	g_target[index] = float4(radiance + emission, 1.0);
 }
