@@ -674,6 +674,9 @@ float3 get_sky(float3 dir)
 // a rough surface rarely finds the highlight of a mirror-like one, and each time shows up as a white speck
 #define MAX_INDIRECT_HIGHLIGHT 0.5
 
+// same for all of the light of a bounce. surfaces right next to a lamp are extremely bright, but paths rarely find them
+#define MAX_INDIRECT_LIGHT 2.0
+
 // how often a path can go through the glass of a light without using up one of its bounces. it needs one to get to the
 // reflector and one to get out again, otherwise it ends inside of the light and the reflector is black
 #define MAX_FREE_GLASS_PASSES 2
@@ -892,7 +895,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		bounce_boost += g_constants.bounceBoost * vertex;
 		float3 highlight = throughput * shade.shade.specular_radiance;
 		highlight *= min(1.0, MAX_INDIRECT_HIGHLIGHT * max(g_constants.sunIntensity, 1.0) / max(get_luminance(highlight), 1e-6));
-		total_radiance += (throughput * shade.shade.diffuse_radiance + highlight) * bounce_boost;
+		float3 bounce_light = (throughput * shade.shade.diffuse_radiance + highlight) * bounce_boost;
+		bounce_light *= min(1.0, MAX_INDIRECT_LIGHT * max(g_constants.sunIntensity, 1.0) / max(get_luminance(bounce_light), 1e-6));
+		total_radiance += bounce_light;
 
 		// russian roulette. if expected lum is low, randomly kill
 		// even though not all paths take this, it does help perf
