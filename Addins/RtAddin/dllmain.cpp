@@ -299,7 +299,7 @@ namespace
 		&s_temporal_denoiser,
 	};
 	int s_ui_denoiser = 1; // index into s_denoisers
-	bool s_denoiser_has_history = false; // false if the selected denoiser didn't run last frame
+	bool s_denoiser_has_history = false; // false if the selected denoiser didn't run last frame, or has to restart
 	uint32_t s_width = 0, s_height = 0;
 
 	FrameState s_frame_state;
@@ -1789,7 +1789,7 @@ static void on_present(effect_runtime *runtime)
 		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
 		s_lights.reload();
-		s_frame_id = 0;
+		s_denoiser_has_history = false;
 	}
 	else if (runtime->is_key_pressed(VK_F12))
 	{
@@ -2477,7 +2477,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	// closed areas get darker when paths run out, raise the path count to rule that out
 	if (ImGui::Checkbox("Furnace Test", &s_ui_furnace))
 	{
-		s_frame_id = 0;
+		s_denoiser_has_history = false;
 	}
 
 	ImGui::SliderFloat("Sun Azimuth: ", &s_ui_sun_azimuth, 0.0f, 360.0f);
@@ -2490,7 +2490,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	if (lights_changed)
 	{
 		// the old light would take seconds to fade out of the history
-		s_frame_id = 0;
+		s_denoiser_has_history = false;
 	}
 	for (const RtLight &light : s_lights.get_lights())
 	{
@@ -2512,7 +2512,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
 	{
-		s_frame_id = 0;
+		s_denoiser_has_history = false;
 	}
 }
 
