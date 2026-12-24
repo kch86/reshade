@@ -20,5 +20,6 @@ struct TemporalConstants
 	uint showMotion;
 	uint pad;
 };
+CHECK_CONSTANT_BUFFER(TemporalConstants);
 
 #endif

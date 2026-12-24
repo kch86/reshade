@@ -2137,7 +2137,7 @@ void blit(uint32_t width, uint32_t height, resource_desc target_desc, resource t
 	// debug views and the furnace test are shown as they are
 	const Denoiser *denoiser = get_active_denoiser();
 	const bool show_raw = s_ui_show_debug != DebugView_None || s_ui_furnace || (denoiser && denoiser->shows_debug_view());
-	BlitConstants cb;
+	BlitConstants cb = {};
 	cb.exposure = show_raw ? 1.0f : exp2f(s_ui_exposure);
 	cb.toneMap = !show_raw && s_ui_tone_map;
 	s_d3d12cmdlist->push_constants(shader_stage::pixel, s_blit_layout, 1, 0, sizeof(cb) / sizeof(int), &cb);

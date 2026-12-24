@@ -27,6 +27,14 @@ using uint3 = Uint3;
 
 #endif
 
+// constant buffers have to be a multiple of 16 bytes. keep their members in groups of 16 bytes too.
+// c++ can hide missing members behind its own padding, the shader compiler doesn't
+#if defined(__cplusplus)
+#define CHECK_CONSTANT_BUFFER(type) static_assert(sizeof(type) % 16 == 0, #type " has to be padded to 16 bytes")
+#else
+#define CHECK_CONSTANT_BUFFER(type) _Static_assert(sizeof(type) % 16 == 0, "constant buffer has to be padded to 16 bytes")
+#endif
+
 enum DebugViewEnum : uint
 {
 	DebugView_None=0,
@@ -135,7 +143,7 @@ struct RtConstants
 
 	float4 viewPos;
 
-	DebugViewEnum debugView;
+	uint debugView; // DebugViewEnum. sizeof does not work on enums in hlsl
 	uint pathCount;
 	uint iterCount;
 	uint frameIndex;
@@ -156,11 +164,14 @@ struct RtConstants
 	float2 jitter; // offset of the primary rays from the pixel center, in pixels
 	float2 pad;
 };
+CHECK_CONSTANT_BUFFER(RtConstants);
 
 struct BlitConstants
 {
 	float exposure; // scale, 1 leaves the image as it is
 	uint toneMap;
+	float2 pad;
 };
+CHECK_CONSTANT_BUFFER(BlitConstants);
 
 #endif
