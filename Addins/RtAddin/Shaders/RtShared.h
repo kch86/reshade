@@ -151,7 +151,7 @@ struct RtConstants
 	float max_t;
 	uint furnace; // white surfaces under uniform white light
 	uint outputMask; // which TraceOutputs to write, one bit each
-	uint pad;
+	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
 };
 
 #endif

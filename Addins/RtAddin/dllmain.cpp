@@ -34,6 +34,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "sample_gen.h"
 #include "profiling.h"
 #include "materialdb.h"
+#include "temporal_denoiser.h"
 
 #define INCLUDE_RT_SHADERS 0
 #if INCLUDE_RT_SHADERS
@@ -269,10 +270,8 @@ namespace
 
 	scopedresource s_output;
 	scopedresourceview s_output_uav, s_output_srv;
-	scopedresource s_history;
-	scopedresourceview s_history_uav;
 
-	// textures for the path tracer outputs, bound from u2 in this order. they only exist while something needs them
+	// textures for the path tracer outputs, bound from u1 in this order. they only exist while something needs them
 	constexpr format s_trace_output_formats[] = {
 		format::r16g16b16a16_float,	// TraceOutput_Diffuse
 		format::r16g16b16a16_float,	// TraceOutput_Specular
@@ -285,6 +284,15 @@ namespace
 	static_assert(ARRAYSIZE(s_trace_output_formats) == TraceOutput_Count);
 	scopedresource s_trace_outputs[TraceOutput_Count];
 	scopedresourceview s_trace_output_uavs[TraceOutput_Count];
+	scopedresourceview s_trace_output_srvs[TraceOutput_Count];
+
+	TemporalDenoiser s_temporal_denoiser;
+	Denoiser *const s_denoisers[] = {
+		nullptr, // shows the noisy image
+		&s_temporal_denoiser,
+	};
+	int s_ui_denoiser = 1; // index into s_denoisers
+	bool s_denoiser_has_history = false; // false if the selected denoiser didn't run last frame
 	uint32_t s_width = 0, s_height = 0;
 
 	FrameState s_frame_state;
@@ -340,6 +348,7 @@ namespace
 	FpsCamera s_camera;
 	uint32_t s_frame_id = 0;
 	uint32_t s_rt_timer = 0;
+	uint32_t s_denoiser_timer = 0;
 
 	bool s_d3d_debug_enabled = false;
 }
@@ -510,7 +519,7 @@ static void load_rt_pipeline()
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 4, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .count = 1 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
 
@@ -527,6 +536,12 @@ static void load_rt_pipeline()
 
 	s_pipeline_layout = _layout;
 	s_pipeline = _pipeline;
+
+	for (Denoiser *denoiser : s_denoisers)
+	{
+		if (denoiser)
+			denoiser->load(s_d3d12device);
+	}
 }
 static void init_pipeline()
 {
@@ -646,6 +661,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_d3d12cmdqueue = cmd_queue;
 			timing::init(s_d3d12cmdqueue, 64);
 			s_rt_timer = timing::alloc_timer_handle();
+			s_denoiser_timer = timing::alloc_timer_handle();
 		}
 	}
 }
@@ -1721,28 +1737,23 @@ void updateCamera(effect_runtime *runtime)
 
 	if (s_ctrl_down && (fabs(deltaX) > 0.0f || fabs(deltaY) > 0.0f))
 	{
-		s_frame_id = 0;
 		s_camera.rotate(deltaX, deltaY);
 	}
 
 	if (runtime->is_key_down('W'))
 	{
-		s_frame_id = 0;
 		s_camera.move_forward(0.5f);
 	}
 	else if (runtime->is_key_down('S'))
 	{
-		s_frame_id = 0;
 		s_camera.move_forward(-0.5f);
 	}
 	if (runtime->is_key_down('A'))
 	{
-		s_frame_id = 0;
 		s_camera.move_lateral(-0.5f);
 	}
 	else if (runtime->is_key_down('D'))
 	{
-		s_frame_id = 0;
 		s_camera.move_lateral(0.5f);
 	}
 
@@ -1811,33 +1822,12 @@ bool create_trace_resources(uint32_t width, uint32_t height, resource_desc src_d
 			s_output_uav = scopedresourceview(s_d3d12device, uav);
 		}
 
-		// history
-		{
-			s_history.free();
-			s_history_uav.free();
-
-			resource_desc desc = src_desc;
-			desc.usage = resource_usage::unordered_access | resource_usage::shader_resource;
-			desc.heap = memory_heap::gpu_only;
-			desc.texture.format = format::r16g16_float;
-
-			resource res;
-			s_d3d12device->create_resource(desc, nullptr, resource_usage::unordered_access, &res);
-			s_history = scopedresource(s_d3d12device, res);
-
-			resource_view_desc view_desc(desc.texture.format);
-
-			resource_view uav;
-			s_d3d12device->create_resource_view(res, resource_usage::unordered_access, view_desc, &uav);
-
-			s_history_uav = scopedresourceview(s_d3d12device, uav);
-		}
-
 		// create_trace_outputs makes new ones with the right size
 		for (uint32_t i = 0; i < TraceOutput_Count; i++)
 		{
 			s_trace_outputs[i].free();
 			s_trace_output_uavs[i].free();
+			s_trace_output_srvs[i].free();
 		}
 
 		s_width = width;
@@ -1849,11 +1839,18 @@ bool create_trace_resources(uint32_t width, uint32_t height, resource_desc src_d
 	return false;
 }
 
+// the denoiser that runs this frame, or null
+static Denoiser *get_active_denoiser()
+{
+	// debug views are shown as they are
+	return s_ui_show_debug == DebugView_None ? s_denoisers[s_ui_denoiser] : nullptr;
+}
+
 // TraceOutputs that have to be written this frame, one bit each
 static uint32_t get_trace_output_mask()
 {
-	// nothing reads the outputs yet. the active denoiser will add the ones it needs here
-	uint32_t mask = 0;
+	const Denoiser *denoiser = get_active_denoiser();
+	uint32_t mask = denoiser ? denoiser->required_outputs() : 0;
 
 	if (s_ui_write_all_outputs)
 		mask |= (1u << TraceOutput_Count) - 1;
@@ -1885,16 +1882,58 @@ static void create_trace_outputs(uint32_t mask, resource_desc src_desc)
 
 			resource_view_desc view_desc(desc.texture.format);
 
-			resource_view uav;
+			resource_view srv, uav;
 			ThrowIfFailed(s_d3d12device->create_resource_view(res, resource_usage::unordered_access, view_desc, &uav));
+			ThrowIfFailed(s_d3d12device->create_resource_view(res, resource_usage::shader_resource, view_desc, &srv));
 			s_trace_output_uavs[i] = scopedresourceview(s_d3d12device, uav);
+			s_trace_output_srvs[i] = scopedresourceview(s_d3d12device, srv);
 		}
 		else if (exists)
 		{
 			s_trace_outputs[i].free();
 			s_trace_output_uavs[i].free();
+			s_trace_output_srvs[i].free();
 		}
 	}
+}
+
+static void run_denoiser(uint32_t width, uint32_t height)
+{
+	Denoiser *denoiser = get_active_denoiser();
+
+	// always time this, reading a timer that never ran is an error
+	timing::start_timer(s_d3d12cmdlist, s_denoiser_timer);
+	if (denoiser)
+	{
+		DenoiserFrame frame = {};
+		frame.cmd_list = s_d3d12cmdlist;
+		frame.width = width;
+		frame.height = height;
+		frame.target = s_output_uav.handle();
+		frame.viewproj = s_ui_use_game_camera ? s_game_camera.get_viewproj() : s_camera.get_viewproj();
+		frame.view_pos = getViewPos();
+		frame.reset = s_frame_id == 0 || !s_denoiser_has_history;
+
+		std::vector<resource> resources;
+		for (uint32_t i = 0; i < TraceOutput_Count; i++)
+		{
+			if ((denoiser->required_outputs() & (1u << i)) != 0)
+			{
+				frame.outputs[i] = s_trace_output_srvs[i].handle();
+				resources.push_back(s_trace_outputs[i].handle());
+			}
+		}
+		const std::vector<resource_usage> uav_state(resources.size(), resource_usage::unordered_access);
+		const std::vector<resource_usage> srv_state(resources.size(), resource_usage::shader_resource);
+		const uint32_t count = static_cast<uint32_t>(resources.size());
+
+		s_d3d12cmdlist->barrier(count, resources.data(), uav_state.data(), srv_state.data());
+		denoiser->denoise(frame);
+		s_d3d12cmdlist->barrier(count, resources.data(), srv_state.data(), uav_state.data());
+	}
+	timing::stop_timer(s_d3d12cmdlist, s_denoiser_timer);
+
+	s_denoiser_has_history = denoiser != nullptr;
 }
 
 static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
@@ -1902,24 +1941,11 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	// if new resources weren't created (false), then barrier
 	if (!create_trace_resources(width, height, src_desc))
 	{
-		resource resources[] = {
-			s_output.handle(),
-			s_history.handle()
-		};
-		resource_usage before[] = {
-			resource_usage::shader_resource,
-			resource_usage::unordered_access
-		};
-		resource_usage after[] = {
-			resource_usage::unordered_access,
-			resource_usage::unordered_access
-		};
-		const uint32_t count = ARRAYSIZE(resources);
-		s_d3d12cmdlist->barrier(count, resources, before, after);
+		s_d3d12cmdlist->barrier(s_output.handle(), resource_usage::shader_resource, resource_usage::unordered_access);
 	}
 	else
 	{
-		//1st allocation, reset the frame id to "clear" out the history textures
+		//1st allocation, reset the frame id to restart the denoiser
 		s_frame_id = 0;
 	}
 
@@ -1962,6 +1988,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.max_t = s_ui_max_t;
 	cb.furnace = s_ui_furnace;
 	cb.outputMask = output_mask;
+	cb.writeImage = get_active_denoiser() == nullptr;
 	if (s_ui_furnace)
 	{
 		// only the uniform sky lights the scene
@@ -1989,15 +2016,14 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv(s_samples_srv)
 	};
 
-	resource_view uavs[2 + TraceOutput_Count] = {
+	resource_view uavs[1 + TraceOutput_Count] = {
 		s_output_uav.handle(),
-		s_history_uav.handle(),
 	};
 	for (uint32_t i = 0; i < TraceOutput_Count; i++)
 	{
 		// every slot needs a valid view. the shader doesn't touch the ones that are not in the mask
 		const resource_view uav = s_trace_output_uavs[i].handle();
-		uavs[2 + i] = uav.handle ? uav : s_output_uav.handle();
+		uavs[1 + i] = uav.handle ? uav : s_output_uav.handle();
 	}
 
 	//update descriptors
@@ -2044,6 +2070,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		s_d3d12cmdlist->dispatch(groupX, groupY, 1);
 	}
 	timing::stop_timer(s_d3d12cmdlist, s_rt_timer);
+
+	run_denoiser(width, height);
 
 	s_d3d12cmdlist->barrier(s_output.handle(), resource_usage::unordered_access, resource_usage::shader_resource);
 }
@@ -2256,6 +2284,22 @@ static void draw_ui(reshade::api::effect_runtime *)
 		}
 	}	
 
+	{
+		const char *names[ARRAYSIZE(s_denoisers)];
+		for (int i = 0; i < ARRAYSIZE(s_denoisers); i++)
+			names[i] = s_denoisers[i] ? s_denoisers[i]->name() : "None";
+
+		const int prev_denoiser = s_ui_denoiser;
+		if (ImGui::Combo("Denoiser", &s_ui_denoiser, names, ARRAYSIZE(names)) && prev_denoiser != s_ui_denoiser)
+		{
+			if (s_denoisers[prev_denoiser])
+				s_denoisers[prev_denoiser]->free();
+			s_denoiser_has_history = false;
+		}
+		if (s_denoisers[s_ui_denoiser])
+			s_denoisers[s_ui_denoiser]->draw_ui();
+	}
+
 	ImGui::Checkbox("Write All Denoiser Outputs", &s_ui_write_all_outputs);
 	ImGui::Checkbox("Enable Transparent", &s_ui_transparent_enable);
 
@@ -2279,6 +2323,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 
 	float timer = timing::get_timer_value(s_rt_timer);
 	ImGui::Text("trace: %.2fms", timer);
+	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
 	{
@@ -2315,16 +2360,21 @@ static void do_shutdown()
 {
 	s_tlas.free();
 	s_output.free();
-	s_history.free();
 
 	s_output_uav.free();
 	s_output_srv.free();
-	s_history_uav.free();
 
 	for (uint32_t i = 0; i < TraceOutput_Count; i++)
 	{
 		s_trace_outputs[i].free();
 		s_trace_output_uavs[i].free();
+		s_trace_output_srvs[i].free();
+	}
+
+	for (Denoiser *denoiser : s_denoisers)
+	{
+		if (denoiser)
+			denoiser->free();
 	}
 
 	s_bvh_manager.destroy();

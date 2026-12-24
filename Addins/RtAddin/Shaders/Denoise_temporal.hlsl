@@ -1,0 +1,137 @@
+#include "TemporalShared.h"
+#include "Math.h"
+
+// raw path tracer outputs, see TraceOutput
+Texture2D<float4> g_diffuse : register(t0);
+Texture2D<float4> g_specular : register(t1);
+Texture2D<float4> g_normalRoughness : register(t2);
+Texture2D<float3> g_emission : register(t3);
+Texture2D<float4> g_motion : register(t4);
+Texture2D<float> g_hitDistance : register(t5);
+
+Texture2D<float4> g_prevRadiance : register(t6);	// a: number of accumulated frames
+Texture2D<float> g_prevDistance : register(t7);
+
+RWTexture2D<float4> g_target : register(u0);
+RWTexture2D<float4> g_historyRadiance : register(u1);
+RWTexture2D<float> g_historyDistance : register(u2);
+
+cbuffer constants : register(b0)
+{
+	TemporalConstants g_constants;
+}
+
+// stands in for the distance of pixels where nothing was hit
+#define BACKGROUND_DISTANCE 1e6
+
+float3 get_ray_dir(float2 pixel, float2 size)
+{
+	const float2 d = (pixel / size) * 2.0 - 1.0;
+	float4 worldpos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.invViewProj);
+	return normalize(worldpos.xyz / worldpos.w - g_constants.viewPos.xyz);
+}
+
+// finds this surface in last frame's history. a is the number of accumulated frames, 0 if there is no history
+float4 sample_history(uint2 index, float2 size, float dist, float3 normal, bool see_through, float4 motion, out float moved_pixels)
+{
+	moved_pixels = 0.0;
+
+	if (g_constants.reset)
+		return 0.0;
+
+	// see-through surfaces such as smoke have no motion, and can be a different surface every frame.
+	// use the history at this position anyway, or they would never converge
+	if (motion.a == 0.0 && !see_through)
+		return 0.0;
+
+	const float2 pixel = float2(index) + 0.5;
+	const float3 dir = get_ray_dir(pixel, size);
+	const float3 prev_pos = g_constants.viewPos.xyz + dir * dist - motion.xyz;
+
+	const float4 clip = mul(float4(prev_pos, 1.0), g_constants.prevViewProj);
+	if (clip.w <= 0.0)
+		return 0.0;
+
+	float2 prev_pixel = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * size;
+	moved_pixels = length(prev_pixel - pixel);
+
+	// ignore rounding errors, or static pixels would slowly blur
+	if (moved_pixels < 0.05)
+		prev_pixel = pixel;
+
+	// allow the depth change between neighboring pixels on this surface, which is large at grazing angles
+	const float pixel_angle = length(get_ray_dir(pixel + float2(1.0, 0.0), size) - dir);
+	const float NoV = max(abs(dot(normal, dir)), 0.05);
+	const float expected_dist = length(prev_pos - g_constants.prevViewPos.xyz);
+	const float max_error = expected_dist * (0.01 + 2.0 * pixel_angle / NoV);
+
+	// bilinear filter over the history samples that belong to the same surface
+	const float2 base = floor(prev_pixel - 0.5);
+	const float2 f = prev_pixel - 0.5 - base;
+
+	float4 sum = 0.0;
+	float weight_sum = 0.0;
+	for (uint i = 0; i < 4; i++)
+	{
+		const int2 offset = int2(i & 1, i >> 1);
+		const int2 p = int2(base) + offset;
+		if (any(p < 0) || any(p >= int2(size)))
+			continue;
+
+		const float2 w = lerp(1.0 - f, f, float2(offset));
+		const float weight = w.x * w.y;
+
+		if (weight > 0.0 && (see_through || abs(g_prevDistance[p] - expected_dist) < max_error))
+		{
+			sum += g_prevRadiance[p] * weight;
+			weight_sum += weight;
+		}
+	}
+
+	return weight_sum > 0.01 ? sum / weight_sum : 0.0;
+}
+
+[numthreads(8, 8, 1)]
+void temporal(uint3 tid : SV_DispatchThreadID)
+{
+	uint width, height;
+	g_target.GetDimensions(width, height);
+	if (tid.x >= width || tid.y >= height)
+		return;
+
+	const uint2 index = tid.xy;
+	const float4 normal_roughness = g_normalRoughness[index];
+	const float3 normal = decode_normal(normal_roughness.xy);
+	const float roughness = normal_roughness.z;
+	const bool see_through = normal_roughness.a > 0.5;
+
+	const float hit_distance = g_hitDistance[index];
+	const float dist = hit_distance < 0.0 ? BACKGROUND_DISTANCE : hit_distance;
+
+	// this denoiser doesn't filter between pixels, so there is no need to divide out the surface color
+	float3 noisy = g_diffuse[index].rgb + g_specular[index].rgb;
+
+	// emission has no noise. leave it out of the history so that flashing lights stay sharp,
+	// unless it is only visible part of the time
+	float3 emission = g_emission[index];
+	if (see_through)
+	{
+		noisy += emission;
+		emission = 0.0;
+	}
+
+	float moved_pixels;
+	const float4 history = sample_history(index, float2(width, height), dist, normal, see_through, g_motion[index], moved_pixels);
+
+	// reflections don't move with the surface. keep less history on smooth surfaces that move
+	float max_history = g_constants.maxHistory;
+	if (moved_pixels >= 0.05)
+		max_history = min(max_history, lerp(8.0, max_history, saturate(roughness * 2.0)));
+
+	const float count = min(history.a + 1.0, max_history);
+	const float3 radiance = lerp(history.rgb, noisy, 1.0 / count);
+
+	g_historyRadiance[index] = float4(radiance, count);
+	g_historyDistance[index] = dist;
+	g_target[index] = float4(radiance + emission, 1.0);
+}
