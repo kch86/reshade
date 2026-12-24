@@ -282,6 +282,14 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 
 	float3 combined_base = textureAlbedo.rgb * baseColorTint;
 
+	if (data.metalness > 0.0)
+	{
+		// the textures are made for diffuse lighting without gamma correction. their linear color is far darker than
+		// what real metals reflect (0.5 to 0.9), so take the value in the texture as the reflectance
+		const float3 metal_base = saturate(to_srgb_from_linear(textureAlbedo.rgb) * data.specular.rgb);
+		combined_base = lerp(combined_base, metal_base, data.metalness);
+	}
+
 	float opacity = data.diffuse.a * textureAlbedo.a;
 
 	// some textures have zero color as their color which is not physically accurate

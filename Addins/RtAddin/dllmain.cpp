@@ -1476,7 +1476,8 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 				s_frame_state.mtrl = {
 					.diffuse = get_elem(mtrlmap.diffuse_offset, {1.0f, 1.0f, 1.0f, 1.0f}),
 					//TODO most of the specular color values are bogus pre-pbr values
-					.specular = {1.0f, 1.0f, 1.0f, 1.0f},// get_elem(mtrlmap.specular_offset, {0.0f, 0.0f, 0.0f, 0.0f}), 
+					// they are only used for metals, where this is how much of the environment map the game reflects
+					.specular = XMVectorScale(get_elem(mtrlmap.specular_offset, {1.0f, 1.0f, 1.0f, 1.0f}), get_elem_f(mtrlmap.env_power_offset, 1.0f)),
 					//.roughness = get_roughness(get_elem(mtrlmap.specular_power_offset, XMVectorReplicate(default_roughness))),
 					//.roughness = get_roughness_envpower(get_elem(mtrlmap.env_power_offset, XMVectorReplicate(.1f))),
 					.roughness = get_roughness2(get_elem_f(mtrlmap.specular_power_offset, .8f),
