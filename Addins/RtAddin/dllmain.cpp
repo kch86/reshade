@@ -1028,6 +1028,10 @@ static void on_destroy_resource(device *device, resource handle)
 	//assert(s_resources.find(handle.handle) != s_resources.end());
 	s_resources.erase(handle.handle);
 
+	// handles get reused, a stale hash would match the new buffer to the old buffer's material
+	s_vb_hash_map.erase(handle.handle);
+	s_ib_hash_map.erase(handle.handle);
+
 	auto iter = s_shadow_resources.find(handle.handle);
 	if (iter != s_shadow_resources.end())
 	{
