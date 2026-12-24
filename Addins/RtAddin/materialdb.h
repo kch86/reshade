@@ -53,6 +53,9 @@ namespace mtrldb
 	// most specific material that matches the draw, null if there is none. valid until the next load_db
 	const MaterialDef *find_material(const DrawKey &key);
 
+	// false if no entry matches on the texture, so DrawKey::texture doesn't have to be looked up
+	bool uses_textures();
+
 	int get_wvp_offset(uint64_t vshash);
 	int get_albedo_tex_slot(uint64_t pshash);
 	const MaterialMapping& get_mtrl_constant_offsets(uint64_t vshash);

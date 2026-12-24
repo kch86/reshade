@@ -425,7 +425,7 @@ static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_tex
 		.ps = find_hash(s_ps_hash_map, frame.ps.handle),
 		.vb = find_content_hash(frame.stream_data.pos.res.handle),
 		.ib = find_content_hash(frame.stream_data.index.res.handle),
-		.texture = find_content_hash(albedo_texture),
+		.texture = mtrldb::uses_textures() ? find_content_hash(albedo_texture) : 0,
 		.index_offset = index_offset,
 		.index_count = index_count,
 	};

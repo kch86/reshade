@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "Shaders/RtShared.h"
-#include "hash.h"
 
 namespace mtrldb
 {
@@ -52,6 +51,7 @@ namespace mtrldb
 			std::unordered_map<uint64_t, int> pixel_shader_albedo_slots;
 			std::vector<MaterialDef> materials;
 			std::vector<MatchGroup> groups; // most specific first
+			bool uses_textures = false;
 		};
 
 		Database s_db;
@@ -135,15 +135,19 @@ namespace mtrldb
 
 		uint64_t get_match_hash(const DrawKey &key, uint32_t fields)
 		{
-			const uint64_t data[] = {
-				(fields & MatchField_vs) ? key.vs : 0,
-				(fields & MatchField_ps) ? key.ps : 0,
-				(fields & MatchField_ib) ? key.ib : 0,
-				(fields & MatchField_vb) ? key.vb : 0,
-				(fields & MatchField_texture) ? key.texture : 0,
-				(fields & MatchField_index_range) ? (uint64_t(key.index_offset) << 32) | key.index_count : 0,
+			// this runs for every draw. most of the fields are good hashes already, so they only have to be combined
+			uint64_t hash = 0;
+			auto combine = [&](uint32_t field, uint64_t value) {
+				if ((fields & field) != 0)
+					hash = (((hash << 5) | (hash >> 59)) ^ value) * 0x9E3779B97F4A7C15ull;
 			};
-			return hash::hash(data, sizeof(data));
+			combine(MatchField_vs, key.vs);
+			combine(MatchField_ps, key.ps);
+			combine(MatchField_ib, key.ib);
+			combine(MatchField_vb, key.vb);
+			combine(MatchField_texture, key.texture);
+			combine(MatchField_index_range, (uint64_t(key.index_offset) << 32) | key.index_count);
+			return hash;
 		}
 
 		void add_vertex_shader(Database &db, const Json &json)
@@ -226,6 +230,8 @@ namespace mtrldb
 				{
 					throw std::runtime_error("an index range needs both \"index_offset\" and \"index_count\"");
 				}
+
+				db.uses_textures |= (fields & MatchField_texture) != 0;
 
 				if (fields == 0)
 					throw std::runtime_error("a match can't be empty");
@@ -315,6 +321,11 @@ namespace mtrldb
 		}
 
 		return nullptr;
+	}
+
+	bool uses_textures()
+	{
+		return s_db.uses_textures;
 	}
 
 	int get_wvp_offset(uint64_t vshash)
