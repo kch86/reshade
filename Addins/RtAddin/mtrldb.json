@@ -1,3 +1,4 @@
+// the material editor in the overlay can add and change the materials.
 // all hashes are of the contents, so they are the same in every run
 {
 	// where the shaders of the game keep the data that the path tracer needs
@@ -30,7 +31,7 @@
 	// albedo_tex_slot: texture slot of the albedo texture. it is at 0 if this is missing
 	"pixel_shaders" : [
 		{
-			"name" : "car",
+			"name" : "car_ps",
 			"hash" : 7314718503845779620,
 			"albedo_tex_slot" : 1,
 		},
@@ -38,10 +39,11 @@
 
 	// match: list of draws that get this material. each one can have any mix of these, all of them have to match:
 	//   vs, ps, vb, ib: hashes of the shaders and buffers
+	//   constants: hash of the material data in the vertex shader constants. most of these are shared by all cars
 	//   texture: hash of the albedo texture
 	//   index_offset, index_count: part of the index buffer. needs ib
 	// if several materials match a draw, the most specific one wins. from most to least specific:
-	//   index range, texture, vb, ib, ps, vs
+	//   index range, texture, vb, ib, constants, ps, vs
 	//
 	// type: standard, additive, coat, glass, headlight or emissive
 	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not

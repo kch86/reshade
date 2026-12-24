@@ -95,6 +95,7 @@ enum InstanceFlag : uint
 {
 	InstanceFlag_opaque = 1 << 0,
 	InstanceFlag_has_prev = 1 << 1, // the instance was also traced last frame, so toWorldPrevT is valid
+	InstanceFlag_highlight = 1 << 2, // selected in the material editor
 };
 
 struct RtInstanceAttachElem
@@ -135,6 +136,11 @@ inline bool instance_is_opaque(RtInstanceData instance)
 inline bool instance_has_prev(RtInstanceData instance)
 {
 	return (instance.flags & InstanceFlag_has_prev) != 0;
+}
+
+inline bool instance_is_highlighted(RtInstanceData instance)
+{
+	return (instance.flags & InstanceFlag_highlight) != 0;
 }
 
 struct RtConstants

@@ -61,6 +61,7 @@ public:
 		DirectX::XMMATRIX &transform;
 		std::span<AttachmentDesc> attachments = {};
 		Material material = {};
+		uint32_t draw_id = 0; // see MaterialEditor
 		bool dynamic = false;
 		bool is_static = false;
 	};
@@ -81,6 +82,10 @@ public:
 
 	std::span<scopedresource> get_bvhs() { return m_bvhs; }
 	std::span<reshade::api::rt_instance_desc> get_instances() { return m_instances_flat; }
+	// DrawDesc::draw_id of every instance in the last tlas
+	const std::vector<uint32_t> &get_instance_draws() const { return m_instance_draws_flat; }
+	// marks the instances of a draw in the next tlas, 0 for none
+	void set_highlighted_draw(uint32_t draw_id) { m_highlighted_draw = draw_id; }
 public:
 	template<typename T>
 	struct AttachmentT
@@ -115,6 +120,7 @@ public:
 		DirectX::XMMATRIX prev_transform;
 		Material mtrl;
 		uint32_t last_visible;
+		uint32_t draw_id;
 		// transform holds the wvp when the draw is recorded and is replaced by the world matrix in build_tlas
 		bool transform_is_world = false;
 		// prev_transform holds last frame's world matrix of this slot. false for new or reappearing slots.
@@ -150,6 +156,8 @@ public:
 	std::vector<reshade::api::rt_instance_desc> m_instances_flat;
 	std::vector<RtInstanceAttachElem> m_attachments_flat;
 	std::vector<RtInstanceData> m_instance_data_flat;
+	std::vector<uint32_t> m_instance_draws_flat;
+	uint32_t m_highlighted_draw = 0;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;
 
 	// scratch memory for match_instances

@@ -1035,6 +1035,10 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 			const float3 hitpos = get_ray_hitpoint(ray, hit);
 			const float3 prev_hitpos = mul(data.toWorldPrevT, float4(hitpos, 1.0));
 			pixel.motion = float4(hitpos - prev_hitpos, instance_has_prev(data) ? 1.0 : 0.0);
+
+			// denoisers don't accumulate the emission, so this doesn't leave a trail
+			if (instance_is_highlighted(data))
+				pixel.emission += float3(1.0, 0.35, 0.0);
 		}
 		else
 		{
