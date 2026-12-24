@@ -26,7 +26,7 @@ cbuffer constants : register(b0)
 
 // what the history was made from
 #define HistoryFlag_Moving 1
-#define HistoryFlag_SeeThrough 2
+#define HistoryFlag_SeeThrough 2	// at least in some of the frames
 #define HistoryFlag_Shared 4		// has the color of both sides of an edge
 #define HistoryFlag_Mask 7
 
@@ -56,10 +56,10 @@ bool is_moving(float4 motion, bool see_through)
 }
 
 // finds this surface in last frame's history. a is the number of accumulated frames, 0 if there is no history
-float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, float3 normal, bool see_through, bool moving, bool share_edges, float4 motion, out float2 screen_motion, out bool is_shared)
+float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, float3 normal, bool see_through, bool moving, bool share_edges, float4 motion, out float2 screen_motion, out uint history_flags)
 {
 	screen_motion = 0.0;
-	is_shared = false;
+	history_flags = 0;
 
 	if (g_constants.reset)
 		return 0.0;
@@ -93,8 +93,9 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 	const float expected_dist = length(prev_pos - g_constants.prevViewPos.xyz);
 	const float max_error = expected_dist * (0.01 + 2.0 * pixel_angle / NoV);
 
-	// is there another surface in or next to this pixel?
-	const bool on_edge = max(dist_range.y - dist, dist - dist_range.x) > max_error;
+	// is there another surface in or next to this pixel? the error allows two pixels of slope and the neighbors are only
+	// one away, so half of it is enough. it differs between both sides of an edge, and they should agree on this
+	const bool on_edge = max(dist_range.y - dist, dist - dist_range.x) > max_error * 0.5;
 
 	const float2 base = floor(prev_pixel - 0.5);
 	const float2 f = prev_pixel - 0.5 - base;
@@ -117,17 +118,18 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 	float4 sum = 0.0;
 	float weight_sum = 0.0;
 
+	// still pixels are exactly on top of their history
 	const int first = still ? 1 : 0;
-	const int last = still ? 2 : 3;
+	const int last = still ? 1 : 3;
 	for (int y = first; y <= last; y++)
 	{
 		for (int x = first; x <= last; x++)
 		{
 			const int2 p = int2(base) + int2(x, y) - 1;
 			bool same_surface = all(p >= 0) && all(p < int2(size));
+			uint flags = 0;
 			if (same_surface)
 			{
-				uint flags;
 				const float prev_dist = unpack_distance(g_prevDistance[p], flags);
 				const bool in_range = prev_dist >= dist_range.x - max_error && prev_dist <= dist_range.y + max_error;
 
@@ -152,11 +154,8 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 				if (!same_surface && still && share_edges && on_edge && in_range && (flags & HistoryFlag_Moving) == 0)
 				{
 					same_surface = true;
-					is_shared = true;
+					flags |= HistoryFlag_Shared;
 				}
-
-				if (same_surface && (flags & HistoryFlag_Shared) != 0)
-					is_shared = true;
 			}
 
 			if (!same_surface)
@@ -174,6 +173,9 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 				const float2 w = lerp(1.0 - f, f, float2(x - 1, y - 1));
 				sum += history * w.x * w.y;
 				weight_sum += w.x * w.y;
+
+				if (w.x * w.y > 0.0)
+					history_flags |= flags;
 			}
 		}
 	}
@@ -260,8 +262,8 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	}
 
 	float2 screen_motion;
-	bool is_shared;
-	const float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, screen_motion, is_shared);
+	uint history_flags;
+	const float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, screen_motion, history_flags);
 
 	// reflections don't move with the surface. keep less history on smooth surfaces that move
 	float max_history = g_constants.maxHistory;
@@ -277,10 +279,10 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 
 	g_historyRadiance[index] = float4(radiance, count);
 
-	uint flags = 0;
+	// these stay as long as the history does. thin wires for example are only hit in some of the frames
+	uint flags = history_flags & (HistoryFlag_SeeThrough | HistoryFlag_Shared);
 	flags |= moving ? HistoryFlag_Moving : 0;
 	flags |= see_through ? HistoryFlag_SeeThrough : 0;
-	flags |= is_shared ? HistoryFlag_Shared : 0;
 	g_historyDistance[index] = pack_distance(dist, flags);
 
 	g_target[index] = float4(radiance + emission, 1.0);
