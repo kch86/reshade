@@ -264,6 +264,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			.prev_transform = desc.transform,
 			.mtrl = desc.material,
 			.last_visible = m_frame_id,
+			.draw_id = desc.draw_id,
 		});
 
 		m_geometry.push_back(desc.blas_desc);
@@ -315,6 +316,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			instance.transform_is_world = false;
 			instance.mtrl = desc.material;
 			instance.last_visible = m_frame_id;
+			instance.draw_id = desc.draw_id;
 		}
 		else
 		{
@@ -323,6 +325,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 				.prev_transform = desc.transform,
 				.mtrl = desc.material,
 				.last_visible = m_frame_id,
+				.draw_id = desc.draw_id,
 			});
 		}
 	}
@@ -451,6 +454,8 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 
 		const XMMATRIX inv_viewproj = base_transform ? XMMatrixInverse(nullptr, *base_transform) : XMMatrixIdentity();
 
+		m_instance_draws_flat.clear();
+
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
 		{
@@ -553,8 +558,11 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 					rt_instance_data.flags |= InstanceFlag_opaque;
 				if (prev_world)
 					rt_instance_data.flags |= InstanceFlag_has_prev;
+				if (m_highlighted_draw != 0 && instanceData.draw_id == m_highlighted_draw)
+					rt_instance_data.flags |= InstanceFlag_highlight;
 				rt_instance_data.mtrl = instanceData.mtrl.type;
 				instance_data.push_back(rt_instance_data);
+				m_instance_draws_flat.push_back(instanceData.draw_id);
 			}
 		}
 

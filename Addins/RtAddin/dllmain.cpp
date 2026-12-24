@@ -36,6 +36,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "sample_gen.h"
 #include "profiling.h"
 #include "materialdb.h"
+#include "material_editor.h"
 #include "temporal_denoiser.h"
 
 #define INCLUDE_RT_SHADERS 0
@@ -300,6 +301,7 @@ namespace
 	uint32_t s_width = 0, s_height = 0;
 
 	FrameState s_frame_state;
+	MaterialEditor s_material_editor;
 	resource s_spec_cube_resource = { 0 };
 	sampler s_spec_cube_sampler = {};
 
@@ -424,7 +426,7 @@ static uint64_t find_content_hash(uint64_t handle)
 // true if the field of the DrawKey has to be filled in. the others are left at 0 to save time
 static bool needs_draw_key_field(mtrldb::MatchField field)
 {
-	return (mtrldb::get_used_fields() & field) != 0;
+	return (mtrldb::get_used_fields() & field) != 0 || s_material_editor.is_open();
 }
 
 static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_texture, uint32_t index_count, uint32_t index_offset)
@@ -553,6 +555,8 @@ static void load_rt_pipeline()
 		if (denoiser)
 			denoiser->load(s_d3d12device);
 	}
+
+	s_material_editor.load(s_d3d12device);
 }
 static void init_pipeline()
 {
@@ -1675,7 +1679,26 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	};
 
 	Material mtrl = s_frame_state.mtrl;
-	mtrl.type = get_material_type(s_frame_state, get_draw_key(s_frame_state, texhandle, index_count, first_index));
+	const mtrldb::DrawKey draw_key = get_draw_key(s_frame_state, texhandle, index_count, first_index);
+	mtrl.type = get_material_type(s_frame_state, draw_key);
+
+	uint32_t draw_id = MaterialEditor::NoDraw;
+	if (s_material_editor.is_open())
+	{
+		MaterialEditor::DrawInfo info = {
+			.key = draw_key,
+			.blend = s_frame_state.blend_enable,
+			.type = mtrl.type,
+		};
+		if (s_frame_state.has_mtrl_constants)
+			info.constants = s_frame_state.mtrl_constants;
+		if (const auto texture = s_shadow_resources.find(texhandle); texture != s_shadow_resources.end())
+		{
+			info.texture_width = texture->second.desc.texture.width;
+			info.texture_height = texture->second.desc.texture.height;
+		}
+		draw_id = s_material_editor.on_draw(info);
+	}
 #if 0
 	// disable this for now as multiplying roughness by texture.a seems to work well
 	if (reflection_view_bound)
@@ -1692,6 +1715,7 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 		.transform = s_frame_state.wvp,
 		.attachments = attachments,
 		.material = mtrl,
+		.draw_id = draw_id,
 		.dynamic = dynamic_resource,
 		.is_static = s_frame_state.static_geo_shader_is_bound,
 	};
@@ -1759,6 +1783,7 @@ static void update_rt()
 {
 	s_tlas.free();
 
+	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
 		s_d3d12cmdlist,
@@ -1785,6 +1810,12 @@ void updateCamera(effect_runtime *runtime)
 		s_camera.rotate(deltaX, deltaY);
 	}
 
+	s_camera.set_fov(s_ui_fov * math::DegToRad);
+
+	// don't fly around while a name is typed
+	if (s_material_editor.is_typing())
+		return;
+
 	if (runtime->is_key_down('W'))
 	{
 		s_camera.move_forward(0.5f);
@@ -1801,8 +1832,6 @@ void updateCamera(effect_runtime *runtime)
 	{
 		s_camera.move_lateral(0.5f);
 	}
-
-	s_camera.set_fov(s_ui_fov * math::DegToRad);
 }
 
 XMMATRIX getViewMatrix()
@@ -2144,6 +2173,16 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 
 	run_denoiser(width, height);
 
+	s_material_editor.update({
+		.cmd_list = s_d3d12cmdlist,
+		.tlas = tlas_srv,
+		.inv_viewproj = cb.viewMatrix,
+		.view_pos = cb.viewPos,
+		.width = width,
+		.height = height,
+		.instance_draws = s_bvh_manager.get_instance_draws(),
+	});
+
 	s_d3d12cmdlist->barrier(s_output.handle(), resource_usage::unordered_access, resource_usage::shader_resource);
 }
 
@@ -2287,7 +2326,7 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 	return true;
 }
 
-static void draw_ui(reshade::api::effect_runtime *)
+static void draw_ui(reshade::api::effect_runtime *runtime)
 {
 	ImGui::Checkbox("Enable", &s_ui_enable);
 	ImGui::Checkbox("Pause", &s_ui_pause);
@@ -2411,6 +2450,8 @@ static void draw_ui(reshade::api::effect_runtime *)
 	{
 		s_frame_id = 0;
 	}
+
+	s_material_editor.draw_ui(runtime);
 }
 
 static void on_init_runtime(effect_runtime *runtime)
@@ -2460,6 +2501,7 @@ static void do_shutdown()
 		if (denoiser)
 			denoiser->free();
 	}
+	s_material_editor.free();
 
 	s_bvh_manager.destroy();
 

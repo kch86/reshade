@@ -54,6 +54,9 @@
     <ClCompile Include="profiling.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="material_editor.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="materialdb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -128,6 +131,12 @@
     <ClInclude Include="profiling.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="material_editor.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Shaders\PickShared.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="materialdb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -162,6 +171,9 @@
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="Shaders\Denoise_temporal.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Pick.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\Raytracing_inline.hlsl">
