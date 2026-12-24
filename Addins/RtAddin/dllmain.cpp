@@ -327,6 +327,8 @@ namespace
 	bool s_ui_pause = false;
 	bool s_ui_render_before_ui = true;
 	bool s_ui_furnace = false;
+	float s_ui_exposure = 0.0f; // in stops
+	bool s_ui_tone_map = true;
 
 	uint32_t s_mouse_x = 0;
 	uint32_t s_mouse_y = 0;
@@ -554,6 +556,7 @@ static void init_pipeline()
 	{
 		pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 1, .visibility = shader_stage::pixel, .type = descriptor_type::shader_resource_view }),
+			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(BlitConstants) / sizeof(int), .visibility = shader_stage::pixel }),
 		};
 
 		shader_desc vs_desc = {
@@ -2131,6 +2134,13 @@ void blit(uint32_t width, uint32_t height, resource_desc target_desc, resource t
 	};
 	s_d3d12cmdlist->push_descriptors(shader_stage::pixel, s_blit_layout, 0, updates[0]);
 
+	// debug views and the furnace test are shown as they are
+	const bool show_raw = s_ui_show_debug != DebugView_None || s_ui_furnace;
+	BlitConstants cb;
+	cb.exposure = show_raw ? 1.0f : exp2f(s_ui_exposure);
+	cb.toneMap = !show_raw && s_ui_tone_map;
+	s_d3d12cmdlist->push_constants(shader_stage::pixel, s_blit_layout, 1, 0, sizeof(cb) / sizeof(int), &cb);
+
 	const viewport viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
 	s_d3d12cmdlist->bind_viewports(0, 1, &viewport);
 	const rect scissor_rect = { 0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height) };
@@ -2325,6 +2335,9 @@ static void draw_ui(reshade::api::effect_runtime *)
 		if (s_denoisers[s_ui_denoiser])
 			s_denoisers[s_ui_denoiser]->draw_ui();
 	}
+
+	ImGui::SliderFloat("Exposure", &s_ui_exposure, -5.0f, 5.0f);
+	ImGui::Checkbox("Tone Mapping", &s_ui_tone_map);
 
 	ImGui::Checkbox("Write All Denoiser Outputs", &s_ui_write_all_outputs);
 	ImGui::Checkbox("Enable Transparent", &s_ui_transparent_enable);

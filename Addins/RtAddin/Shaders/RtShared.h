@@ -157,4 +157,10 @@ struct RtConstants
 	float2 pad;
 };
 
+struct BlitConstants
+{
+	float exposure; // scale, 1 leaves the image as it is
+	uint toneMap;
+};
+
 #endif

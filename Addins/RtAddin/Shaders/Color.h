@@ -13,6 +13,26 @@ float3 to_linear_from_srgb(float3 x)
 	return select(x < 0.04045, x / 12.92, pow((x + 0.055) / 1.055, 2.4));
 }
 
+// Khronos PBR neutral tone mapper, without the offset for dark colors.
+// colors below the start of the compression don't change, brighter ones roll off to white instead of clipping
+// https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral
+float3 tone_map_neutral(float3 color)
+{
+	const float start = 0.8;
+	const float desaturation = 0.15;
+
+	const float peak = max(color.r, max(color.g, color.b));
+	if (peak < start)
+		return color;
+
+	const float d = 1.0 - start;
+	const float new_peak = 1.0 - d * d / (peak + d - start);
+	color *= new_peak / peak;
+
+	const float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+	return lerp(color, new_peak, g);
+}
+
 float get_luminance(float3 c)
 {
 	return dot(float3(0.2126, 0.7152, 0.0722), c);
