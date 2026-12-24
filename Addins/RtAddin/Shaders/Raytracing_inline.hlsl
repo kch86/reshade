@@ -444,7 +444,9 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V)
 {
 	Light light;
 	light.dir = g_constants.sunDirection;
-	light.color = float3(1.0.xxx) * g_constants.sunIntensity;
+	// sunIntensity is the radiance leaving a white diffuse surface that faces the sun.
+	// the matching irradiance is pi times that, which cancels the 1/pi in the diffuse brdf
+	light.color = float3(1.0.xxx) * g_constants.sunIntensity * M_PI;
 
 	float NoL = dot(surface.shading_normal, light.dir);
 
@@ -456,7 +458,7 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V)
 	brdf.n_dot_l = saturate(NoL);
 	brdf.l_dot_h = saturate(dot(brdf.L, brdf.H));
 	brdf.n_dot_h = saturate(dot(brdf.N, brdf.H));
-	brdf.n_dot_v = dot(brdf.N, brdf.V);
+	brdf.n_dot_v = saturate(dot(brdf.N, brdf.V));
 	brdf.roughness = mtrl.roughness;
 	brdf.alpha = pow2(brdf.roughness);
 	brdf.alpha2 = pow2(brdf.alpha);
