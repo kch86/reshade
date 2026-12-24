@@ -34,6 +34,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "scene_lights.h"
 #include "hash.h"
 #include "camera.h"
+#include "shader_constants.h"
 #include "timing.h"
 #include "sample_gen.h"
 #include "profiling.h"
@@ -249,6 +250,8 @@ namespace
 		bool got_viewproj = false;
 		bool rtv_is_main_backbuffer = false;
 		bool have_rendered_this_frame = false;
+		bool rtv_is_2d_texture = false;
+		bool ui_has_started = false;
 
 		void reset()
 		{
@@ -348,6 +351,27 @@ namespace
 	std::unordered_set<uint64_t> s_static_geo_vs_pipelines;
 	std::unordered_map<uint64_t, uint64_t> s_vs_hash_map;
 	std::unordered_map<uint64_t, uint64_t> s_ps_hash_map;
+
+	// where a vertex shader of the game has the constants that depend on the camera
+	struct CameraRegisters
+	{
+		int wvp = shader_constants::NotFound;
+		int world_view = shader_constants::NotFound;
+		int eye_pos = shader_constants::NotFound; // in object space
+	};
+	std::unordered_map<uint64_t, CameraRegisters> s_vs_camera_registers;
+
+	// the vertex shader constants as the game set them
+	constexpr uint32_t VsConstantCount = 256;
+	XMFLOAT4 s_vs_constants[VsConstantCount] = {};
+
+	// ranges of vertex shader constants that have the debug camera in them right now
+	struct ConstantRange
+	{
+		uint32_t first;
+		uint32_t count;
+	};
+	std::vector<ConstantRange> s_changed_vs_constants;
 	std::unordered_map<uint64_t, ContentHash> s_content_hashes; // of buffers and textures
 
 	const uint64_t UiVsHash = 9844442386646808009;
@@ -909,6 +933,11 @@ static void on_init_pipeline(device *device, pipeline_layout, uint32_t subObject
 			XXH64_hash_t hash = hash::hash(shader_data->code, shader_data->code_size);
 
 			s_vs_hash_map[handle.handle] = hash;
+			s_vs_camera_registers[handle.handle] = {
+				.wvp = shader_constants::find_register(shader_data->code, shader_data->code_size, "WorldViewProj"),
+				.world_view = shader_constants::find_register(shader_data->code, shader_data->code_size, "WorldView"),
+				.eye_pos = shader_constants::find_register(shader_data->code, shader_data->code_size, "LocalEyePos"),
+			};
 			if (hash == StaticGeoVsHash)
 			{
 				s_static_geo_vs_pipelines.insert(handle.handle);
@@ -1322,6 +1351,13 @@ static void on_bind_render_targets_and_depth_stencil(command_list *cmd_list, uin
 		s_frame_state.rtv.handle = 0;
 		s_frame_state.reflection_texture = cmd_list->get_device()->get_resource_from_view(new_main_rtv);
 		s_frame_state.rtv_is_main_backbuffer = false;
+
+		s_frame_state.rtv_is_2d_texture = false;
+		if (new_main_rtv.handle != 0)
+		{
+			const resource_desc desc = cmd_list->get_device()->get_resource_desc(s_frame_state.reflection_texture);
+			s_frame_state.rtv_is_2d_texture = (desc.flags & resource_flags::cube_compatible) == 0;
+		}
 	}
 }
 static void on_bind_index_buffer(command_list *cmd_list, resource buffer, uint64_t offset, uint32_t index_size)
@@ -1355,6 +1391,13 @@ static void on_bind_vertex_buffers(command_list *cmd_list, uint32_t first, uint3
 }
 static void on_push_constants(command_list *, shader_stage stages, pipeline_layout layout, uint32_t param_index, uint32_t first, uint32_t count, const uint32_t *values)
 {
+	// integer and bool constants have other layout params
+	constexpr uint32_t VsFloatConstantsParam = 2;
+	if ((stages & shader_stage::vertex) != 0 && param_index == VsFloatConstantsParam && first < VsConstantCount)
+	{
+		memcpy(&s_vs_constants[first], values, std::min(count, VsConstantCount - first) * sizeof(XMFLOAT4));
+	}
+
 	if (filter_command())
 		return;
 
@@ -1545,6 +1588,68 @@ static void on_push_descriptors(command_list *cmd_list, shader_stage stages, pip
 	}
 }
 
+// this doesn't call on_push_constants, so the path tracer only ever sees the camera of the game
+static void set_vs_constants(command_list *cmd_list, uint32_t first, uint32_t count, const void *values)
+{
+	cmd_list->push_constants(shader_stage::vertex, pipeline_layout{ 0 }, 0, first * 4, count * 4, values);
+}
+
+// puts back what the last draw changed. the game doesn't always set all of the constants for the next one
+static void restore_game_camera(command_list *cmd_list)
+{
+	for (const ConstantRange &range : s_changed_vs_constants)
+	{
+		set_vs_constants(cmd_list, range.first, range.count, &s_vs_constants[range.first]);
+	}
+	s_changed_vs_constants.clear();
+}
+
+// draws the scene of the game from the debug camera
+static void apply_debug_camera(command_list *cmd_list)
+{
+	if (s_ui_use_game_camera || s_frame_state.ui_has_started)
+		return;
+
+	// the floor reads its reflection at the screen position, so the reflection texture has to use the same camera
+	const bool is_scene = s_frame_state.rtv.handle != 0;
+	if (!is_scene && !s_frame_state.rtv_is_2d_texture)
+		return;
+
+	const auto iter = s_vs_camera_registers.find(s_frame_state.vs.handle);
+	if (iter == s_vs_camera_registers.end() || iter->second.wvp == shader_constants::NotFound)
+		return;
+	const CameraRegisters &registers = iter->second;
+
+	const auto change_constants = [cmd_list](uint32_t first, uint32_t count, const void *values) {
+		set_vs_constants(cmd_list, first, count, values);
+		s_changed_vs_constants.push_back({ first, count });
+	};
+
+	// until the first static geometry of the frame, this is still the camera of the last frame. the reflection can be drawn before that
+	XMMATRIX wvp = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&s_vs_constants[registers.wvp]));
+	const XMVECTOR game_depth = wvp.r[3];
+	XMMATRIX world;
+	if (!change_camera(s_game_camera.get_viewproj(), s_camera.get_viewproj(), !is_scene, wvp, world))
+		return;
+	change_constants(registers.wvp, 4, &wvp);
+
+	if (registers.eye_pos != shader_constants::NotFound)
+	{
+		// the car. it uses WorldView to look up its reflections in a cube map that still has the camera of the game,
+		// so only the eye moves
+		const XMVECTOR eye_pos = XMVector3Transform(s_camera.get_pos(), XMMatrixTranspose(XMMatrixInverse(nullptr, world)));
+		change_constants(registers.eye_pos, 1, &eye_pos);
+	}
+	else if (registers.world_view != shader_constants::NotFound)
+	{
+		// everything else only uses the view depth in the 3rd row, for the fog and the focus. w has the same depth
+		const uint32_t depth_register = registers.world_view + 2;
+		const bool flipped = XMVectorGetX(XMVector3Dot(XMLoadFloat4(&s_vs_constants[depth_register]), game_depth)) < 0.0f;
+		const XMVECTOR depth = flipped ? -wvp.r[3] : wvp.r[3];
+		change_constants(depth_register, 1, &depth);
+	}
+}
+
 static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instances, uint32_t first_vertex, uint32_t first_instance)
 {
 	PROFILE_SCOPE("rtAddon::on_draw");
@@ -1552,6 +1657,8 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 	auto on_exit = sg::make_scope_guard([&]() {
 		s_frame_state.draw_count++;
 	});
+
+	restore_game_camera(cmd_list);
 
 	if (filter_command())
 		return false;
@@ -1561,6 +1668,14 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 	{
 		s_frame_state.null_shader_has_been_bound = true;
 	}
+
+	const bool is_ui_draw = s_frame_state.null_shader_has_been_bound && s_ui_pipelines.contains(s_frame_state.vs.handle) && s_ui_pipelines.contains(s_frame_state.ps.handle);
+	if (is_ui_draw)
+	{
+		s_frame_state.ui_has_started = true;
+	}
+
+	apply_debug_camera(cmd_list);
 
 	// we filtered out this rtv at some point
 	if (s_frame_state.rtv_is_main_backbuffer)
@@ -1575,7 +1690,7 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 
 	// Render post-processing effects when a specific render pass is found (instead of at the end of the frame)
 	// This is not perfect, since there may be multiple command lists and this will try and render effects in every single one ...
-	if (s_ui_render_before_ui && s_frame_state.null_shader_has_been_bound && s_ui_pipelines.contains(s_frame_state.vs.handle) && s_ui_pipelines.contains(s_frame_state.ps.handle))
+	if (s_ui_render_before_ui && is_ui_draw)
 	{
 		device *const device = cmd_list->get_device();
 		auto &dev_data = device->get_private_data<device_data>();
@@ -1603,8 +1718,12 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 		s_frame_state.bindings.clear();
 	});
 
+	restore_game_camera(cmd_list);
+
 	if (filter_command())
 		return false;
+
+	apply_debug_camera(cmd_list);
 
 	if (s_frame_state.rtv.handle == 0)
 	{
@@ -1760,6 +1879,8 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	return false;
 }
 
+static void updateCamera(effect_runtime *runtime);
+
 static void on_present(effect_runtime *runtime)
 {
 	PROFILE_SCOPE("rtAddon::on_present");
@@ -1777,6 +1898,12 @@ static void on_present(effect_runtime *runtime)
 	s_frame_state.reset();
 	if (!s_ui_pause)
 		s_lights.clear();
+
+	// move the camera between the frames, so the game and the path tracer draw with the same one
+	if (s_ui_enable && (s_ui_show_rt || !s_ui_use_game_camera))
+	{
+		updateCamera(runtime);
+	}
 
 	bool is_shift_down = runtime->is_key_down(VK_SHIFT) || runtime->is_key_down(VK_LSHIFT);
 	if (s_ctrl_down && is_shift_down && (runtime->is_key_down('r') || runtime->is_key_down('R')))
@@ -1836,7 +1963,7 @@ static void update_rt()
 	s_instance_data_srv = s_bvh_manager.build_instance_data(s_d3d12cmdlist);
 }
 
-void updateCamera(effect_runtime *runtime)
+static void updateCamera(effect_runtime *runtime)
 {
 	uint32_t mousex, mousey;
 	runtime->get_mouse_cursor_position(&mousex, &mousey);
@@ -2348,8 +2475,6 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 		s_d3d12cmdqueue->flush_immediate_command_list();
 		return true;
 	}
-
-	updateCamera(runtime);
 
 	resource output_target = resources[0];
 

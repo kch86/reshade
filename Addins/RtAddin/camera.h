@@ -39,3 +39,14 @@ private:
 	DirectX::XMMATRIX view;
 	DirectX::XMMATRIX viewproj;
 };
+
+// moves a draw from one camera to another. from and to are view projection matrices.
+// the depth range of the draw is kept, so depth biased draws still work.
+// returns false if the draw wasn't made with a perspective camera, like the 2d parts of the ui.
+// if check_camera is set, it also returns false if the draw doesn't seem to use the from camera, like the faces of a cube map
+bool change_camera(
+	const DirectX::XMMATRIX &from,
+	const DirectX::XMMATRIX &to,
+	bool check_camera,
+	DirectX::XMMATRIX &wvp,
+	DirectX::XMMATRIX &out_world);
