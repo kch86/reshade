@@ -110,6 +110,9 @@
     <ClInclude Include="Shaders\Sampling.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\SceneMaterial.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="Shaders\Math.h">
       <Filter>Shaders</Filter>
     </ClInclude>
