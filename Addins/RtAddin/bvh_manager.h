@@ -6,6 +6,7 @@
 #include <shared_mutex>
 #include <DirectXMath.h>
 #include "raytracing.h"
+#include "instance_matching.h"
 #include "Shaders/RtShared.h"
 
 //forward declarations
@@ -117,8 +118,11 @@ public:
 		uint32_t last_visible;
 		// transform holds the wvp when the draw is recorded and is replaced by the world matrix in build_tlas
 		bool transform_is_world = false;
-		// prev_transform holds last frame's world matrix. false for new or reappearing instances
+		// prev_transform holds last frame's world matrix of this slot. false for new or reappearing slots.
+		// slots follow the draw order, so this can belong to another instance. see match_instances
 		bool has_prev_transform = false;
+		// movement during the last frame, zero if unknown
+		instance_matching::Position velocity;
 	};
 
 	struct GeometryState
@@ -132,6 +136,9 @@ public:
 	using Attachment = AttachmentT<reshade::api::resource_view>;
 
 	void prune_stale_geo();
+	// finds last frame's world matrix for each instance of a mesh. m_prev_worlds is indexed like instances,
+	// and holds null for instances that are not visible or that are new
+	void match_instances(std::vector<RtInstance> &instances);
 	Attachment build_attachment(reshade::api::command_list *cmd_list, std::span<AttachmentDesc> attachments, bool create_srv = true);
 	bool attachment_is_dirty(const Attachment &stored, std::span<AttachmentDesc> attachments);
 
@@ -145,6 +152,11 @@ public:
 	std::vector<RtInstanceAttachElem> m_attachments_flat;
 	std::vector<RtInstanceData> m_instance_data_flat;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;
+
+	// scratch memory for match_instances
+	instance_matching::Matcher m_matcher;
+	std::vector<const DirectX::XMMATRIX *> m_match_candidates;
+	std::vector<const DirectX::XMMATRIX *> m_prev_worlds;
 
 	std::shared_mutex m_mutex;
 

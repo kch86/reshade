@@ -60,6 +60,12 @@ enum MaterialType : uint
 	Material_Emissive,			// interprets albedo as emissive
 };
 
+enum InstanceFlag : uint
+{
+	InstanceFlag_opaque = 1 << 0,
+	InstanceFlag_has_prev = 1 << 1, // the instance was also traced last frame, so toWorldPrevT is valid
+};
+
 struct RtInstanceAttachElem
 {
 	uint id;
@@ -92,7 +98,12 @@ struct RtInstanceData
 
 inline bool instance_is_opaque(RtInstanceData instance)
 {
-	return instance.flags == 1;
+	return (instance.flags & InstanceFlag_opaque) != 0;
+}
+
+inline bool instance_has_prev(RtInstanceData instance)
+{
+	return (instance.flags & InstanceFlag_has_prev) != 0;
 }
 
 struct RtConstants

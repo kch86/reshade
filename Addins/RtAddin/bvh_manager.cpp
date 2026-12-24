@@ -349,6 +349,83 @@ void bvh_manager::on_resource_destroy(reshade::api::resource_view view)
 	}
 }
 
+static instance_matching::Position get_position(const XMMATRIX &world)
+{
+	// column vectors, so the translation is in the last column
+	return { XMVectorGetW(world.r[0]), XMVectorGetW(world.r[1]), XMVectorGetW(world.r[2]) };
+}
+
+static instance_matching::Position add(const instance_matching::Position &a, const instance_matching::Position &b)
+{
+	return { a.x + b.x, a.y + b.y, a.z + b.z };
+}
+
+void bvh_manager::match_instances(std::vector<RtInstance> &instances)
+{
+	PROFILE_SCOPE("bvh_manager::match_instances");
+
+	// last frame's matrix is in prev_transform for slots that were drawn again, and still in transform for the others
+	auto get_prev = [&](const RtInstance &instance) -> const XMMATRIX * {
+		if (instance.last_visible == m_frame_id)
+			return instance.has_prev_transform ? &instance.prev_transform : nullptr;
+		return instance.transform_is_world && (instance.last_visible + 1) == m_frame_id ? &instance.transform : nullptr;
+	};
+	auto set_match = [](RtInstance &instance, const XMMATRIX *prev) {
+		instance.velocity = {};
+		if (prev)
+		{
+			const instance_matching::Position pos = get_position(instance.transform);
+			const instance_matching::Position prev_pos = get_position(*prev);
+			instance.velocity = { pos.x - prev_pos.x, pos.y - prev_pos.y, pos.z - prev_pos.z };
+		}
+	};
+
+	m_prev_worlds.assign(instances.size(), nullptr);
+
+	// most meshes are only drawn once, there is nothing to choose from
+	if (instances.size() == 1)
+	{
+		RtInstance &instance = instances[0];
+		if (instance.last_visible != m_frame_id)
+			return;
+
+		const XMMATRIX *prev = get_prev(instance);
+		if (prev && instance_matching::distance_sq(get_position(instance.transform), add(get_position(*prev), instance.velocity)) >= instance_matching::MaxErrorSq)
+			prev = nullptr;
+
+		set_match(instance, prev);
+		m_prev_worlds[0] = prev;
+		return;
+	}
+
+	m_matcher.clear();
+	m_match_candidates.clear();
+	for (const RtInstance &instance : instances)
+	{
+		if (instance.last_visible == m_frame_id)
+			m_matcher.current.push_back(get_position(instance.transform));
+
+		if (const XMMATRIX *prev = get_prev(instance))
+		{
+			m_matcher.prev.push_back(get_position(*prev));
+			m_matcher.expected.push_back(add(m_matcher.prev.back(), instance.velocity));
+			m_match_candidates.push_back(prev);
+		}
+	}
+	m_matcher.run();
+
+	uint32_t current = 0;
+	for (size_t i = 0; i < instances.size(); i++)
+	{
+		if (instances[i].last_visible != m_frame_id)
+			continue;
+
+		const uint32_t match = m_matcher.matches[current++];
+		m_prev_worlds[i] = match != instance_matching::NoMatch ? m_match_candidates[match] : nullptr;
+		set_match(instances[i], m_prev_worlds[i]);
+	}
+}
+
 scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* cmd_list, command_queue* cmd_queue)
 {
 	PROFILE_SCOPE("bvh_manager::build_tlas");
@@ -375,6 +452,8 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		instance_data.reserve(m_bvhs.size());
 
 		assert(m_bvhs.size() == m_instances.size());
+
+		const XMMATRIX inv_viewproj = base_transform ? XMMatrixInverse(nullptr, *base_transform) : XMMatrixIdentity();
 
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
@@ -412,35 +491,44 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 			instance.flags = rt_instance_flags::none;
 
 			auto &instanceDatas = m_instances[i];
-			for (auto &instanceData : instanceDatas)
+
+			// matching needs the world matrices of all instances
+			if (base_transform)
 			{
+				for (auto &instanceData : instanceDatas)
+				{
+					if (instanceData.last_visible == m_frame_id && !instanceData.transform_is_world)
+					{
+						//matrices are row major, so mult happens right to left
+						// hack: update the instance's transform with this actual world transform
+						// when the object is drawn again, we'll copy this transform  into prev_transform
+						instanceData.transform = inv_viewproj * instanceData.transform;
+						instanceData.transform_is_world = true;
+					}
+				}
+				match_instances(instanceDatas);
+			}
+
+			for (size_t slot = 0; slot < instanceDatas.size(); slot++)
+			{
+				const RtInstance &instanceData = instanceDatas[slot];
 				if (instanceData.last_visible != m_frame_id)
 					continue;
 
 				XMFLOAT3X4 toPrevWorldTransform;
 				XMMATRIX toPrevWorldTransform4x4 = XMMatrixIdentity();
+				const XMMATRIX *prev_world = base_transform ? m_prev_worlds[slot] : nullptr;
 				if (base_transform)
 				{
-					//matrices are row major, so mult happens right to left
-					XMMATRIX world = instanceData.transform;
-					if (!instanceData.transform_is_world)
-					{
-						XMMATRIX inv_viewproj = XMMatrixInverse(nullptr, *base_transform);
-						world = inv_viewproj * instanceData.transform;
-					}
-
-					// hack: update the instance's transform with this actual world transform
-					// when the object is drawn again, we'll copy this transform  into prev_transform
-					instanceData.transform = world;
-					instanceData.transform_is_world = true;
-
+					const XMMATRIX &world = instanceData.transform;
 					memcpy(instance.transform, &world, sizeof(instance.transform));
 
 					// go from this frame's world space to object space, then to last frame's world space
 					// right to left: prev_world * inverse(world)
-					if (instanceData.has_prev_transform)
+					// objects that didn't move at all can skip it
+					if (prev_world && memcmp(prev_world, &world, sizeof(world)) != 0)
 					{
-						toPrevWorldTransform4x4 = instanceData.prev_transform * XMMatrixInverse(nullptr, world);
+						toPrevWorldTransform4x4 = *prev_world * XMMatrixInverse(nullptr, world);
 					}
 				}
 				else
@@ -464,7 +552,11 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				rt_instance_data.emissive = instanceData.mtrl.emissive;
 				rt_instance_data.roughness = instanceData.mtrl.roughness;
 				rt_instance_data.toWorldPrevT = toPrevWorldTransform;
-				rt_instance_data.flags = (instance.instance_mask & InstanceMask_opaque_alphatest) != 0 ? 1 : 0;
+				rt_instance_data.flags = 0;
+				if ((instance.instance_mask & InstanceMask_opaque_alphatest) != 0)
+					rt_instance_data.flags |= InstanceFlag_opaque;
+				if (prev_world)
+					rt_instance_data.flags |= InstanceFlag_has_prev;
 				rt_instance_data.mtrl = instanceData.mtrl.type;
 				instance_data.push_back(rt_instance_data);
 			}
