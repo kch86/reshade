@@ -312,8 +312,11 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 		if (instanceIndex < m_instances[index].size())
 		{
 			RtInstance &instance = m_instances[index][instanceIndex];
+			// only valid if this instance was also drawn and resolved to a world matrix last frame
+			instance.has_prev_transform = instance.transform_is_world && (instance.last_visible + 1) == m_frame_id;
 			instance.prev_transform = instance.transform;
 			instance.transform = desc.transform;
+			instance.transform_is_world = false;
 			instance.mtrl = desc.material;
 			instance.last_visible = m_frame_id;
 		}
@@ -321,6 +324,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 		{
 			m_instances[index].push_back({
 				.transform = desc.transform,
+				.prev_transform = desc.transform,
 				.mtrl = desc.material,
 				.last_visible = m_frame_id,
 			});
@@ -418,18 +422,26 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				if (base_transform)
 				{
 					//matrices are row major, so mult happens right to left
-					XMMATRIX inv_viewproj = XMMatrixInverse(nullptr, *base_transform);
-					XMMATRIX wvp = instanceData.transform;
-					XMMATRIX world = inv_viewproj * wvp;
+					XMMATRIX world = instanceData.transform;
+					if (!instanceData.transform_is_world)
+					{
+						XMMATRIX inv_viewproj = XMMatrixInverse(nullptr, *base_transform);
+						world = inv_viewproj * instanceData.transform;
+					}
 
 					// hack: update the instance's transform with this actual world transform
 					// when the object is drawn again, we'll copy this transform  into prev_transform
 					instanceData.transform = world;
+					instanceData.transform_is_world = true;
 
 					memcpy(instance.transform, &world, sizeof(instance.transform));
 
-					// multiply by this frame's world inverse by the previous frame's world matrix
-					toPrevWorldTransform4x4 = XMMatrixInverse(nullptr, world) * instanceData.prev_transform;
+					// go from this frame's world space to object space, then to last frame's world space
+					// right to left: prev_world * inverse(world)
+					if (instanceData.has_prev_transform)
+					{
+						toPrevWorldTransform4x4 = instanceData.prev_transform * XMMatrixInverse(nullptr, world);
+					}
 				}
 				else
 				{
