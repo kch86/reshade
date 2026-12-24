@@ -371,7 +371,10 @@ bool reshade::d3d12::device_impl::create_resource(const api::resource_desc &desc
 #if USE_D3D12MA
 		register_resource(allocation->GetResource());
 		*out_handle = to_handle(allocation->GetResource());
-		_alloc_map[allocation->GetResource()] = allocation;
+		{
+			const std::unique_lock<std::shared_mutex> lock(_resource_mutex);
+			_alloc_map[allocation->GetResource()] = allocation;
+		}
 #else
 		register_resource(object.get());
 		*out_handle = to_handle(object.release());
@@ -419,10 +422,24 @@ void reshade::d3d12::device_impl::destroy_resource(api::resource handle)
 #if USE_D3D12MA
 	ID3D12Resource* resource = to_resource(handle);
 	unregister_resource(resource);
-	assert(_alloc_map.find(resource) != _alloc_map.end());
-	D3D12MA::Allocation *allocation = _alloc_map[resource];
-	allocation->Release();
-	_alloc_map.erase(resource);
+
+	// add-ons can destroy resources on another thread while new ones are created. the allocation has to be out of the map
+	// before it is released, since a new resource can get the same address right after that
+	D3D12MA::Allocation *allocation = nullptr;
+	{
+		const std::unique_lock<std::shared_mutex> lock(_resource_mutex);
+		if (const auto it = _alloc_map.find(resource); it != _alloc_map.end())
+		{
+			allocation = it->second;
+			_alloc_map.erase(it);
+		}
+	}
+
+	assert(allocation != nullptr);
+	if (allocation != nullptr)
+		allocation->Release();
+	else
+		LOG(ERROR) << "Destroyed resource " << resource << " has no allocation!";
 #else
 	unregister_resource(reinterpret_cast<ID3D12Resource *>(handle.handle));
 	reinterpret_cast<IUnknown *>(handle.handle)->Release();
