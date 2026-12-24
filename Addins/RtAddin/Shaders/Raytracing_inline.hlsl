@@ -182,8 +182,8 @@ struct VisitorShadow
 	}
 };
 
-// 1 in the center of the beam, 0 outside of it
-float get_beam(RtLight light, float3 dir)
+// 1 inside of the inner angle, 0 outside of the outer angle
+float get_spot_falloff(RtLight light, float3 dir)
 {
 	return pow2(smoothstep(light.cos_outer, light.cos_inner, dot(dir, light.dir)));
 }
@@ -215,11 +215,11 @@ Light get_light(RtLight source, float3 light_point, float3 pos)
 	const float distance2 = max(dot(to_point, to_point), 1e-6);
 	light.sample_dir = to_point / sqrt(distance2);
 
-	// the beam is the angle that each point of the disc shines in. it is averaged over the disc by the random points.
+	// each point of the disc is a spot light. the random points average them over the disc.
 	// very close surfaces would only add noise
 	const float min_distance = 0.05;
 	const float cos_light = saturate(dot(-light.sample_dir, source.dir));
-	light.color = source.color * get_beam(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
+	light.color = source.color * get_spot_falloff(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
 
 	// highlights use the whole disc instead of the point. smooth surfaces would rarely find the right point.
 	// a disc looks smaller from the side
@@ -344,7 +344,7 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout
 }
 
 // light that the parts inside of a lamp send to the viewer. the bulb is so close that its real highlights would be
-// tiny, while the shape of a reflector makes all of it light up for someone who looks into the beam
+// tiny, while the shape of a reflector makes all of it light up for someone who looks into the light
 float3 get_lamp_glow(Material mtrl, Surface surface, float3 V)
 {
 	float3 radiance = 0.0;
@@ -364,7 +364,7 @@ float3 get_lamp_glow(Material mtrl, Surface surface, float3 V)
 		const float facing = 0.5 + 0.5 * dot(surface.shading_normal, to_bulb / max(distance, 1e-4));
 
 		const float3 diffuse = diffuse_reflectance(mtrl.base_color, mtrl.metalness) * facing;
-		const float3 mirror = specular_f0(mtrl.base_color, mtrl.metalness) * get_beam(local, V) * local.beam_glow;
+		const float3 mirror = specular_f0(mtrl.base_color, mtrl.metalness) * get_spot_falloff(local, V) * local.mirror_glow;
 		radiance += local.glow * falloff * (diffuse + mirror);
 	}
 	return radiance;
@@ -531,7 +531,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	uint path_count = g_constants.pathCount;
 
 	// true if the last surfaces were the glass of a lamp. paths that come from a rough surface almost never get in there
-	// and would show up as white specks. the light that they miss is in the beam already
+	// and would show up as white specks. the light that they miss is in the spot light already
 	bool sees_lamp_glow = false;
 	bool is_sharp = true;
 

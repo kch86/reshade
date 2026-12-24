@@ -29,7 +29,7 @@ namespace lightdb
 
 		void add_light(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "end", "color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "beam_glow" });
+			check_members(json, { "name", "match", "end", "color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow" });
 
 			const float deg_to_rad = 3.14159265f / 180.0f;
 
@@ -48,8 +48,8 @@ namespace lightdb
 			}
 
 			light.intensity = get_float(json, "intensity", 0.0f, 0.0f, 1e6f);
-			light.has_beam = find_member(json, "inner_angle") || find_member(json, "outer_angle");
-			if (light.has_beam)
+			light.is_spot = find_member(json, "inner_angle") || find_member(json, "outer_angle");
+			if (light.is_spot)
 			{
 				light.inner_angle = get_float(json, "inner_angle", 0.0f, 0.0f, 89.0f) * deg_to_rad;
 				light.outer_angle = get_float(json, "outer_angle", 90.0f, 1.0f, 90.0f) * deg_to_rad;
@@ -58,7 +58,7 @@ namespace lightdb
 			}
 			light.down_angle = get_float(json, "down_angle", 0.0f, -90.0f, 90.0f) * deg_to_rad;
 			light.glow = get_float(json, "glow", 0.0f, 0.0f, 1e6f);
-			light.beam_glow = get_float(json, "beam_glow", 0.0f, 0.0f, 1e6f);
+			light.mirror_glow = get_float(json, "mirror_glow", 0.0f, 0.0f, 1e6f);
 
 			for (const Json &match : get_array(json, "match").GetArray())
 			{

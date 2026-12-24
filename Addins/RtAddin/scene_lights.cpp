@@ -106,14 +106,14 @@ void SceneLights::add_lamps(const XMMATRIX &viewproj, float brightness)
 			XMStoreFloat3(&light.dir, XMVector3Normalize(transform(down, 0.0f)));
 			XMStoreFloat3(&light.glow_pos, transform(lamp.center, 1.0f));
 			light.radius = lamp.disc_radius;
-			// without a beam, every direction is inside of the inner angle
-			light.cos_inner = def.has_beam ? cosf(def.inner_angle) : -1.0f;
-			light.cos_outer = def.has_beam ? cosf(def.outer_angle) : -2.0f;
+			// if it is not a spot light, every direction is inside of the inner angle
+			light.cos_inner = def.is_spot ? cosf(def.inner_angle) : -1.0f;
+			light.cos_outer = def.is_spot ? cosf(def.outer_angle) : -2.0f;
 			// the parts behind the glass can be a bit further away than the glass itself
 			light.glow_radius = lamp.radius + 0.2f;
 			light.color = { def.color[0] * def.intensity * brightness, def.color[1] * def.intensity * brightness, def.color[2] * def.intensity * brightness };
 			light.glow = { def.color[0] * def.glow * brightness, def.color[1] * def.glow * brightness, def.color[2] * def.glow * brightness };
-			light.beam_glow = def.glow > 0.0f ? def.beam_glow / def.glow : 0.0f;
+			light.mirror_glow = def.glow > 0.0f ? def.mirror_glow / def.glow : 0.0f;
 
 			// the game can draw the same glass more than once
 			bool exists = false;

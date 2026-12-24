@@ -16,14 +16,14 @@ namespace lightdb
 		float color[3] = { 1.0f, 1.0f, 1.0f };
 
 		float intensity = 0.0f;
-		bool has_beam = false; // a plain disc light if not
-		float inner_angle = 0.0f; // of the beam, in radians like the other angles
+		bool is_spot = false; // shines in all directions in front of it if not
+		float inner_angle = 0.0f; // of the spot light, in radians like the other angles
 		float outer_angle = 0.0f;
 		float down_angle = 0.0f;
 
 		// how bright the parts behind the glass are
 		float glow = 0.0f;
-		float beam_glow = 0.0f;
+		float mirror_glow = 0.0f;
 
 		std::vector<mtrldb::Match> matches;
 	};

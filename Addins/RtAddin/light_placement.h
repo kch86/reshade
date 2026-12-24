@@ -82,7 +82,7 @@ namespace light_placement
 
 			Lamp lamp;
 			lamp.center = { side.sum.x / side.area, side.sum.y / side.area, side.sum.z / side.area };
-			// a beam that starts inside of the car would be blocked by it
+			// light that starts inside of the car would be blocked by it
 			lamp.outside = { (side.outermost + outside_distance) * front, lamp.center.y, lamp.center.z };
 			lamp.direction = { front, 0.0f, 0.0f };
 			Vec3 min = side.vertices[0];

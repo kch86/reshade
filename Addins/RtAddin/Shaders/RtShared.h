@@ -162,13 +162,13 @@ struct RtLight
 	float3 dir; // that the lamp faces, or towards the sun
 	float radius; // angular for the sun
 
-	float3 color; // irradiance in the center of the beam at a distance of 1, or everywhere for the sun
+	float3 color; // irradiance straight in front of the lamp at a distance of 1, or everywhere for the sun
 	uint type; // LightType
 
 	float3 pos; // center of the disc
 	float pad;
 
-	float cos_inner; // the beam fades out between these two
+	float cos_inner; // the spot light fades out between these two
 	float cos_outer;
 	float2 pad2;
 
@@ -176,7 +176,7 @@ struct RtLight
 	float glow_radius; // only parts in this distance glow
 
 	float3 glow; // radiance of a white part next to the bulb
-	float beam_glow; // radiance of a mirror when looking into the beam, relative to glow
+	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow
 };
 
 struct RtConstants
