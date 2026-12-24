@@ -32,6 +32,7 @@ StructuredBuffer<RtInstanceData> g_instance_data_buffer : register(t1, space1);
 TextureCube<float3> g_spec_cube : register(t2, space1);
 Buffer<float> g_sample_buffer : register(t3, space1);
 StructuredBuffer<RtLight> g_lights : register(t4, space1);
+StructuredBuffer<RtMeshLight> g_mesh_lights : register(t5, space1);
 
 RWTexture2D<float4> g_rtOutput : register(u0);
 
@@ -188,12 +189,51 @@ float get_spot_falloff(RtLight light, float3 dir)
 	return pow2(smoothstep(light.cos_outer, light.cos_inner, dot(dir, light.dir)));
 }
 
+// reflections of emissive meshes are traced below this roughness, and sampled like the other lights above it
+#define MESH_LIGHT_MIN_ROUGHNESS 0.3
+
 // point on a light. a direction for the sun
 struct LightPoint
 {
 	float3 pos;
 	float solid_angle; // of the whole light if the point was picked by solid angle, 0 if it was picked by area
+
+	// for meshes
+	float3 normal;
+	float3 emission;
+	float triangle_area;
 };
+
+LightPoint sample_mesh(RtLight source, float2 random)
+{
+	const RtMeshLight mesh = g_mesh_lights[source.mesh_index];
+	const RtInstanceAttachments att = g_attachments_buffer[mesh.instance_id];
+
+	// every triangle has the same chance
+	const float scaled = random.x * mesh.triangle_count;
+	const uint triangle_index = min(uint(scaled), mesh.triangle_count - 1);
+	random.x = saturate(scaled - triangle_index);
+
+	// even over the triangle
+	const float root = sqrt(random.x);
+	const float2 baries = float2(root * (1.0 - random.y), root * random.y);
+
+	const uint3 indices = fetchIndices(att, triangle_index);
+	ByteAddressBuffer vb = ResourceDescriptorHeap[NonUniformResourceIndex(att.vb.id)];
+	const float3 v0 = mul(mesh.toWorld, float4(vb.Load<float3>(indices.x * att.vb.stride + att.vb.offset), 1.0));
+	const float3 v1 = mul(mesh.toWorld, float4(vb.Load<float3>(indices.y * att.vb.stride + att.vb.offset), 1.0));
+	const float3 v2 = mul(mesh.toWorld, float4(vb.Load<float3>(indices.z * att.vb.stride + att.vb.offset), 1.0));
+	const float3 n = cross(v1 - v0, v2 - v0);
+	const float double_area = length(n);
+
+	LightPoint result;
+	result.solid_angle = 0.0;
+	result.pos = v0 + (v1 - v0) * baries.x + (v2 - v0) * baries.y;
+	result.normal = n / max(double_area, 1e-12);
+	result.triangle_area = 0.5 * double_area;
+	result.emission = fetchMaterial(mesh.instance_id, fetchUvs(att, indices, baries), indices, baries).emissive * mesh.triangle_count;
+	return result;
+}
 
 // picks points evenly over the solid angle that a rect covers. points that are picked by area are very noisy close to the rect.
 // "An Area-Preserving Parametrization for Spherical Rectangles", Urena et al. 2013
@@ -220,7 +260,7 @@ LightPoint sample_rect_solid_angle(RtLight source, float2 random, float3 pos)
 	const float4 angles = acos(clamp(-n_z * n_z.yzwx, -1.0, 1.0));
 	const float k = 2.0 * M_PI - angles.z - angles.w;
 
-	LightPoint result;
+	LightPoint result = (LightPoint)0;
 	result.solid_angle = max(angles.x + angles.y - k, 0.0);
 
 	const float au = random.x * result.solid_angle + k;
@@ -241,9 +281,10 @@ LightPoint sample_rect_solid_angle(RtLight source, float2 random, float3 pos)
 
 LightPoint get_light_point(RtLight source, float2 random, float3 pos)
 {
-	LightPoint result;
-	result.solid_angle = 0.0;
+	if (source.type == Light_Mesh)
+		return sample_mesh(source, random);
 
+	LightPoint result = (LightPoint)0;
 	if (source.type == Light_Rect)
 	{
 		// the solid angle loses its precision when it gets tiny, and picking by area is just as good from there
@@ -284,6 +325,18 @@ Light get_light(RtLight source, LightPoint light_point, float3 pos)
 	// each point of the light is a spot light. the random points average them over all of it.
 	// very close surfaces would only add noise
 	const float min_distance = 0.05;
+
+	if (source.type == Light_Mesh)
+	{
+		// the winding is not known, but if the other side is closed, the shadow ray doesn't get to it
+		const float cos_triangle = abs(dot(light.sample_dir, light_point.normal));
+		light.color = source.color * light_point.emission * light_point.triangle_area * cos_triangle / max(distance2, pow2(min_distance));
+		// highlights only have to fill the gaps between the random points
+		light.dir = light.sample_dir;
+		light.radius = min(0.5 * sqrt(light_point.triangle_area) / max(sqrt(distance2), min_distance), 1.0);
+		return light;
+	}
+
 	const float cos_light = saturate(dot(-light.sample_dir, source.dir));
 	light.color = source.color * get_spot_falloff(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
 
@@ -360,6 +413,9 @@ bool light_is_visible(RayDesc ray, Surface surface, RtLight light, LightPoint li
 		const float3 to_light = light_point.pos - ray.Origin;
 		ray.TMax = length(to_light);
 		ray.Direction = to_light / ray.TMax;
+		// the surface of a mesh is in the scene too, so stop right in front of it
+		if (light.type == Light_Mesh)
+			ray.TMax *= 0.998;
 	}
 
 	// glass is not in this mask, so it doesn't block its own lamp
@@ -390,7 +446,10 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout
 		if (!any(light.color > 0.0) || dot(surface.shading_normal, light.sample_dir) <= 0.0)
 			continue;
 
-		const Shade shade = shadeSurface(surface, mtrl, V, light);
+		Shade shade = shadeSurface(surface, mtrl, V, light);
+		// sharp reflections see the mesh itself, see sees_mesh_lights
+		if (source.type == Light_Mesh && mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS)
+			shade.specular_radiance = 0.0;
 		const float weight = get_luminance(shade.diffuse_radiance + shade.specular_radiance);
 		if (!(weight > 0.0))
 			continue;
@@ -618,6 +677,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	// and would show up as white specks. the light that they miss is in the spot light already
 	bool sees_lamp_glow = false;
 	bool is_sharp = true;
+	// false if sample_lights already added the light of the meshes that this ray can hit
+	bool sees_mesh_lights = true;
 
 	for (uint vertex = 1; vertex < path_count; vertex++)
 	{
@@ -681,6 +742,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			throughput *= rcp(reflect_pdf);
 			is_sharp = is_sharp && is_specular && shade.mtrl.roughness < 0.3;
 			sees_lamp_glow = sees_lamp_glow && is_sharp;
+			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
 		}
 
 		Visitor::rng = rng;
@@ -709,7 +771,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, rng);
 
 		//shade = shade_ray(ray, hit, rng);
-		total_radiance += throughput * shade.mtrl.emissive;
+		if (sees_mesh_lights || !shade.mtrl.is_mesh_light)
+			total_radiance += throughput * shade.mtrl.emissive;
 		if (sees_lamp_glow && shade.mtrl.type != Material_Headlight)
 			total_radiance += throughput * get_lamp_glow(shade.mtrl, shade.surface, -ray.Direction);
 

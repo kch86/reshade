@@ -97,6 +97,7 @@ enum InstanceFlag : uint
 	InstanceFlag_has_prev = 1 << 1, // the instance was also traced last frame, so toWorldPrevT is valid
 	InstanceFlag_highlight = 1 << 2, // selected in the material editor
 	InstanceFlag_fixed_roughness = 1 << 3, // the roughness is from the material db, so the texture doesn't change it
+	InstanceFlag_mesh_light = 1 << 4, // has a RtMeshLight
 };
 
 struct RtInstanceAttachElem
@@ -145,6 +146,11 @@ inline bool instance_is_highlighted(RtInstanceData instance)
 	return (instance.flags & InstanceFlag_highlight) != 0;
 }
 
+inline bool instance_is_mesh_light(RtInstanceData instance)
+{
+	return (instance.flags & InstanceFlag_mesh_light) != 0;
+}
+
 inline bool instance_has_fixed_roughness(RtInstanceData instance)
 {
 	return (instance.flags & InstanceFlag_fixed_roughness) != 0;
@@ -155,6 +161,7 @@ enum LightType : uint
 	Light_Sun = 0,
 	Light_Disc, // these are from lightdb.json
 	Light_Rect,
+	Light_Mesh, // all triangles of an emissive instance, see RtMeshLight
 };
 
 // everything that gets sampled with shadow rays. the sun only uses the first two groups and the type
@@ -163,7 +170,8 @@ struct RtLight
 	float3 dir; // that the light faces, or towards the sun
 	float radius; // of the sun as an angle, or of a disc
 
-	float3 color; // irradiance straight in front of the light at a distance of 1, or everywhere for the sun
+	float3 color; // irradiance straight in front of the light at a distance of 1, or everywhere for the sun.
+					// scale of the emission for meshes
 	uint type; // LightType
 
 	float3 pos; // center
@@ -174,13 +182,24 @@ struct RtLight
 
 	float cos_inner; // the spot light fades out between these two
 	float cos_outer;
-	float2 pad2;
+	uint mesh_index; // into the RtMeshLights
+	float pad;
 
 	float3 glow_pos; // center of the glass of a car lamp
 	float glow_radius; // only parts in this distance glow, 0 if it is not a car lamp
 
 	float3 glow; // radiance of a white part next to the bulb
 	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow
+};
+
+// the triangles, textures and emission come from the data of the instance
+struct RtMeshLight
+{
+	row_major float3x4 toWorld;
+
+	uint instance_id;
+	uint triangle_count;
+	float2 pad;
 };
 
 struct RtConstants

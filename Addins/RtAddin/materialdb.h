@@ -80,6 +80,7 @@ namespace mtrldb
 		std::optional<float> roughness; // 0 to 1. comes from the game if there is none
 		// for emissive materials
 		float emission = 1.0f; // scale of the texture
+		float cast_light = 0.0f; // brightness of the light on other surfaces, relative to how bright it looks
 		std::vector<Match> matches;
 	};
 

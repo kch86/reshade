@@ -241,6 +241,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	mtrl.opacity = opacity;
 	mtrl.opaque = instance_is_opaque(data);
 	mtrl.type = data.mtrl;
+	mtrl.is_mesh_light = instance_is_mesh_light(data);
 
 	float roughness = data.roughness.x;
 

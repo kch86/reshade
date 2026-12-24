@@ -453,6 +453,7 @@ void MaterialEditor::draw_selection()
 		if (edited.type == Material_Emissive)
 		{
 			changed |= ImGui::DragFloat("Entry Emission", &edited.emission, 0.02f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+			changed |= ImGui::DragFloat("Entry Cast Light", &edited.cast_light, 0.5f, 0.0f, 10000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
 		}
 		if (changed)
 			m_message = mtrldb::set_material(index, edited);

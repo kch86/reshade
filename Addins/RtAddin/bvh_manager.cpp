@@ -455,6 +455,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		const XMMATRIX inv_viewproj = base_transform ? XMMatrixInverse(nullptr, *base_transform) : XMMatrixIdentity();
 
 		m_instance_draws_flat.clear();
+		m_mesh_lights.clear();
 
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
@@ -563,6 +564,17 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 					rt_instance_data.flags |= InstanceFlag_highlight;
 				if (instanceData.mtrl.fixed_roughness)
 					rt_instance_data.flags |= InstanceFlag_fixed_roughness;
+				if (m_enable_mesh_lights && instanceData.mtrl.type == Material_Emissive && instanceData.mtrl.cast_light > 0.0f && blas_desc.ib.count >= 3)
+				{
+					rt_instance_data.flags |= InstanceFlag_mesh_light;
+
+					MeshLight light = {};
+					memcpy(&light.data.toWorld, instance.transform, sizeof(light.data.toWorld));
+					light.data.instance_id = instance.instance_id;
+					light.data.triangle_count = blas_desc.ib.count / 3;
+					light.scale = instanceData.mtrl.cast_light;
+					m_mesh_lights.push_back(light);
+				}
 				rt_instance_data.mtrl = instanceData.mtrl.type;
 				instance_data.push_back(rt_instance_data);
 				m_instance_draws_flat.push_back(instanceData.draw_id);

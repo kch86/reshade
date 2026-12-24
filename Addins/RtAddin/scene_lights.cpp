@@ -199,6 +199,19 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 	}
 }
 
+void SceneLights::add_mesh_lights(const std::vector<bvh_manager::MeshLight> &meshes, float brightness)
+{
+	for (const bvh_manager::MeshLight &mesh : meshes)
+	{
+		RtLight light = {};
+		light.type = Light_Mesh;
+		light.color = { mesh.scale * brightness, mesh.scale * brightness, mesh.scale * brightness };
+		light.mesh_index = static_cast<uint32_t>(m_mesh_lights.size());
+		m_lights.push_back(light);
+		m_mesh_lights.push_back(mesh.data);
+	}
+}
+
 void SceneLights::clear()
 {
 	m_draws.clear();
@@ -214,7 +227,9 @@ void SceneLights::free()
 	m_draws.clear();
 	m_lights.clear();
 	m_placements.clear();
+	m_mesh_lights.clear();
 	m_buffer.free();
+	m_mesh_buffer.free();
 }
 
 resource_view SceneLights::upload(device *device)
@@ -223,4 +238,12 @@ resource_view SceneLights::upload(device *device)
 		return {};
 
 	return m_buffer.upload(device, m_lights.data(), static_cast<uint32_t>(m_lights.size()), sizeof(RtLight));
+}
+
+resource_view SceneLights::upload_mesh_lights(device *device)
+{
+	if (m_mesh_lights.empty())
+		return {};
+
+	return m_mesh_buffer.upload(device, m_mesh_lights.data(), static_cast<uint32_t>(m_mesh_lights.size()), sizeof(RtMeshLight));
 }

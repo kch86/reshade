@@ -494,6 +494,7 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	mtrl.type = material->type;
 	mtrl.metalness = material->metalness;
 	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
+	mtrl.cast_light = material->cast_light;
 	if (material->roughness)
 	{
 		mtrl.roughness = *material->roughness;
@@ -570,7 +571,7 @@ static void load_rt_pipeline()
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 5, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 6, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 1 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
@@ -1952,6 +1953,7 @@ static void update_rt()
 {
 	s_tlas.free();
 
+	s_bvh_manager.enable_mesh_lights(s_ui_local_lights && s_ui_local_light_brightness > 0.0f);
 	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
@@ -2247,8 +2249,11 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		s_lights.add_sun(getSunDirection(s_ui_sun_azimuth, s_ui_sun_elevation), s_ui_sun_intensity, s_ui_sun_radius);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
 			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
+		if (s_ui_local_lights)
+			s_lights.add_mesh_lights(s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness);
 	}
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
+	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
 
 	RtConstants cb = {};
 	cb.viewMatrix = getViewMatrix();
@@ -2291,7 +2296,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv2(s_instance_data_srv),
 		get_srv2(spec_srv),
 		get_srv(s_samples_srv),
-		get_srv2(lights_srv)
+		get_srv2(lights_srv),
+		get_srv2(mesh_lights_srv)
 	};
 
 	resource_view uavs[1 + TraceOutput_Count] = {
@@ -2627,6 +2633,8 @@ static void draw_ui(reshade::api::effect_runtime *)
 		else if (light.type == Light_Rect)
 			ImGui::Text("rect at %.2f %.2f %.2f, direction %.2f %.2f %.2f, size %.2f x %.2f",
 				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, 2.0f * light.half_length, 2.0f * light.half_width);
+		else if (light.type == Light_Mesh)
+			ImGui::Text("mesh with %u triangles", s_bvh_manager.get_mesh_lights()[light.mesh_index].data.triangle_count);
 	}
 
 	int path_count = s_ui_pathtrace_path_count;

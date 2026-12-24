@@ -38,8 +38,10 @@ public:
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
 	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them
 	void add_local_lights(const DirectX::XMMATRIX &viewproj, float brightness);
+	// adds the emissive meshes
+	void add_mesh_lights(const std::vector<bvh_manager::MeshLight> &meshes, float brightness);
 	// removes all lights, but keeps the draws
-	void remove_lights() { m_lights.clear(); }
+	void remove_lights() { m_lights.clear(); m_mesh_lights.clear(); }
 	// call this at the start of a frame
 	void clear();
 	void reload();
@@ -47,6 +49,7 @@ public:
 
 	// null if there are no lights
 	reshade::api::resource_view upload(reshade::api::device *device);
+	reshade::api::resource_view upload_mesh_lights(reshade::api::device *device);
 	const std::vector<RtLight> &get_lights() const { return m_lights; }
 
 private:
@@ -80,5 +83,7 @@ private:
 	std::vector<Draw> m_draws;
 	std::vector<RtLight> m_lights;
 	std::unordered_map<uint64_t, Placements> m_placements; // by the contents of the mesh and how to place the lights
+	std::vector<RtMeshLight> m_mesh_lights;
 	bvh_manager::FrameUploadBuffer m_buffer;
+	bvh_manager::FrameUploadBuffer m_mesh_buffer;
 };

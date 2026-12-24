@@ -50,6 +50,8 @@
 	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game
 	// roughness: 0 to 1. it is worked out from the material data and texture of the game if this is missing
 	// emission: brightness of emissive materials. the texture is used as it is if this is missing
+	// cast_light: how much brighter the light of an emissive material is on other surfaces than it looks. 1 is realistic, but
+	//   the lamps of the game look far darker than real ones. it only glows if this is missing
 	"materials" : [
 		{
 			// the body paint has its own constants on every car. the other parts share theirs between all cars and have
@@ -130,6 +132,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2571, "index_count" : 180 },
 			],
 			"type" : "emissive",
+			"cast_light" : 60,
 		},
 	],
 }
