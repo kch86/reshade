@@ -1858,21 +1858,22 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	{
 		s_bvh_manager.on_geo_draw(draw_desc);
 
-		// the positions of the vertices are needed to find the lamps
-		const lightdb::LightDef *light = lightdb::find_light(draw_key);
-		if (light && s_frame_state.stream_data.pos.fmt == format::r32g32b32_float)
+		// the positions of the vertices are needed to place the lights
+		if (s_frame_state.stream_data.pos.fmt == format::r32g32b32_float)
 		{
-			s_lights.on_draw(*light, draw_key, {
-				.device = s_d3d12device,
-				.vb = { desc.vb.res },
-				.ib = { desc.ib.res },
-				.vb_offset = uint64_t(desc.vb.offset) + s_frame_state.stream_data.pos.elem_offset,
-				.ib_offset = desc.ib.offset,
-				.vb_size = s_frame_state.stream_data.pos.size_bytes,
-				.vertex_stride = desc.vb.stride,
-				.index_stride = s_frame_state.stream_data.index.stride,
-				.index_count = index_count,
-			}, s_frame_state.wvp);
+			s_lights.on_draw(draw_key, s_frame_state.wvp, [&]() {
+				return SceneLights::Mesh{
+					.device = s_d3d12device,
+					.vb = { desc.vb.res },
+					.ib = { desc.ib.res },
+					.vb_offset = uint64_t(desc.vb.offset) + s_frame_state.stream_data.pos.elem_offset,
+					.ib_offset = desc.ib.offset,
+					.vb_size = s_frame_state.stream_data.pos.size_bytes,
+					.vertex_stride = desc.vb.stride,
+					.index_stride = s_frame_state.stream_data.index.stride,
+					.index_count = index_count,
+				};
+			});
 		}
 	}
 
@@ -2244,7 +2245,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	{
 		s_lights.add_sun(getSunDirection(s_ui_sun_azimuth, s_ui_sun_elevation), s_ui_sun_intensity, s_ui_sun_radius);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
-			s_lights.add_lamps(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
+			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
 	}
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
 
@@ -2619,10 +2620,12 @@ static void draw_ui(reshade::api::effect_runtime *)
 	}
 	for (const RtLight &light : s_lights.get_lights())
 	{
-		if (light.type != Light_Lamp)
-			continue;
-		ImGui::Text("light at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f, glass at %.2f %.2f %.2f",
-			light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius, light.glow_pos.x, light.glow_pos.y, light.glow_pos.z);
+		if (light.type == Light_Disc)
+			ImGui::Text("disc at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f",
+				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius);
+		else if (light.type == Light_Rect)
+			ImGui::Text("rect at %.2f %.2f %.2f, direction %.2f %.2f %.2f, size %.2f x %.2f",
+				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, 2.0f * light.half_length, 2.0f * light.half_width);
 	}
 
 	int path_count = s_ui_pathtrace_path_count;

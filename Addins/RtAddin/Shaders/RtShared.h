@@ -153,27 +153,31 @@ inline bool instance_has_fixed_roughness(RtInstanceData instance)
 enum LightType : uint
 {
 	Light_Sun = 0,
-	Light_Lamp, // disc in front of glass, such as a headlight. see lightdb.json
+	Light_Disc, // these are from lightdb.json
+	Light_Rect,
 };
 
 // everything that gets sampled with shadow rays. the sun only uses the first two groups and the type
 struct RtLight
 {
-	float3 dir; // that the lamp faces, or towards the sun
-	float radius; // angular for the sun
+	float3 dir; // that the light faces, or towards the sun
+	float radius; // of the sun as an angle, or of a disc
 
-	float3 color; // irradiance straight in front of the lamp at a distance of 1, or everywhere for the sun
+	float3 color; // irradiance straight in front of the light at a distance of 1, or everywhere for the sun
 	uint type; // LightType
 
-	float3 pos; // center of the disc
-	float pad;
+	float3 pos; // center
+	float half_length; // of a rect, along the axis
+
+	float3 axis; // of a rect, at a right angle to dir
+	float half_width;
 
 	float cos_inner; // the spot light fades out between these two
 	float cos_outer;
 	float2 pad2;
 
-	float3 glow_pos; // center of the glass
-	float glow_radius; // only parts in this distance glow
+	float3 glow_pos; // center of the glass of a car lamp
+	float glow_radius; // only parts in this distance glow, 0 if it is not a car lamp
 
 	float3 glow; // radiance of a white part next to the bulb
 	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow

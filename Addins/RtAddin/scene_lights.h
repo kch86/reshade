@@ -26,11 +26,18 @@ public:
 		uint32_t index_count;
 	};
 
-	// adds the lights of a draw to this frame
-	void on_draw(const lightdb::LightDef &light, const mtrldb::DrawKey &key, const Mesh &mesh, const DirectX::XMMATRIX &wvp);
+	// adds the lights of a draw to this frame. get_mesh() is only called for draws that have lights
+	template<typename GetMesh>
+	void on_draw(const mtrldb::DrawKey &key, const DirectX::XMMATRIX &wvp, GetMesh &&get_mesh)
+	{
+		m_matches.clear();
+		lightdb::find_lights(key, m_matches);
+		if (!m_matches.empty())
+			add_draw(key, wvp, get_mesh());
+	}
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
-	// adds the lamps of all draws. call this once all draws of the frame are known. the brightness scales all lamps
-	void add_lamps(const DirectX::XMMATRIX &viewproj, float brightness);
+	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them
+	void add_local_lights(const DirectX::XMMATRIX &viewproj, float brightness);
 	// removes all lights, but keeps the draws
 	void remove_lights() { m_lights.clear(); }
 	// call this at the start of a frame
@@ -43,19 +50,35 @@ public:
 	const std::vector<RtLight> &get_lights() const { return m_lights; }
 
 private:
-	using Lamps = std::vector<light_placement::Lamp>;
+	// a light in the space of its mesh
+	struct Placement
+	{
+		light_placement::Vec3 pos;
+		light_placement::Vec3 dir;
+		light_placement::Vec3 axis;
+		float half_length = 0.0f;
+		float half_width = 0.0f;
+		float disc_radius = 0.0f;
+
+		// for car lamps
+		light_placement::Vec3 glow_pos;
+		float glow_radius = 0.0f;
+	};
+	using Placements = std::vector<Placement>;
 
 	struct Draw
 	{
 		lightdb::LightDef light;
-		const Lamps *lamps;
+		const Placements *placements;
 		DirectX::XMMATRIX wvp;
 	};
 
-	static Lamps find_lamps(const lightdb::LightDef &light, const Mesh &mesh);
+	void add_draw(const mtrldb::DrawKey &key, const DirectX::XMMATRIX &wvp, const Mesh &mesh);
+	static Placements find_placements(const lightdb::LightDef &light, const Mesh &mesh);
 
+	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw
 	std::vector<Draw> m_draws;
 	std::vector<RtLight> m_lights;
-	std::unordered_map<uint64_t, Lamps> m_lamps; // by the contents of the mesh
+	std::unordered_map<uint64_t, Placements> m_placements; // by the contents of the mesh and how to place the lights
 	bvh_manager::FrameUploadBuffer m_buffer;
 };

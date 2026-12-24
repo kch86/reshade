@@ -9,10 +9,34 @@
 // lightdb.json describes the schema
 namespace lightdb
 {
+	enum class Shape
+	{
+		Disc,
+		Rect,
+	};
+
+	// where the lights of a draw are
+	enum class Place
+	{
+		CarLamps, // one behind the glass of each side of the car
+		Objects, // one at each separate object of the mesh
+		Fixed, // the position is in the db. the draw only tells that this place is visible
+	};
+
 	struct LightDef
 	{
 		std::string name;
-		light_placement::End end = light_placement::End::Front;
+		Place place = Place::CarLamps;
+		light_placement::End end = light_placement::End::Front; // for car lamps
+
+		// in the space of the mesh, not used for car lamps
+		light_placement::Vec3 direction;
+		light_placement::Vec3 position; // for fixed lights
+		light_placement::Vec3 axis; // of the longer side, for fixed lights
+		float size[2] = {}; // length and width or diameter, 0 if it comes from the mesh
+		float offset = 0.0f; // moves the light along the direction
+
+		Shape shape = Shape::Disc;
 		float color[3] = { 1.0f, 1.0f, 1.0f };
 
 		float intensity = 0.0f;
@@ -33,8 +57,8 @@ namespace lightdb
 	// loads the same file again
 	bool reload_db();
 
-	// light that belongs to the draw, null if there is none. valid until the db is loaded again
-	const LightDef *find_light(const mtrldb::DrawKey &key);
+	// adds the lights that belong to the draw, there can be more than one. valid until the db is loaded again
+	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights);
 
 	// MatchFields that at least one entry uses. the others don't have to be looked up
 	uint32_t get_used_fields();

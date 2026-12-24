@@ -188,17 +188,83 @@ float get_spot_falloff(RtLight light, float3 dir)
 	return pow2(smoothstep(light.cos_outer, light.cos_inner, dot(dir, light.dir)));
 }
 
-// random point on a light. position is a direction for the sun
-float3 get_light_point(RtLight source, float2 random)
+// point on a light. a direction for the sun
+struct LightPoint
 {
+	float3 pos;
+	float solid_angle; // of the whole light if the point was picked by solid angle, 0 if it was picked by area
+};
+
+// picks points evenly over the solid angle that a rect covers. points that are picked by area are very noisy close to the rect.
+// "An Area-Preserving Parametrization for Spherical Rectangles", Urena et al. 2013
+LightPoint sample_rect_solid_angle(RtLight source, float2 random, float3 pos)
+{
+	// the space of the rect with pos at the origin. z points away from the rect
+	const float3 x = source.axis;
+	const float3 y = cross(source.dir, source.axis);
+	float3 z = source.dir;
+	const float3 to_corner = source.pos - x * source.half_length - y * source.half_width - pos;
+	float z0 = dot(to_corner, z);
+	if (z0 > 0.0)
+	{
+		z0 = -z0;
+		z = -z;
+	}
+	const float x0 = dot(to_corner, x);
+	const float y0 = dot(to_corner, y);
+	const float x1 = x0 + 2.0 * source.half_length;
+	const float y1 = y0 + 2.0 * source.half_width;
+
+	// normals of the planes through pos and each side, without their zeros
+	const float4 n_z = float4(-y0, x1, y1, -x0) / sqrt(z0 * z0 + float4(y0, x1, y1, x0) * float4(y0, x1, y1, x0));
+	const float4 angles = acos(clamp(-n_z * n_z.yzwx, -1.0, 1.0));
+	const float k = 2.0 * M_PI - angles.z - angles.w;
+
+	LightPoint result;
+	result.solid_angle = max(angles.x + angles.y - k, 0.0);
+
+	const float au = random.x * result.solid_angle + k;
+	const float sin_au = sin(au);
+	const float fu = (cos(au) * n_z.x - n_z.z) / (abs(sin_au) > 1e-6 ? sin_au : 1e-6);
+	const float cu = clamp((fu > 0.0 ? 1.0 : -1.0) / sqrt(fu * fu + n_z.x * n_z.x), -1.0, 1.0);
+	const float xu = clamp(-(cu * z0) / max(sqrt(1.0 - cu * cu), 1e-6), x0, x1);
+
+	const float d2 = xu * xu + z0 * z0;
+	const float h0 = y0 / sqrt(d2 + y0 * y0);
+	const float h1 = y1 / sqrt(d2 + y1 * y1);
+	const float hv = lerp(h0, h1, random.y);
+	const float yv = hv * hv < 1.0 - 1e-6 ? clamp(hv * sqrt(d2) / sqrt(1.0 - hv * hv), y0, y1) : y1;
+
+	result.pos = pos + x * xu + y * yv + z * z0;
+	return result;
+}
+
+LightPoint get_light_point(RtLight source, float2 random, float3 pos)
+{
+	LightPoint result;
+	result.solid_angle = 0.0;
+
+	if (source.type == Light_Rect)
+	{
+		// the solid angle loses its precision when it gets tiny, and picking by area is just as good from there
+		const float3 to_light = source.pos - pos;
+		if (dot(to_light, to_light) < pow2(8.0 * source.half_length))
+			return sample_rect_solid_angle(source, random, pos);
+
+		const float2 side = (random * 2.0 - 1.0) * float2(source.half_length, source.half_width);
+		result.pos = source.pos + source.axis * side.x + cross(source.dir, source.axis) * side.y;
+		return result;
+	}
+
 	const float2 xy = sample_disk(random) * source.radius;
 	const float3x3 basis = create_basis_fast(source.dir);
 	const float3 offset = basis[0] * xy.x + basis[1] * xy.y;
-	return source.type == Light_Sun ? normalize(source.dir + offset) : source.pos + offset;
+	result.pos = source.type == Light_Sun ? normalize(source.dir + offset) : source.pos + offset;
+	return result;
 }
 
 // light that arrives at a position from a point on the light, without shadows
-Light get_light(RtLight source, float3 light_point, float3 pos)
+Light get_light(RtLight source, LightPoint light_point, float3 pos)
 {
 	Light light;
 	if (source.type == Light_Sun)
@@ -211,15 +277,31 @@ Light get_light(RtLight source, float3 light_point, float3 pos)
 		return light;
 	}
 
-	const float3 to_point = light_point - pos;
+	const float3 to_point = light_point.pos - pos;
 	const float distance2 = max(dot(to_point, to_point), 1e-6);
 	light.sample_dir = to_point / sqrt(distance2);
 
-	// each point of the disc is a spot light. the random points average them over the disc.
+	// each point of the light is a spot light. the random points average them over all of it.
 	// very close surfaces would only add noise
 	const float min_distance = 0.05;
 	const float cos_light = saturate(dot(-light.sample_dir, source.dir));
 	light.color = source.color * get_spot_falloff(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
+
+	if (source.type == Light_Rect)
+	{
+		// a rect can be long, so its highlight has to come from the random points to have the right shape.
+		// they only have to fill the gaps between them
+		light.dir = light.sample_dir;
+		light.radius = min(source.half_width / max(sqrt(distance2), min_distance), 1.0);
+
+		// all of the points shine with the same radiance. its cosine and distance are part of the solid angle already
+		if (light_point.solid_angle > 0.0)
+		{
+			const float radiance = 1.0 / (4.0 * source.half_length * source.half_width);
+			light.color = cos_light > 0.0 ? source.color * get_spot_falloff(source, -light.sample_dir) * radiance * light_point.solid_angle : 0.0;
+		}
+		return light;
+	}
 
 	// highlights use the whole disc instead of the point. smooth surfaces would rarely find the right point.
 	// a disc looks smaller from the side
@@ -266,16 +348,16 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V, Light light)
 }
 
 // true if nothing is between the surface and a point from get_light_point
-bool light_is_visible(RayDesc ray, Surface surface, RtLight light, float3 light_point)
+bool light_is_visible(RayDesc ray, Surface surface, RtLight light, LightPoint light_point)
 {
 	ray.Origin = get_ray_origin_offset(ray, surface);
 	if (light.type == Light_Sun)
 	{
-		ray.Direction = light_point;
+		ray.Direction = light_point.pos;
 	}
 	else
 	{
-		const float3 to_light = light_point - ray.Origin;
+		const float3 to_light = light_point.pos - ray.Origin;
 		ray.TMax = length(to_light);
 		ray.Direction = to_light / ray.TMax;
 	}
@@ -301,10 +383,10 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout
 	{
 		const RtLight source = g_lights[i];
 		// the lamps are right behind this glass, and most of their light goes straight through it
-		if (source.type == Light_Lamp && mtrl.type == Material_Headlight)
+		if (source.glow_radius > 0.0 && mtrl.type == Material_Headlight)
 			continue;
 
-		const Light light = get_light(source, get_light_point(source, light_random), surface.pos);
+		const Light light = get_light(source, get_light_point(source, light_random, surface.pos), surface.pos);
 		if (!any(light.color > 0.0) || dot(surface.shading_normal, light.sample_dir) <= 0.0)
 			continue;
 
@@ -329,7 +411,7 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, inout
 	}
 
 	// the point has to be the same as above, it is part of the weight
-	if (chosen_weight > 0.0 && light_is_visible(ray, surface, g_lights[chosen], get_light_point(g_lights[chosen], light_random)))
+	if (chosen_weight > 0.0 && light_is_visible(ray, surface, g_lights[chosen], get_light_point(g_lights[chosen], light_random, surface.pos)))
 	{
 		const float scale = total_weight / chosen_weight;
 		chosen_shade.diffuse_radiance *= scale;
@@ -351,9 +433,6 @@ float3 get_lamp_glow(Material mtrl, Surface surface, float3 V)
 	for (uint i = 0; i < g_constants.lightCount; i++)
 	{
 		const RtLight local = g_lights[i];
-		if (local.type != Light_Lamp)
-			continue;
-
 		const float3 to_bulb = local.glow_pos - surface.pos;
 		const float distance = length(to_bulb);
 		if (distance >= local.glow_radius)
