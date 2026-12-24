@@ -183,7 +183,8 @@ float4 fetchTexture(RtInstanceAttachments att, float2 uv)
 	uint width, height;
 	tex0.GetDimensions(width, height);
 
-	uint2 index = uint2(uv * float2(width, height) + 0.5);
+	// uv is in [0, 1], clamp since uv == 1 would read past the last texel
+	uint2 index = min(uint2(uv * float2(width, height)), uint2(width, height) - 1);
 
 	float4 texcolor = tex0[index];
 	texcolor.rgb = to_linear_from_srgb(texcolor.rgb);
@@ -848,7 +849,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 	{
 		//get far end of the ray
 
-		float2 d = (((float2)tid.xy / float2(width, height)) * 2.f - 1.f);
+		float2 d = ((((float2)tid.xy + 0.5) / float2(width, height)) * 2.f - 1.f);
 		float4 ndc = float4(d.x, -d.y, 1.0, 1.0);
 		float4 worldpos = mul(ndc, g_constants.viewMatrix);
 		worldpos.xyz /= worldpos.w;
