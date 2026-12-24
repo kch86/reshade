@@ -48,6 +48,7 @@
 	// type: standard, additive, coat, glass, headlight or emissive
 	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not
 	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game
+	// roughness: 0 to 1. it is worked out from the material data and texture of the game if this is missing
 	"materials" : [
 		{
 			"name" : "car",

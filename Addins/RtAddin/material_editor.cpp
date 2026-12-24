@@ -30,6 +30,30 @@ static const char *get_type_name(MaterialType type)
 	return "unknown";
 }
 
+// the roughness comes from the game while the checkbox is off
+static bool draw_roughness(const char *label, std::optional<float> &roughness)
+{
+	ImGui::PushID(label);
+
+	bool fixed = roughness.has_value();
+	bool changed = ImGui::Checkbox("##fixed", &fixed);
+	if (changed)
+		roughness = fixed ? std::optional<float>(0.5f) : std::nullopt;
+
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!fixed);
+	float value = roughness.value_or(0.0f);
+	if (ImGui::SliderFloat(label, &value, 0.0f, 1.0f, fixed ? "%.2f" : "from the game", ImGuiSliderFlags_AlwaysClamp))
+	{
+		roughness = value;
+		changed = true;
+	}
+	ImGui::EndDisabled();
+
+	ImGui::PopID();
+	return changed;
+}
+
 static bool draw_type_combo(const char *label, int &index)
 {
 	const auto &types = mtrldb::get_material_types();
@@ -316,6 +340,7 @@ void MaterialEditor::select(uint32_t draw)
 	m_name[0] = '\0';
 	m_type = get_type_index(info.type);
 	m_metalness = 0.0f;
+	m_roughness.reset();
 
 	// the constants cover the same part on every car. everything else doesn't have them
 	m_fields = info.key.constants != 0
@@ -424,6 +449,7 @@ void MaterialEditor::draw_selection()
 		edited.type = mtrldb::get_material_types()[type].second;
 		changed |= ImGui::Checkbox("Glass From Blend", &edited.glass_from_blend);
 		changed |= ImGui::SliderFloat("Entry Metalness", &edited.metalness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		changed |= draw_roughness("Entry Roughness", edited.roughness);
 		if (changed)
 			m_message = mtrldb::set_material(index, edited);
 		else if (ImGui::Button("Remove Entry"))
@@ -447,6 +473,7 @@ void MaterialEditor::draw_new_entry(const Draw &draw)
 	ImGui::InputText("Name", m_name, sizeof(m_name));
 	draw_type_combo("Type", m_type);
 	ImGui::SliderFloat("Metalness", &m_metalness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	draw_roughness("Roughness", m_roughness);
 
 	ImGui::Text("Match On");
 	const uint32_t available = get_available_fields(key);
@@ -484,6 +511,7 @@ void MaterialEditor::draw_new_entry(const Draw &draw)
 		material.name = m_name;
 		material.type = mtrldb::get_material_types()[m_type].second;
 		material.metalness = m_metalness;
+		material.roughness = m_roughness;
 		material.matches.push_back(match);
 		m_message = mtrldb::set_material(mtrldb::get_materials().size(), material);
 	}

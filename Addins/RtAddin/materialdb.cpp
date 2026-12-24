@@ -176,7 +176,7 @@ namespace mtrldb
 
 		void add_material(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness" });
+			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness" });
 
 			MaterialDef material;
 			material.name = get_string(json, "name");
@@ -187,12 +187,16 @@ namespace mtrldb
 					throw std::runtime_error("\"glass_from_blend\" has to be true or false");
 				material.glass_from_blend = value->GetBool();
 			}
-			if (const Json *value = find_member(json, "metalness"))
-			{
+			auto get_fraction = [&json](const char *name) -> std::optional<float> {
+				const Json *value = find_member(json, name);
+				if (!value)
+					return std::nullopt;
 				if (!value->IsNumber() || value->GetDouble() < 0.0 || value->GetDouble() > 1.0)
-					throw std::runtime_error("\"metalness\" has to be a number from 0 to 1");
-				material.metalness = static_cast<float>(value->GetDouble());
-			}
+					throw std::runtime_error("\"" + std::string(name) + "\" has to be a number from 0 to 1");
+				return static_cast<float>(value->GetDouble());
+			};
+			material.metalness = get_fraction("metalness").value_or(0.0f);
+			material.roughness = get_fraction("roughness");
 
 			const size_t index = db.materials.size();
 			for (const Json &match : get_array(json, "match").GetArray())
@@ -418,12 +422,15 @@ namespace mtrldb
 			text += line + "]," + line + "\"type\" : \"" + type_name + "\",";
 			if (material.glass_from_blend)
 				text += line + "\"glass_from_blend\" : true,";
-			if (material.metalness != 0.0f)
-			{
+			auto add_number = [&](const char *name, float value) {
 				char number[16];
-				snprintf(number, sizeof(number), "%.3g", material.metalness);
-				text += line + "\"metalness\" : " + number + ",";
-			}
+				snprintf(number, sizeof(number), "%.3g", value);
+				text += line + "\"" + name + "\" : " + number + ",";
+			};
+			if (material.metalness != 0.0f)
+				add_number("metalness", material.metalness);
+			if (material.roughness)
+				add_number("roughness", *material.roughness);
 			return text + newline + "\t\t}";
 		}
 	}

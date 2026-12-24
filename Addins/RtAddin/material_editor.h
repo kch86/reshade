@@ -3,6 +3,7 @@
 #include <DirectXMath.h>
 #include <reshade_api.hpp>
 
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -92,6 +93,7 @@ private:
 	char m_name[64] = {};
 	int m_type = 0;
 	float m_metalness = 0.0f;
+	std::optional<float> m_roughness;
 	uint32_t m_fields = 0;
 	std::string m_message;
 

@@ -313,7 +313,11 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 
 	float roughness = data.roughness.x;
 
-	if (mtrl.opaque)
+	if (instance_has_fixed_roughness(data))
+	{
+		// use it as it is
+	}
+	else if (mtrl.opaque)
 	{
 		// this usually helps roughness
 		// the ground uses alpha for puddles, but the cars seem to benefit too
