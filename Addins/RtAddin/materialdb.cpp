@@ -3,7 +3,9 @@
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
 
+#include <cassert>
 #include <fstream>
+#include <utility>
 #include <unordered_set>
 #include <unordered_map>
 
@@ -34,15 +36,24 @@ namespace mtrldb
 
 	MaterialType get_enum(const char *str)
 	{
-		if (_strcmpi(str, "coat") == 0)
+		static constexpr std::pair<const char *, MaterialType> names[] = {
+			{ "standard", Material_Standard },
+			{ "additive", Material_Standard_Additive },
+			{ "coat", Material_Coat },
+			{ "glass", Material_Glass },
+			{ "headlight", Material_Headlight },
+			{ "emissive", Material_Emissive },
+		};
+
+		for (const auto &[name, type] : names)
 		{
-			return Material_Coat;
-		}
-		else if (_strcmpi(str, "emissive") == 0)
-		{
-			return Material_Emissive;
+			if (_strcmpi(str, name) == 0)
+			{
+				return type;
+			}
 		}
 
+		assert(false && "unknown material name in the material db");
 		return Material_Standard;
 	}
 
