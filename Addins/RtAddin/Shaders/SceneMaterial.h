@@ -230,7 +230,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	float3 emissive = data.emissive.xyz;
 	if (data.mtrl == Material_Emissive)
 	{
-		emissive += combined_base;
+		emissive += combined_base * data.emissive.a;
 	}
 
 	Material mtrl;

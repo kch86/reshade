@@ -119,7 +119,7 @@ namespace mtrldb
 
 		void add_material(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness" });
+			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "emission" });
 
 			MaterialDef material;
 			material.name = get_string(json, "name");
@@ -140,6 +140,7 @@ namespace mtrldb
 			};
 			material.metalness = get_fraction("metalness").value_or(0.0f);
 			material.roughness = get_fraction("roughness");
+			material.emission = get_float(json, "emission", 1.0f, 0.0f, 1e6f);
 
 			const size_t index = db.materials.size();
 			for (const Json &match : get_array(json, "match").GetArray())
@@ -301,6 +302,8 @@ namespace mtrldb
 				add_number("metalness", material.metalness);
 			if (material.roughness)
 				add_number("roughness", *material.roughness);
+			if (material.emission != 1.0f)
+				add_number("emission", material.emission);
 			return text + newline + "\t\t}";
 		}
 	}

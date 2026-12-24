@@ -493,6 +493,7 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 
 	mtrl.type = material->type;
 	mtrl.metalness = material->metalness;
+	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
 	if (material->roughness)
 	{
 		mtrl.roughness = *material->roughness;

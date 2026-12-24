@@ -16,7 +16,7 @@ struct Material
 {
 	DirectX::XMVECTOR diffuse = { 1.0f, 1.0f, 1.0f, 1.0f };
 	DirectX::XMVECTOR specular = { 1.0f, 1.0f, 1.0f, 1.0f };
-	DirectX::XMVECTOR emissive = { 0.0f, 0.0f, 0.0f, 0.0f };
+	DirectX::XMVECTOR emissive = { 0.0f, 0.0f, 0.0f, 1.0f }; // a scales the texture of emissive materials
 	float roughness = 0.8f;
 	bool fixed_roughness = false; // the texture doesn't change the roughness
 	float metalness = 0.0f;

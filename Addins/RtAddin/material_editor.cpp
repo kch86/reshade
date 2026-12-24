@@ -450,6 +450,10 @@ void MaterialEditor::draw_selection()
 		changed |= ImGui::Checkbox("Glass From Blend", &edited.glass_from_blend);
 		changed |= ImGui::SliderFloat("Entry Metalness", &edited.metalness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		changed |= draw_roughness("Entry Roughness", edited.roughness);
+		if (edited.type == Material_Emissive)
+		{
+			changed |= ImGui::DragFloat("Entry Emission", &edited.emission, 0.02f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		}
 		if (changed)
 			m_message = mtrldb::set_material(index, edited);
 		else if (ImGui::Button("Remove Entry"))
