@@ -1085,6 +1085,10 @@ void reshade::runtime::draw_gui()
 				if (widget.title == "OSD" ? show_splash || (!show_stats_window && !_show_overlay) : !_show_overlay)
 					continue;
 
+				// Show new add-on overlays as a tab next to the main windows, unless the user already moved them
+				if (const ImGuiWindow *const main_window = ImGui::FindWindowByName("Add-ons"); main_window != nullptr && widget.title != "OSD")
+					ImGui::SetNextWindowDockID(main_window->DockId, ImGuiCond_FirstUseEver);
+
 				if (ImGui::Begin(widget.title.c_str(), nullptr, ImGuiWindowFlags_NoFocusOnAppearing))
 					widget.callback(this);
 				ImGui::End();
