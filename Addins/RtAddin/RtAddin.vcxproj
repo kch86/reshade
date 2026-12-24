@@ -26,6 +26,8 @@
     <ProjectGuid>{bde463f1-0d0b-4ea4-b2de-ec63a95caf86}</ProjectGuid>
     <RootNamespace>RtAddin</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <!-- Visual Studio skips MSBuild for an up to date project, which would also skip MountGameDisc. -->
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
@@ -104,14 +106,8 @@
       <AdditionalLibraryDirectories>..\..\deps\</AdditionalLibraryDirectories>
       <AdditionalDependencies>superluminal\lib\PerformanceAPI_MDd.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
-    <PostBuildEvent>
-      <Command>%DTOOLS%\DTCommandLine.exe -m -l "D" --ro -p "C:\Program Files (x86)\EA GAMES\Need for Speed Underground 2\SPEED2.zip"  || set errorlevel=0</Command>
-    </PostBuildEvent>
-    <PostBuildEvent>
-      <Message>Mounting speed2: %DTOOLS%\DTCommandLine.exe -m -l "D" --ro -p "C:\Program Files (x86)\EA GAMES\Need for Speed Underground 2\SPEED2.zip"</Message>
-    </PostBuildEvent>
     <PreBuildEvent>
-      <Command>robocopy "$(OutputPath)\" $(ProjectDir) Reshade.ini /XO /NJH /NJS /NDL</Command>
+      <Command>robocopy "$(OutputPath)\" $(ProjectDir) Reshade.ini /XO /NJH /NJS /NDL &amp; if errorlevel 8 (exit /b 8) else (exit /b 0)</Command>
       <Message>robocopy "$(OutputPath)\" $(ProjectDir) Reshade.ini /XO /NJH /NJS /NDL</Message>
     </PreBuildEvent>
   </ItemDefinitionGroup>
@@ -137,10 +133,6 @@
       <AdditionalLibraryDirectories>..\..\deps\</AdditionalLibraryDirectories>
       <AdditionalDependencies>superluminal\lib\PerformanceAPI_MD.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
-    <PostBuildEvent>
-      <Command>%DTOOLS%\DTCommandLine.exe -m -l "D" --ro -p "C:\Program Files (x86)\EA GAMES\Need for Speed Underground 2\SPEED2.zip"  || set errorlevel=0</Command>
-      <Message>Mounting speed2: %DTOOLS%\DTCommandLine.exe -m -l "D" --ro -p "C:\Program Files (x86)\EA GAMES\Need for Speed Underground 2\SPEED2.zip"</Message>
-    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
@@ -345,5 +337,24 @@
     <Error Condition="!Exists('..\..\packages\Microsoft.Direct3D.D3D12.1.608.2\build\native\Microsoft.Direct3D.D3D12.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Direct3D.D3D12.1.608.2\build\native\Microsoft.Direct3D.D3D12.targets'))" />
     <Error Condition="!Exists('..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.props')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.props'))" />
     <Error Condition="!Exists('..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.targets'))" />
+  </Target>
+  <!-- Not a PostBuildEvent, because that is skipped when nothing links. DTOOLS may contain its own quotes, so don't add any around it. -->
+  <Target Name="MountGameDisc" AfterTargets="Build;Rebuild" Condition="'$(Platform)'=='Win32'">
+    <PropertyGroup>
+      <GameDiscLetter>D</GameDiscLetter>
+      <GameDiscImage>C:\Program Files (x86)\EA GAMES\Need for Speed Underground 2\SPEED2.zip</GameDiscImage>
+      <GameDiscMounted>false</GameDiscMounted>
+      <GameDiscMounted Condition="Exists('$(GameDiscLetter):\')">true</GameDiscMounted>
+    </PropertyGroup>
+    <Message Importance="high" Condition="'$(GameDiscMounted)'=='true'" Text="Mounting speed2: skipped, $(GameDiscLetter): already has a disc" />
+    <Message Importance="high" Condition="'$(GameDiscMounted)'!='true'" Text="Mounting speed2: $(GameDiscImage) on $(GameDiscLetter):" />
+    <!-- "mount" creates the virtual drive and fails if the letter already has an empty one. "mount_to" uses an existing drive. -->
+    <Exec Condition="'$(GameDiscMounted)'!='true'" Command="%DTOOLS%\DTCommandLine.exe --mount -l &quot;$(GameDiscLetter)&quot; --ro -p &quot;$(GameDiscImage)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true" Timeout="30000" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="GameDiscExitCode" />
+    </Exec>
+    <Exec Condition="'$(GameDiscMounted)'!='true' and '$(GameDiscExitCode)'!='0'" Command="%DTOOLS%\DTCommandLine.exe --mount_to -l &quot;$(GameDiscLetter)&quot; --ro -p &quot;$(GameDiscImage)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true" Timeout="30000">
+      <Output TaskParameter="ExitCode" PropertyName="GameDiscExitCode" />
+    </Exec>
+    <Warning Condition="'$(GameDiscMounted)'!='true' and '$(GameDiscExitCode)'!='0'" Text="Could not mount the game disc on $(GameDiscLetter): (DTCommandLine.exe exit code $(GameDiscExitCode)). See the Daemon Tools output above, and check that it is running and that DTOOLS is set." />
   </Target>
 </Project>
