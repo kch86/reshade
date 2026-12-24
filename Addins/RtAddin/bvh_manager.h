@@ -95,8 +95,7 @@ public:
 			bool operator == (const Elem& other) const
 			{
 				return
-					//srv == other.srv &&
-					//orig_res.handle == other.orig_res.handle &&
+					srv == other.srv && // animated textures only change this
 					offset == other.offset &&
 					stride == other.stride &&
 					fmt == other.fmt;
