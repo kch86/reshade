@@ -48,10 +48,14 @@ namespace lightdb
 			}
 
 			light.intensity = get_float(json, "intensity", 0.0f, 0.0f, 1e6f);
-			light.inner_angle = get_float(json, "inner_angle", 0.0f, 0.0f, 89.0f) * deg_to_rad;
-			light.outer_angle = get_float(json, "outer_angle", 45.0f, 1.0f, 90.0f) * deg_to_rad;
-			if (light.inner_angle >= light.outer_angle)
-				throw std::runtime_error("\"inner_angle\" has to be smaller than \"outer_angle\"");
+			light.has_beam = find_member(json, "inner_angle") || find_member(json, "outer_angle");
+			if (light.has_beam)
+			{
+				light.inner_angle = get_float(json, "inner_angle", 0.0f, 0.0f, 89.0f) * deg_to_rad;
+				light.outer_angle = get_float(json, "outer_angle", 90.0f, 1.0f, 90.0f) * deg_to_rad;
+				if (light.inner_angle >= light.outer_angle)
+					throw std::runtime_error("\"inner_angle\" has to be smaller than \"outer_angle\"");
+			}
 			light.down_angle = get_float(json, "down_angle", 0.0f, -90.0f, 90.0f) * deg_to_rad;
 			light.glow = get_float(json, "glow", 0.0f, 0.0f, 1e6f);
 			light.beam_glow = get_float(json, "beam_glow", 0.0f, 0.0f, 1e6f);

@@ -6,14 +6,16 @@
 	//
 	// color: linear, scales everything below
 	//
-	// the lamp is a disc that is about as large as its glass and faces the end of the car. its light forms a beam:
-	//   intensity: light in the center of the beam at a distance of 1 meter. the sun has about 6
-	//   inner_angle, outer_angle: degrees from the center of the beam to where it starts to fade, and to where it ends
-	//   down_angle: degrees that the beam points down
+	// the lamp is a disc that is about as large as its glass and faces the end of the car:
+	//   intensity: light straight in front of it at a distance of 1 meter. the sun has about 6
+	//   down_angle: degrees that it points down
+	//   inner_angle, outer_angle: optional, focuses the light into a beam like the reflector of a headlight does.
+	//     degrees from the center of the beam to where it starts to fade, and to where it ends.
+	//     it is a plain disc light without a beam if both are missing
 	//
 	// how bright the parts behind the glass are:
 	//   glow: brightness of a white part next to the bulb
-	//   beam_glow: brightness of a mirror when looking into the beam
+	//   beam_glow: brightness of a mirror when looking into the beam, or from anywhere without a beam
 	"lights" : [
 		{
 			"name" : "headlight",

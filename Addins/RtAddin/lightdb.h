@@ -15,9 +15,9 @@ namespace lightdb
 		light_placement::End end = light_placement::End::Front;
 		float color[3] = { 1.0f, 1.0f, 1.0f };
 
-		// the beam that leaves the lamp
 		float intensity = 0.0f;
-		float inner_angle = 0.0f; // in radians, like the other angles
+		bool has_beam = false; // a plain disc light if not
+		float inner_angle = 0.0f; // of the beam, in radians like the other angles
 		float outer_angle = 0.0f;
 		float down_angle = 0.0f;
 
