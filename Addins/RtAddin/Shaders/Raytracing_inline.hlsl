@@ -496,7 +496,7 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface
 	if(shade.attenuation > 0.0 && shadow)
 	{
 		float3x3 basis = create_basis_fast(g_constants.sunDirection); // TODO: move to CB
-		const float2 xy = rng.gen() * g_constants.sunRadius;
+		const float2 xy = sample_disk(rng.gen()) * g_constants.sunRadius;
 		float3 sunDirection = normalize(basis[0] * xy.x + basis[1] * xy.y + basis[2]);
 
 		ray.Direction = normalize(sunDirection);
