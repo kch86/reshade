@@ -315,6 +315,7 @@ void MaterialEditor::select(uint32_t draw)
 	const DrawInfo &info = m_draws[draw - 1].info;
 	m_name[0] = '\0';
 	m_type = get_type_index(info.type);
+	m_metalness = 0.0f;
 
 	// the constants cover the same part on every car. everything else doesn't have them
 	m_fields = info.key.constants != 0
@@ -422,6 +423,7 @@ void MaterialEditor::draw_selection()
 		bool changed = draw_type_combo("Entry Type", type);
 		edited.type = mtrldb::get_material_types()[type].second;
 		changed |= ImGui::Checkbox("Glass From Blend", &edited.glass_from_blend);
+		changed |= ImGui::SliderFloat("Entry Metalness", &edited.metalness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		if (changed)
 			m_message = mtrldb::set_material(index, edited);
 		else if (ImGui::Button("Remove Entry"))
@@ -444,6 +446,7 @@ void MaterialEditor::draw_new_entry(const Draw &draw)
 
 	ImGui::InputText("Name", m_name, sizeof(m_name));
 	draw_type_combo("Type", m_type);
+	ImGui::SliderFloat("Metalness", &m_metalness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 
 	ImGui::Text("Match On");
 	const uint32_t available = get_available_fields(key);
@@ -480,6 +483,7 @@ void MaterialEditor::draw_new_entry(const Draw &draw)
 		mtrldb::MaterialDef material;
 		material.name = m_name;
 		material.type = mtrldb::get_material_types()[m_type].second;
+		material.metalness = m_metalness;
 		material.matches.push_back(match);
 		m_message = mtrldb::set_material(mtrldb::get_materials().size(), material);
 	}

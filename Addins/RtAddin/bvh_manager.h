@@ -18,6 +18,7 @@ struct Material
 	DirectX::XMVECTOR specular = { 1.0f, 1.0f, 1.0f, 1.0f };
 	DirectX::XMVECTOR emissive = { 0.0f, 0.0f, 0.0f, 0.0f };
 	float roughness = 0.8f;
+	float metalness = 0.0f;
 	MaterialType type = MaterialType::Material_Standard;
 };
 

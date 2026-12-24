@@ -126,6 +126,7 @@ struct RtInstanceData
 	float roughness;
 	MaterialType mtrl;
 	uint flags;
+	float metalness;
 };
 
 inline bool instance_is_opaque(RtInstanceData instance)

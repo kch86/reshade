@@ -5,6 +5,7 @@
 #include <reshade.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
@@ -175,7 +176,7 @@ namespace mtrldb
 
 		void add_material(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "type", "glass_from_blend" });
+			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness" });
 
 			MaterialDef material;
 			material.name = get_string(json, "name");
@@ -185,6 +186,12 @@ namespace mtrldb
 				if (!value->IsBool())
 					throw std::runtime_error("\"glass_from_blend\" has to be true or false");
 				material.glass_from_blend = value->GetBool();
+			}
+			if (const Json *value = find_member(json, "metalness"))
+			{
+				if (!value->IsNumber() || value->GetDouble() < 0.0 || value->GetDouble() > 1.0)
+					throw std::runtime_error("\"metalness\" has to be a number from 0 to 1");
+				material.metalness = static_cast<float>(value->GetDouble());
 			}
 
 			const size_t index = db.materials.size();
@@ -411,6 +418,12 @@ namespace mtrldb
 			text += line + "]," + line + "\"type\" : \"" + type_name + "\",";
 			if (material.glass_from_blend)
 				text += line + "\"glass_from_blend\" : true,";
+			if (material.metalness != 0.0f)
+			{
+				char number[16];
+				snprintf(number, sizeof(number), "%.3g", material.metalness);
+				text += line + "\"metalness\" : " + number + ",";
+			}
 			return text + newline + "\t\t}";
 		}
 	}

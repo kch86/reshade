@@ -298,7 +298,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	mtrl.tint = baseColorTint;
 	mtrl.base_color = combined_base;
 	mtrl.emissive = emissive;
-	mtrl.metalness = 0.0;
+	mtrl.metalness = data.metalness;
 	mtrl.opacity = opacity;
 	mtrl.opaque = instance_is_opaque(data);
 	mtrl.type = data.mtrl;
