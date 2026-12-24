@@ -552,6 +552,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				rt_instance_data.specular = instanceData.mtrl.specular;
 				rt_instance_data.emissive = instanceData.mtrl.emissive;
 				rt_instance_data.roughness = instanceData.mtrl.roughness;
+				rt_instance_data.metalness = instanceData.mtrl.metalness;
 				rt_instance_data.toWorldPrevT = toPrevWorldTransform;
 				rt_instance_data.flags = 0;
 				if ((instance.instance_mask & InstanceMask_opaque_alphatest) != 0)

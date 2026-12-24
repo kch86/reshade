@@ -120,12 +120,13 @@ struct RtInstanceAttachments
 struct RtInstanceData
 {
 	float4 diffuse;
-	float4 specular;
+	float4 specular; // reflectance of metals, scales the texture
 	float4 emissive;
 	row_major float3x4 toWorldPrevT;
 	float roughness;
 	MaterialType mtrl;
 	uint flags;
+	float metalness;
 };
 
 inline bool instance_is_opaque(RtInstanceData instance)

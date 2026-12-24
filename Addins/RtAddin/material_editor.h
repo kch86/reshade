@@ -91,6 +91,7 @@ private:
 	// for the new entry
 	char m_name[64] = {};
 	int m_type = 0;
+	float m_metalness = 0.0f;
 	uint32_t m_fields = 0;
 	std::string m_message;
 

@@ -282,6 +282,14 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 
 	float3 combined_base = textureAlbedo.rgb * baseColorTint;
 
+	if (data.metalness > 0.0)
+	{
+		// the textures are made for diffuse lighting without gamma correction. their linear color is far darker than
+		// what real metals reflect (0.5 to 0.9), so take the value in the texture as the reflectance
+		const float3 metal_base = saturate(to_srgb_from_linear(textureAlbedo.rgb) * data.specular.rgb);
+		combined_base = lerp(combined_base, metal_base, data.metalness);
+	}
+
 	float opacity = data.diffuse.a * textureAlbedo.a;
 
 	// some textures have zero color as their color which is not physically accurate
@@ -298,7 +306,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	mtrl.tint = baseColorTint;
 	mtrl.base_color = combined_base;
 	mtrl.emissive = emissive;
-	mtrl.metalness = 0.0;
+	mtrl.metalness = data.metalness;
 	mtrl.opacity = opacity;
 	mtrl.opaque = instance_is_opaque(data);
 	mtrl.type = data.mtrl;
@@ -479,6 +487,7 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V)
 	brdf.roughness = mtrl.roughness;
 	brdf.alpha = pow2(brdf.roughness);
 	brdf.alpha2 = pow2(brdf.alpha);
+	brdf.light_radius = g_constants.sunRadius;
 	brdf.diffuse_reflectance = diffuse_reflectance(mtrl.base_color, mtrl.metalness) * diffuse_transmission(mtrl, brdf.N, brdf.V);
 	brdf.specular_f0 = specular_f0(mtrl.base_color, mtrl.metalness);
 
@@ -557,6 +566,10 @@ float3 get_sky(float3 dir)
 
 // highest roughness that a rough bounce can force onto the surfaces that follow it
 #define PATH_REGULARIZATION_ROUGHNESS 0.5
+
+// limit for the sun highlights that a single path brings back from a bounce, relative to a white surface in the sun.
+// a rough surface rarely finds the highlight of a mirror-like one, and each time shows up as a white speck
+#define MAX_INDIRECT_HIGHLIGHT 0.5
 
 float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout float path_roughness, out bool is_specular, inout Rng rng)
 {
@@ -743,7 +756,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		total_radiance += throughput * shade.mtrl.emissive;
 
 		bounce_boost += g_constants.bounceBoost * vertex;
-		total_radiance += throughput * shade.radiance * bounce_boost;
+		float3 highlight = throughput * shade.shade.specular_radiance;
+		highlight *= min(1.0, MAX_INDIRECT_HIGHLIGHT * g_constants.sunIntensity / max(get_luminance(highlight), 1e-6));
+		total_radiance += (throughput * shade.shade.diffuse_radiance + highlight) * bounce_boost;
 
 		// russian roulette. if expected lum is low, randomly kill
 		// even though not all paths take this, it does help perf

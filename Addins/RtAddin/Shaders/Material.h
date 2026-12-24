@@ -41,6 +41,7 @@ struct Brdf
 	float roughness;	// linear roughness
 	float alpha;		// squared roughness
 	float alpha2;		// squared alpha
+	float light_radius;	// angular radius of the light
 
 	// view based terms
 	float3 F; // fresnel
@@ -147,10 +148,29 @@ float f_dialectric(float eta, float VoN)
 #endif
 }
 
+// radius of the light as seen by the half vector, squared
+float get_half_vector_radius2(Brdf brdf)
+{
+	return pow2(0.5 * brdf.light_radius) / max(brdf.l_dot_h, 0.1);
+}
+
+// ggx, averaged over a round light. a highlight can't be brighter than a mirror image of the light, but a point light
+// makes the ones of smooth surfaces many times brighter.
+// ggx is the area of a sphere seen through a stereographic projection onto the slopes of the surface. the light covers
+// a disk of slopes, which is a cap on that sphere, so the average has a closed form.
+// this is the same as normal ggx if the radius is 0
 float d_ggx(Brdf brdf)
 {
-	const float f = (brdf.n_dot_h * brdf.alpha2 - brdf.n_dot_h) * brdf.n_dot_h + 1.0f;
-	return (brdf.alpha2 / max(1e-6, pow2(f))) * M_INV_PI;
+	const float cos2 = max(pow2(brdf.n_dot_h), 1e-4);
+	const float slope2 = saturate(1.0 - cos2) / cos2;
+	const float radius2 = get_half_vector_radius2(brdf);
+
+	const float a = slope2 + brdf.alpha2 - radius2;
+	const float b = sqrt(max(pow2(slope2 + brdf.alpha2 + radius2) - 4.0 * slope2 * radius2, 1e-14));
+
+	// both are the same, but each one loses its precision where the other one is used
+	const float d = a > 0.0 ? 2.0 * brdf.alpha2 / (b * (b + a)) : (1.0 - a / b) / (2.0 * radius2);
+	return d * M_INV_PI / pow2(cos2);
 }
 
 // Smith ggx specular geometric visibility function
@@ -173,7 +193,7 @@ float g_smith(float roughness, float NoX)
 // the NoX in each G1 numerator cancels the denominator, so this is safe at grazing angles
 float v_smith_ggx(Brdf brdf)
 {
-	const float a2 = brdf.alpha2;
+	const float a2 = brdf.alpha2 + get_half_vector_radius2(brdf);
 	const float v = brdf.n_dot_v + sqrt(a2 + (1.0 - a2) * brdf.n_dot_v * brdf.n_dot_v);
 	const float l = brdf.n_dot_l + sqrt(a2 + (1.0 - a2) * brdf.n_dot_l * brdf.n_dot_l);
 	return rcp(v * l);

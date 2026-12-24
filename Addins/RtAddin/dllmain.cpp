@@ -443,12 +443,14 @@ static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_tex
 	};
 }
 
-static MaterialType get_material_type(const FrameState &frame, const mtrldb::DrawKey &key)
+// sets everything that comes from the material db
+static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &key, Material &mtrl)
 {
 	const mtrldb::MaterialDef *material = mtrldb::find_material(key);
 	if (!material)
 	{
-		return frame.blend_enable && frame.dst_blend == blend_factor::one ? Material_Standard_Additive : Material_Standard;
+		mtrl.type = frame.blend_enable && frame.dst_blend == blend_factor::one ? Material_Standard_Additive : Material_Standard;
+		return;
 	}
 
 	// auto detect headlights and glass based on blend states
@@ -456,10 +458,12 @@ static MaterialType get_material_type(const FrameState &frame, const mtrldb::Dra
 	// otherwise I'll need to tag every piece of headlight geo
 	if (material->glass_from_blend && frame.blend_enable)
 	{
-		return frame.dst_blend == blend_factor::one ? Material_Headlight : Material_Glass;
+		mtrl.type = frame.dst_blend == blend_factor::one ? Material_Headlight : Material_Glass;
+		return;
 	}
 
-	return material->type;
+	mtrl.type = material->type;
+	mtrl.metalness = material->metalness;
 }
 
 static void clear_bvhs()
@@ -1472,7 +1476,8 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 				s_frame_state.mtrl = {
 					.diffuse = get_elem(mtrlmap.diffuse_offset, {1.0f, 1.0f, 1.0f, 1.0f}),
 					//TODO most of the specular color values are bogus pre-pbr values
-					.specular = {1.0f, 1.0f, 1.0f, 1.0f},// get_elem(mtrlmap.specular_offset, {0.0f, 0.0f, 0.0f, 0.0f}), 
+					// they are only used for metals, where this is how much of the environment map the game reflects
+					.specular = XMVectorScale(get_elem(mtrlmap.specular_offset, {1.0f, 1.0f, 1.0f, 1.0f}), get_elem_f(mtrlmap.env_power_offset, 1.0f)),
 					//.roughness = get_roughness(get_elem(mtrlmap.specular_power_offset, XMVectorReplicate(default_roughness))),
 					//.roughness = get_roughness_envpower(get_elem(mtrlmap.env_power_offset, XMVectorReplicate(.1f))),
 					.roughness = get_roughness2(get_elem_f(mtrlmap.specular_power_offset, .8f),
@@ -1680,7 +1685,7 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 
 	Material mtrl = s_frame_state.mtrl;
 	const mtrldb::DrawKey draw_key = get_draw_key(s_frame_state, texhandle, index_count, first_index);
-	mtrl.type = get_material_type(s_frame_state, draw_key);
+	apply_material_db(s_frame_state, draw_key, mtrl);
 
 	uint32_t draw_id = MaterialEditor::NoDraw;
 	if (s_material_editor.is_open())
@@ -1749,6 +1754,8 @@ static void on_present(effect_runtime *runtime)
 	}
 	else if (runtime->is_key_pressed(VK_F11))
 	{
+		// the last frames can still be using the pipelines that get destroyed
+		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
 	}
 	else if (runtime->is_key_pressed(VK_F12))
