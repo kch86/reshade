@@ -1754,6 +1754,8 @@ static void on_present(effect_runtime *runtime)
 	}
 	else if (runtime->is_key_pressed(VK_F11))
 	{
+		// the last frames can still be using the pipelines that get destroyed
+		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
 	}
 	else if (runtime->is_key_pressed(VK_F12))
