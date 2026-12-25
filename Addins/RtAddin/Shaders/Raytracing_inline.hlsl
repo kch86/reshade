@@ -283,12 +283,13 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		if (mtrl.base_metalness > 0.0 && rng.gen().x < mtrl.base_metalness)
 		{
 			const SpecularRay metal_ray = get_base_metal_ray(rng.gen(), mtrl, surface.shading_normal, V);
-			throughput *= metal_ray.weight;
+			throughput *= metal_ray.weight * mtrl.base_metal_tint;
 			path_roughness = max(path_roughness, mtrl.base_roughness);
 			ray_dir = metal_ray.dir;
 		}
 		else
 		{
+			throughput *= get_base_diffuse_tint(mtrl);
 			path_roughness = 1.0;
 			ray_dir = get_diffuse_ray(rng.gen(), surface.geom_normal);
 		}

@@ -18,6 +18,9 @@ struct Material
 	DirectX::XMVECTOR diffuse_range = { 0.0f, 0.0f, 0.0f, 0.0f }; // see RtInstanceData
 	DirectX::XMVECTOR specular = { 1.0f, 1.0f, 1.0f, 1.0f };
 	DirectX::XMVECTOR emissive = { 0.0f, 0.0f, 0.0f, 1.0f }; // a scales the texture of emissive materials
+	DirectX::XMVECTOR highlight_min = { 0.0f, 0.0f, 0.0f, 0.0f }; // see RtInstanceData
+	DirectX::XMVECTOR highlight_max = { 0.0f, 0.0f, 0.0f, 0.0f };
+	float highlight_power = 0.0f;
 	float cast_light = 0.0f; // see MaterialDef
 	float roughness = 0.8f; // of the base if there is a clear coat
 	float coat_roughness = 0.0f; // of the clear coat, 0 if there is none

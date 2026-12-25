@@ -18,6 +18,10 @@ namespace game_material_table
 		bool is_paint = false;
 		// only for paints
 		float roughness = 0.0f; // of the metal flakes
+		// color of the highlight, and its strength in the last value
+		float highlight_min[4] = {}; // at the edges
+		float highlight_max[4] = {}; // where the surface faces the camera
+		float highlight_power = 0.0f; // how fast it changes from one to the other
 		float coat_scale = 1.0f; // how much rougher the clear coat is than that of the glossiest regular paint
 	};
 

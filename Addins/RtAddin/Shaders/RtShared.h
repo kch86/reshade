@@ -126,6 +126,10 @@ struct RtInstanceData
 	float4 emissive; // a: scale of the texture for emissive materials
 	float4 diffuse_range; // rgb: added to the diffuse color of opaque car parts where they face the camera.
 							// a: roughness of the clear coat, 0 if there is none
+	float4 highlight_min; // rgb: color of the highlight that the game adds to paint, at the edges. a: its strength there
+	float4 highlight_max; // the same where the surface faces the camera
+	float3 pad;
+	float highlight_power; // how fast it changes from one to the other. 0 if this isn't a paint of the game
 	row_major float3x4 toWorldPrevT;
 	float roughness;
 	MaterialType mtrl;

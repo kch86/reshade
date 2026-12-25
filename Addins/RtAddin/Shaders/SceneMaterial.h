@@ -194,6 +194,33 @@ bool has_baked_color(RtInstanceAttachments att)
 	return att.col.id != 0x7FFFFFFF && att.norm.id == 0x7FFFFFFF;
 }
 
+// test versions of the color of the metal flakes in paint
+// 0: the color of the paint
+// 1: the color of the paint, tinted with the hue of the game's highlight
+// 2: the color of the game's highlight as far as the game shows it at this angle, otherwise the color of the paint
+#ifndef FLAKE_COLOR
+#define FLAKE_COLOR 1
+#endif
+
+float3 get_flake_color(RtInstanceData data, float3 paint_color, float n_dot_v)
+{
+	if (data.highlight_power <= 0.0)
+		return paint_color;
+
+	// the game blends the color with the power, but the strength without it
+	const float3 highlight = max(lerp(data.highlight_min.rgb, data.highlight_max.rgb, pow(max(n_dot_v, 0.01), data.highlight_power)), 0.0);
+	const float strength = saturate(lerp(data.highlight_min.a, data.highlight_max.a, n_dot_v));
+
+#if FLAKE_COLOR == 1
+	const float3 hue = highlight / max(max(highlight.r, max(highlight.g, highlight.b)), 1e-3);
+	return paint_color * to_linear_from_srgb(hue);
+#elif FLAKE_COLOR == 2
+	return lerp(paint_color, to_linear_from_srgb(saturate(highlight)), strength);
+#else
+	return paint_color;
+#endif
+}
+
 // n_dot_v blends the two colors of car parts
 Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries, float n_dot_v)
 {
@@ -284,6 +311,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	mtrl.metalness = data.metalness;
 	mtrl.base_metalness = 0.0;
 	mtrl.base_roughness = 0.0;
+	mtrl.base_metal_tint = 1.0;
 	mtrl.opacity = opacity;
 	mtrl.opaque = instance_is_opaque(data);
 	mtrl.type = data.mtrl;
@@ -323,6 +351,10 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 		mtrl.base_roughness = mtrl.roughness;
 		mtrl.metalness = 0.0;
 		mtrl.roughness = clamp(coat_roughness, 0.05, 0.95);
+
+		const float3 flake_color = get_flake_color(data, combined_base, n_dot_v);
+		mtrl.base_color = lerp(combined_base, flake_color, mtrl.base_metalness);
+		mtrl.base_metal_tint = flake_color / max(mtrl.base_color, 1e-4);
 	}
 
 	// the glass of the lights is black, with its pattern in alpha: clear parts are at 119, frosted lines go up to 255
@@ -338,6 +370,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	{
 		mtrl.tint = 1.0;
 		mtrl.base_color = 1.0;
+		mtrl.base_metal_tint = 1.0;
 		mtrl.emissive = 0.0;
 	}
 

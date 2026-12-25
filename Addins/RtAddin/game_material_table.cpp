@@ -169,6 +169,14 @@ namespace game_material_table
 				material.is_paint = true;
 				material.roughness = game_material::get_roughness(constants.values[2][0]);
 				material.coat_scale = get_coat_scale(entry, *reference);
+				for (int i = 0; i < 3; i++)
+				{
+					material.highlight_min[i] = entry.specular_min.level * entry.specular_min.rgb[i];
+					material.highlight_max[i] = entry.specular_max.level * entry.specular_max.rgb[i];
+				}
+				material.highlight_min[3] = entry.alpha_min;
+				material.highlight_max[3] = entry.alpha_max;
+				material.highlight_power = constants.values[2][0];
 			}
 		}
 
