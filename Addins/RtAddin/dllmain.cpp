@@ -1,6 +1,7 @@
 // dllmain.cpp : Defines the entry point for the DLL application
 #include <imgui/imgui.h>
 #include <reshade.hpp>
+#include <reshade_user_vertices.hpp>
 #include "state_tracking.hpp"
 #include <scope_guard/scope_guard.h>
 
@@ -318,10 +319,7 @@ namespace
 	command_queue *s_d3d12cmdqueue = nullptr;
 
 	float s_ui_fov = 60.0f;
-	float s_ui_sun_azimuth = 0.0f;
-	float s_ui_sun_elevation = 0.0f;
-	float s_ui_sun_intensity = 2.0f;
-	float s_ui_sun_radius = 0.1f;
+	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	float s_ui_max_t = 4000.0f;
 	int s_ui_drawCallBegin = 0;
@@ -339,6 +337,9 @@ namespace
 	bool s_ui_render_before_ui = true;
 	bool s_ui_furnace = false;
 	bool s_ui_local_lights = true;
+	bool s_ui_random_lights = true;
+	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
+	int s_ui_light_candidates = 4;
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
 	bool s_ui_tone_map = true;
@@ -493,6 +494,8 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 
 	mtrl.type = material->type;
 	mtrl.metalness = material->metalness;
+	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
+	mtrl.cast_light = material->cast_light;
 	if (material->roughness)
 	{
 		mtrl.roughness = *material->roughness;
@@ -530,7 +533,8 @@ static void on_init_swapchain(swapchain *swapchain)
 static void load_rt_pipeline()
 {
 #if INCLUDE_RT_SHADERS == 0
-	const char *file_name = "Shaders/Raytracing_inline.cso";
+	// see RANDOM_LIGHTS in SceneLights.h
+	const char *file_name = s_ui_random_lights ? "Shaders/Raytracing_inline.cso" : "Shaders/Raytracing_inline_estimate.cso";
 	std::ifstream t(file_name, std::ios::binary);
 
 	t.seekg(0, std::ios::end);
@@ -569,7 +573,7 @@ static void load_rt_pipeline()
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 5, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 6, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 1 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
@@ -1650,6 +1654,56 @@ static void apply_debug_camera(command_list *cmd_list)
 	}
 }
 
+// the neon tubes under the cars are drawn with vertices in the memory of the game, that are in the space of the world already
+static void add_neon_light(command_list *cmd_list, uint32_t vertices)
+{
+	if (vertices != 4 || !s_frame_state.blend_enable || s_frame_state.dst_blend != blend_factor::one || !s_frame_state.got_viewproj || s_ui_pause)
+		return;
+
+	uint64_t data = 0;
+	cmd_list->get_device()->get_private_data(reinterpret_cast<const uint8_t *>(&__uuidof(user_vertices)), &data);
+	const user_vertices *const source = reinterpret_cast<const user_vertices *>(static_cast<uintptr_t>(data));
+	if (!source || !source->data)
+		return;
+
+	// the same draw can also be in a reflection, which has its own camera
+	const auto registers = s_vs_camera_registers.find(s_frame_state.vs.handle);
+	if (registers == s_vs_camera_registers.end() || registers->second.wvp == shader_constants::NotFound)
+		return;
+	const XMMATRIX wvp = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&s_vs_constants[registers->second.wvp]));
+	const XMVECTOR epsilon = XMVectorReplicate(1e-4f);
+	for (int i = 0; i < 4; i++)
+	{
+		if (!XMVector4NearEqual(wvp.r[i], s_game_camera.get_viewproj().r[i], epsilon))
+			return;
+	}
+
+	const std::shared_lock<std::shared_mutex> lock(s_mutex);
+
+	const auto layout = s_inputLayoutPipelines.find(s_frame_state.il.handle);
+	if (layout == s_inputLayoutPipelines.end())
+		return;
+	const StreamInfo &info = layout->second;
+	const bool is_valid =
+		info.pos.format == format::r32g32b32_float && info.uv.format == format::r32g32_float && info.color.format == format::b8g8r8a8_unorm &&
+		info.pos.offset + 12 <= source->stride && info.uv.offset + 8 <= source->stride && info.color.offset + 4 <= source->stride;
+	if (!is_valid)
+		return;
+
+	const mtrldb::DrawKey key = {
+		.vs = find_hash(s_vs_hash_map, s_frame_state.vs.handle),
+		.ps = find_hash(s_ps_hash_map, s_frame_state.ps.handle),
+		.texture = needs_draw_key_field(mtrldb::MatchField_texture) ? find_content_hash(s_frame_state.bindings.slots[0].handle) : 0,
+	};
+	s_lights.on_draw_quad(key, [&](uint32_t index, light_placement::Vec3 &pos, float (&uv)[2], float (&color)[3]) {
+		const uint8_t *const vertex = static_cast<const uint8_t *>(source->data) + size_t(index) * source->stride;
+		memcpy(&pos, vertex + info.pos.offset, sizeof(pos));
+		memcpy(uv, vertex + info.uv.offset, sizeof(uv));
+		for (int i = 0; i < 3; i++)
+			color[i] = vertex[info.color.offset + 2 - i] / 255.0f;
+	});
+}
+
 static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instances, uint32_t first_vertex, uint32_t first_instance)
 {
 	PROFILE_SCOPE("rtAddon::on_draw");
@@ -1676,6 +1730,7 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 	}
 
 	apply_debug_camera(cmd_list);
+	add_neon_light(cmd_list, vertices);
 
 	// we filtered out this rtv at some point
 	if (s_frame_state.rtv_is_main_backbuffer)
@@ -1858,21 +1913,22 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	{
 		s_bvh_manager.on_geo_draw(draw_desc);
 
-		// the positions of the vertices are needed to find the lamps
-		const lightdb::LightDef *light = lightdb::find_light(draw_key);
-		if (light && s_frame_state.stream_data.pos.fmt == format::r32g32b32_float)
+		// the positions of the vertices are needed to place the lights
+		if (s_frame_state.stream_data.pos.fmt == format::r32g32b32_float)
 		{
-			s_lights.on_draw(*light, draw_key, {
-				.device = s_d3d12device,
-				.vb = { desc.vb.res },
-				.ib = { desc.ib.res },
-				.vb_offset = uint64_t(desc.vb.offset) + s_frame_state.stream_data.pos.elem_offset,
-				.ib_offset = desc.ib.offset,
-				.vb_size = s_frame_state.stream_data.pos.size_bytes,
-				.vertex_stride = desc.vb.stride,
-				.index_stride = s_frame_state.stream_data.index.stride,
-				.index_count = index_count,
-			}, s_frame_state.wvp);
+			s_lights.on_draw(draw_key, s_frame_state.wvp, [&]() {
+				return SceneLights::Mesh{
+					.device = s_d3d12device,
+					.vb = { desc.vb.res },
+					.ib = { desc.ib.res },
+					.vb_offset = uint64_t(desc.vb.offset) + s_frame_state.stream_data.pos.elem_offset,
+					.ib_offset = desc.ib.offset,
+					.vb_size = s_frame_state.stream_data.pos.size_bytes,
+					.vertex_stride = desc.vb.stride,
+					.index_stride = s_frame_state.stream_data.index.stride,
+					.index_count = index_count,
+				};
+			});
 		}
 	}
 
@@ -1910,12 +1966,14 @@ static void on_present(effect_runtime *runtime)
 	{
 		s_bvh_manager.destroy();
 	}
-	else if (runtime->is_key_pressed(VK_F11))
+	else if (const bool reload_all = runtime->is_key_pressed(VK_F11); reload_all || s_reload_shaders)
 	{
+		s_reload_shaders = false;
 		// the last frames can still be using the pipelines that get destroyed
 		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
-		s_lights.reload();
+		if (reload_all)
+			s_lights.reload();
 		s_denoiser_has_history = false;
 	}
 	else if (runtime->is_key_pressed(VK_F12))
@@ -1950,6 +2008,7 @@ static void update_rt()
 {
 	s_tlas.free();
 
+	s_bvh_manager.enable_mesh_lights(s_ui_local_lights && s_ui_local_light_brightness > 0.0f);
 	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
@@ -2238,15 +2297,21 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		scopedresourceview scoped_tlas_view(s_d3d12device, spec_srv);
 	}
 
+	const lightdb::Sun &sun = lightdb::get_sun();
 	s_lights.remove_lights();
 	// only the uniform sky lights the scene in the furnace test
 	if (!s_ui_furnace)
 	{
-		s_lights.add_sun(getSunDirection(s_ui_sun_azimuth, s_ui_sun_elevation), s_ui_sun_intensity, s_ui_sun_radius);
+		// a light that is off would still take up some of the random candidates
+		if (sun.intensity > 0.0f)
+			s_lights.add_sun(getSunDirection(sun.azimuth, sun.elevation), sun.intensity, sun.radius);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
-			s_lights.add_lamps(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
+			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
+		if (s_ui_local_lights)
+			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness);
 	}
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
+	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
 
 	RtConstants cb = {};
 	cb.viewMatrix = getViewMatrix();
@@ -2254,10 +2319,11 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.debugView = (DebugViewEnum)s_ui_show_debug;
 	cb.debugChannel = s_ui_debug_channel;
 	cb.transparentEnable = s_ui_transparent_enable;
-	cb.sunIntensity = s_ui_sun_intensity;
+	cb.sunIntensity = sun.intensity;
 	cb.pathCount = s_ui_pathtrace_path_count;
 	cb.iterCount = s_ui_pathtrace_iter_count;
 	cb.frameIndex = s_frame_id;
+	cb.skyColor = { s_ui_sky_color[0], s_ui_sky_color[1], s_ui_sky_color[2] };
 	cb.bounceBoost = s_ui_bounce_boost;
 	cb.max_t = s_ui_max_t;
 	cb.furnace = s_ui_furnace;
@@ -2265,6 +2331,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
 	cb.lightCount = static_cast<uint32_t>(s_lights.get_lights().size());
+	cb.lightCandidates = static_cast<uint32_t>(std::max(s_ui_light_candidates, 1));
 	if (s_ui_furnace)
 	{
 		cb.sunIntensity = 0.0f;
@@ -2289,7 +2356,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv2(s_instance_data_srv),
 		get_srv2(spec_srv),
 		get_srv(s_samples_srv),
-		get_srv2(lights_srv)
+		get_srv2(lights_srv),
+		get_srv2(mesh_lights_srv)
 	};
 
 	resource_view uavs[1 + TraceOutput_Count] = {
@@ -2605,13 +2673,22 @@ static void draw_ui(reshade::api::effect_runtime *)
 		s_denoiser_has_history = false;
 	}
 
-	ImGui::SliderFloat("Sun Azimuth: ", &s_ui_sun_azimuth, 0.0f, 360.0f);
-	ImGui::SliderFloat("Sun Elevation: ", &s_ui_sun_elevation, -90.0f, 90.0f);
-	ImGui::InputFloat("Sun Intensity: ", &s_ui_sun_intensity, 0.1f, 0.5f);
-	ImGui::InputFloat("Sun Radius: ", &s_ui_sun_radius, 0.05f, 0.5f);
+	// starts with the values in lightdb.json, and F11 goes back to them
+	lightdb::Sun &sun = lightdb::get_sun();
+	ImGui::SliderFloat("Sun Azimuth: ", &sun.azimuth, 0.0f, 360.0f);
+	ImGui::SliderFloat("Sun Elevation: ", &sun.elevation, -90.0f, 90.0f);
+	ImGui::InputFloat("Sun Intensity: ", &sun.intensity, 0.1f, 0.5f);
+	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
 
-	bool lights_changed = ImGui::Checkbox("Local Lights", &s_ui_local_lights);
+	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
+	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
+	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
+	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))
+		s_reload_shaders = true;
+	const int max_candidates = s_ui_random_lights ? 32 : 8;
+	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
+	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
 	if (lights_changed)
 	{
 		// the old light would take seconds to fade out of the history
@@ -2619,10 +2696,14 @@ static void draw_ui(reshade::api::effect_runtime *)
 	}
 	for (const RtLight &light : s_lights.get_lights())
 	{
-		if (light.type != Light_Lamp)
-			continue;
-		ImGui::Text("light at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f, glass at %.2f %.2f %.2f",
-			light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius, light.glow_pos.x, light.glow_pos.y, light.glow_pos.z);
+		if (light.type == Light_Disc)
+			ImGui::Text("disc at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f",
+				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius);
+		else if (light.type == Light_Rect)
+			ImGui::Text("rect at %.2f %.2f %.2f, direction %.2f %.2f %.2f, size %.2f x %.2f",
+				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, 2.0f * light.half_length, 2.0f * light.half_width);
+		else if (light.type == Light_Mesh)
+			ImGui::Text("mesh at %.2f %.2f %.2f, radius %.2f, area %.4f", light.pos.x, light.pos.y, light.pos.z, light.radius, light.area);
 	}
 
 	int path_count = s_ui_pathtrace_path_count;
@@ -2650,8 +2731,6 @@ static void on_init_runtime(effect_runtime *runtime)
 {
 	reshade::config_get_value(runtime, "APP", "EnableGraphicsDebugLayer", s_d3d_debug_enabled);
 	reshade::config_get_value(runtime, "RT-ADDON", "ShowRtEnable", s_ui_show_rt);
-	reshade::config_get_value(runtime, "RT-ADDON", "SunAzimuth", s_ui_sun_azimuth);
-	reshade::config_get_value(runtime, "RT-ADDON", "SunElevation", s_ui_sun_elevation);
 	reshade::config_get_value(runtime, "RT-ADDON", "PathLength", s_ui_pathtrace_path_count);
 	reshade::config_get_value(runtime, "RT-ADDON", "PathSampleCount", s_ui_pathtrace_iter_count);
 

@@ -12,11 +12,14 @@ namespace lightdb
 		struct Database
 		{
 			std::vector<LightDef> lights;
+			Sun sun;
 			uint32_t used_fields = 0;
 		};
 
 		Database s_db;
 		std::string s_path;
+
+		constexpr float deg_to_rad = 3.14159265f / 180.0f;
 
 		light_placement::End get_end(const std::string &str)
 		{
@@ -27,24 +30,173 @@ namespace lightdb
 			throw std::runtime_error("unknown end \"" + str + "\"");
 		}
 
+		Shape get_shape(const Json &json)
+		{
+			if (!find_member(json, "shape"))
+				return Shape::Disc;
+
+			const std::string str = get_string(json, "shape");
+			if (str == "disc")
+				return Shape::Disc;
+			if (str == "rect")
+				return Shape::Rect;
+			throw std::runtime_error("unknown shape \"" + str + "\"");
+		}
+
+		Place get_place(const Json &json)
+		{
+			const std::string str = get_string(json, "place");
+			if (str == "car lamps")
+				return Place::CarLamps;
+			if (str == "objects")
+				return Place::Objects;
+			if (str == "fixed")
+				return Place::Fixed;
+			if (str == "neon tubes")
+				return Place::NeonTubes;
+			throw std::runtime_error("unknown place \"" + str + "\"");
+		}
+
+		void get_floats(const Json &json, const char *name, float *values, uint32_t count)
+		{
+			const Json &array = get_array(json, name);
+			const std::string error = std::string("\"") + name + "\" needs " + std::to_string(count) + " numbers";
+			if (array.Size() != count)
+				throw std::runtime_error(error);
+			for (rapidjson::SizeType i = 0; i < count; i++)
+			{
+				if (!array[i].IsNumber())
+					throw std::runtime_error(error);
+				values[i] = static_cast<float>(array[i].GetDouble());
+			}
+		}
+
+		light_placement::Vec3 get_vec3(const Json &json, const char *name)
+		{
+			float values[3];
+			get_floats(json, name, values, 3);
+			return { values[0], values[1], values[2] };
+		}
+
+		light_placement::Vec3 get_direction(const Json &json, const char *name)
+		{
+			const light_placement::Vec3 vec = get_vec3(json, name);
+			if (!(light_placement::length(vec) > 1e-3f))
+				throw std::runtime_error(std::string("\"") + name + "\" can't be zero");
+			return light_placement::normalize(vec);
+		}
+
+		void get_placement(LightDef &light, const Json &json)
+		{
+			light.place = get_place(json);
+			light.shape = get_shape(json);
+
+			const bool has_size = find_member(json, "size") != nullptr;
+			if (has_size)
+			{
+				// a disc only has a diameter
+				if (light.shape == Shape::Disc)
+					light.size[0] = light.size[1] = get_float(json, "size", 0.0f, 0.001f, 1000.0f);
+				else
+					get_floats(json, "size", light.size, 2);
+				if (!(light.size[0] > 0.0f) || !(light.size[1] > 0.0f))
+					throw std::runtime_error("\"size\" has to be larger than 0");
+			}
+
+			if (light.place == Place::CarLamps)
+			{
+				if (light.shape != Shape::Disc)
+					throw std::runtime_error("car lamps have to be discs");
+				for (const char *name : { "direction", "position", "axis", "size", "offset" })
+				{
+					if (find_member(json, name))
+						throw std::runtime_error(std::string("car lamps can't have \"") + name + "\"");
+				}
+				light.end = get_end(get_string(json, "end"));
+				light.down_angle = get_float(json, "down_angle", 0.0f, -90.0f, 90.0f) * deg_to_rad;
+				light.glow = get_float(json, "glow", 0.0f, 0.0f, 1e6f);
+				light.mirror_glow = get_float(json, "mirror_glow", 0.0f, 0.0f, 1e6f);
+				return;
+			}
+
+			for (const char *name : { "end", "down_angle", "glow", "mirror_glow" })
+			{
+				if (find_member(json, name))
+					throw std::runtime_error(std::string("only car lamps can have \"") + name + "\"");
+			}
+			light.direction = get_direction(json, "direction");
+			light.offset = get_float(json, "offset", 0.0f, -100.0f, 100.0f);
+
+			if (light.place == Place::Fixed)
+			{
+				light.position = get_vec3(json, "position");
+				if (!has_size)
+					throw std::runtime_error("a fixed light needs \"size\"");
+				if (light.shape == Shape::Rect)
+				{
+					// it has to be at a right angle to the direction
+					const light_placement::Vec3 axis = get_direction(json, "axis");
+					light.axis = axis - light.direction * light_placement::dot(axis, light.direction);
+					if (!(light_placement::length(light.axis) > 1e-3f))
+						throw std::runtime_error("\"axis\" can't be the same as \"direction\"");
+					light.axis = light_placement::normalize(light.axis);
+				}
+			}
+			else if (find_member(json, "position") || find_member(json, "axis"))
+			{
+				throw std::runtime_error("only fixed lights can have \"position\" and \"axis\"");
+			}
+
+			if (light.place == Place::NeonTubes && (light.shape != Shape::Rect || has_size))
+				throw std::runtime_error("neon tubes have to be rects without \"size\"");
+		}
+
+		Sun read_sun(const Json &json)
+		{
+			if (!json.IsObject())
+				throw std::runtime_error("\"sun\" has to be an object");
+			check_members(json, { "azimuth", "elevation", "intensity", "radius" });
+
+			Sun sun;
+			sun.azimuth = get_float(json, "azimuth", sun.azimuth, 0.0f, 360.0f);
+			sun.elevation = get_float(json, "elevation", sun.elevation, -90.0f, 90.0f);
+			sun.intensity = get_float(json, "intensity", sun.intensity, 0.0f, 1e6f);
+			sun.radius = get_float(json, "radius", sun.radius, 0.0f, 100.0f);
+			return sun;
+		}
+
 		void add_light(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "end", "color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow" });
-
-			const float deg_to_rad = 3.14159265f / 180.0f;
+			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection", "reflection_center" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
-			light.end = get_end(get_string(json, "end"));
+			get_placement(light, json);
 
-			const Json &color = get_array(json, "color");
-			if (color.Size() != 3)
-				throw std::runtime_error("\"color\" needs 3 numbers");
-			for (rapidjson::SizeType i = 0; i < 3; i++)
+			get_floats(json, "color", light.color, 3);
+			std::copy(std::begin(light.color), std::end(light.color), light.color_end);
+			if (light.shape == Shape::Rect)
 			{
-				if (!color[i].IsNumber() || color[i].GetDouble() < 0.0)
-					throw std::runtime_error("\"color\" needs 3 numbers");
-				light.color[i] = static_cast<float>(color[i].GetDouble());
+				if (find_member(json, "color_end"))
+					get_floats(json, "color_end", light.color_end, 3);
+				light.reflection = get_float(json, "reflection", 0.0f, 0.0f, 100.0f);
+				light.has_reflection_center = find_member(json, "reflection_center") != nullptr;
+				if (light.has_reflection_center)
+				{
+					if (light.place != Place::Fixed)
+						throw std::runtime_error("only fixed lights can have \"reflection_center\"");
+					light.reflection_center = get_vec3(json, "reflection_center");
+				}
+			}
+			else if (find_member(json, "color_end") || find_member(json, "reflection") || find_member(json, "reflection_center"))
+			{
+				throw std::runtime_error("only rects can have \"color_end\", \"reflection\" and \"reflection_center\"");
+			}
+			for (int i = 0; i < 3; i++)
+			{
+				if (light.color[i] < 0.0f || light.color_end[i] < 0.0f)
+					throw std::runtime_error("\"color\" can't be negative");
 			}
 
 			light.intensity = get_float(json, "intensity", 0.0f, 0.0f, 1e6f);
@@ -56,9 +208,6 @@ namespace lightdb
 				if (light.inner_angle >= light.outer_angle)
 					throw std::runtime_error("\"inner_angle\" has to be smaller than \"outer_angle\"");
 			}
-			light.down_angle = get_float(json, "down_angle", 0.0f, -90.0f, 90.0f) * deg_to_rad;
-			light.glow = get_float(json, "glow", 0.0f, 0.0f, 1e6f);
-			light.mirror_glow = get_float(json, "mirror_glow", 0.0f, 0.0f, 1e6f);
 
 			for (const Json &match : get_array(json, "match").GetArray())
 			{
@@ -68,6 +217,11 @@ namespace lightdb
 
 			db.lights.push_back(std::move(light));
 		}
+	}
+
+	Sun &get_sun()
+	{
+		return s_db.sun;
 	}
 
 	bool load_db(const std::string &path)
@@ -85,9 +239,11 @@ namespace lightdb
 				throw std::runtime_error("can't open the file");
 
 			const rapidjson::Document json = parse(text);
-			check_members(json, { "lights" });
+			check_members(json, { "sun", "lights" });
 
 			Database db;
+			if (const Json *sun = find_member(json, "sun"))
+				db.sun = read_sun(*sun);
 			add_all(db, get_array(json, "lights"), "light", add_light);
 			s_db = std::move(db);
 			return true;
@@ -99,18 +255,19 @@ namespace lightdb
 		}
 	}
 
-	const LightDef *find_light(const mtrldb::DrawKey &key)
+	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights)
 	{
 		for (const LightDef &light : s_db.lights)
 		{
 			for (const mtrldb::Match &match : light.matches)
 			{
 				if (match.matches(key))
-					return &light;
+				{
+					lights.push_back(&light);
+					break;
+				}
 			}
 		}
-
-		return nullptr;
 	}
 
 	uint32_t get_used_fields()

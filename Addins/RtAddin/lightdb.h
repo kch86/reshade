@@ -9,11 +9,37 @@
 // lightdb.json describes the schema
 namespace lightdb
 {
+	enum class Shape
+	{
+		Disc,
+		Rect,
+	};
+
+	// where the lights of a draw are
+	enum class Place
+	{
+		CarLamps, // one behind the glass of each side of the car
+		Objects, // one at each separate object of the mesh
+		Fixed, // the position is in the db. the draw only tells that this place is visible
+		NeonTubes, // the draws are the quads that the game draws for the glow of neon tubes, see find_neon_tube
+	};
+
 	struct LightDef
 	{
 		std::string name;
-		light_placement::End end = light_placement::End::Front;
+		Place place = Place::CarLamps;
+		light_placement::End end = light_placement::End::Front; // for car lamps
+
+		// in the space of the mesh, or of the world for neon tubes. not used for car lamps
+		light_placement::Vec3 direction;
+		light_placement::Vec3 position; // for fixed lights
+		light_placement::Vec3 axis; // of the longer side, for fixed lights
+		float size[2] = {}; // length and width or diameter, 0 if it comes from the mesh
+		float offset = 0.0f; // moves the light along the direction
+
+		Shape shape = Shape::Disc;
 		float color[3] = { 1.0f, 1.0f, 1.0f };
+		float color_end[3] = { 1.0f, 1.0f, 1.0f }; // for rects, on the other long side. same as color if there is none
 
 		float intensity = 0.0f;
 		bool is_spot = false; // shines in all directions in front of it if not
@@ -25,7 +51,20 @@ namespace lightdb
 		float glow = 0.0f;
 		float mirror_glow = 0.0f;
 
+		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
+		bool has_reflection_center = false;
+		light_placement::Vec3 reflection_center; // where all reflections are seen from
+
 		std::vector<mtrldb::Match> matches;
+	};
+
+	// the same everywhere, not placed by a draw
+	struct Sun
+	{
+		float azimuth = 0.0f; // degrees
+		float elevation = 0.0f;
+		float intensity = 0.0f; // there is no sun if it's 0
+		float radius = 0.1f;
 	};
 
 	// replaces the current db. keeps it if the file has errors, they are written to the log
@@ -33,8 +72,11 @@ namespace lightdb
 	// loads the same file again
 	bool reload_db();
 
-	// light that belongs to the draw, null if there is none. valid until the db is loaded again
-	const LightDef *find_light(const mtrldb::DrawKey &key);
+	// the overlay changes it directly, until the db is loaded again
+	Sun &get_sun();
+
+	// adds the lights that belong to the draw, there can be more than one. valid until the db is loaded again
+	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights);
 
 	// MatchFields that at least one entry uses. the others don't have to be looked up
 	uint32_t get_used_fields();

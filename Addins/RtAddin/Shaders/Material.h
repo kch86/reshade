@@ -23,6 +23,8 @@ struct Material
 	float transmission_roughness; // of the light that goes through, 0 is clear
 	float opacity;
 	MaterialType type;
+	bool is_mesh_light; // its emission is sampled like the other lights
+	bool reflects_env; // cars reflect an environment map in the game, the garage does not
 	bool opaque;
 };
 

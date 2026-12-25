@@ -78,6 +78,9 @@ namespace mtrldb
 		bool glass_from_blend = false;
 		float metalness = 0.0f; // 0 to 1. the color of metals still comes from the game
 		std::optional<float> roughness; // 0 to 1. comes from the game if there is none
+		// for emissive and additive materials
+		float emission = 1.0f; // scale of the texture
+		float cast_light = 0.0f; // brightness of the light on other surfaces, relative to how bright it looks
 		std::vector<Match> matches;
 	};
 

@@ -97,6 +97,7 @@ enum InstanceFlag : uint
 	InstanceFlag_has_prev = 1 << 1, // the instance was also traced last frame, so toWorldPrevT is valid
 	InstanceFlag_highlight = 1 << 2, // selected in the material editor
 	InstanceFlag_fixed_roughness = 1 << 3, // the roughness is from the material db, so the texture doesn't change it
+	InstanceFlag_mesh_light = 1 << 4, // has a RtMeshLight
 };
 
 struct RtInstanceAttachElem
@@ -122,7 +123,7 @@ struct RtInstanceData
 {
 	float4 diffuse;
 	float4 specular; // reflectance of metals, scales the texture
-	float4 emissive;
+	float4 emissive; // a: scale of the texture for emissive materials
 	row_major float3x4 toWorldPrevT;
 	float roughness;
 	MaterialType mtrl;
@@ -145,6 +146,11 @@ inline bool instance_is_highlighted(RtInstanceData instance)
 	return (instance.flags & InstanceFlag_highlight) != 0;
 }
 
+inline bool instance_is_mesh_light(RtInstanceData instance)
+{
+	return (instance.flags & InstanceFlag_mesh_light) != 0;
+}
+
 inline bool instance_has_fixed_roughness(RtInstanceData instance)
 {
 	return (instance.flags & InstanceFlag_fixed_roughness) != 0;
@@ -153,30 +159,49 @@ inline bool instance_has_fixed_roughness(RtInstanceData instance)
 enum LightType : uint
 {
 	Light_Sun = 0,
-	Light_Lamp, // disc in front of glass, such as a headlight. see lightdb.json
+	Light_Disc, // these are from lightdb.json
+	Light_Rect,
+	Light_Mesh, // all triangles of an emissive instance, see RtMeshLight
 };
 
 // everything that gets sampled with shadow rays. the sun only uses the first two groups and the type
 struct RtLight
 {
-	float3 dir; // that the lamp faces, or towards the sun
-	float radius; // angular for the sun
+	float3 dir; // that the light faces, or towards the sun
+	float radius; // of the sun as an angle, or of a disc
 
-	float3 color; // irradiance straight in front of the lamp at a distance of 1, or everywhere for the sun
+	float3 color; // irradiance straight in front of the light at a distance of 1, or everywhere for the sun.
+					// scale of the emission for meshes
 	uint type; // LightType
 
-	float3 pos; // center of the disc
-	float pad;
+	float3 pos; // center
+	float half_length; // of a rect, along the axis
+
+	float3 axis; // of a rect, at a right angle to dir
+	float half_width;
 
 	float cos_inner; // the spot light fades out between these two
 	float cos_outer;
-	float2 pad2;
+	uint mesh_index; // into the RtMeshLights. for a rect, 1 if its reflections are all seen from glow_pos
+	float area; // of all triangles of a mesh. for meshes, pos and radius are a sphere around them
 
-	float3 glow_pos; // center of the glass
-	float glow_radius; // only parts in this distance glow
+	float3 glow_pos; // center of the glass of a car lamp
+	float glow_radius; // only parts in this distance glow, 0 if it is not a car lamp
 
-	float3 glow; // radiance of a white part next to the bulb
-	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow
+	float3 glow; // radiance of a white part next to the bulb.
+				// for a rect, the change of its color from the center to the side at cross(dir, axis)
+	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow.
+					   // for a rect, how bright it is in sharp reflections, relative to its real brightness
+};
+
+// the triangles, textures and emission come from the data of the instance
+struct RtMeshLight
+{
+	row_major float3x4 toWorld;
+
+	uint instance_id;
+	uint triangle_count;
+	float2 pad;
 };
 
 struct RtConstants
@@ -203,6 +228,9 @@ struct RtConstants
 	uint outputMask; // which TraceOutputs to write, one bit each
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
 	float pad;
+
+	float3 skyColor; // radiance of rays that don't hit anything
+	uint lightCandidates; // lights that the first surface chooses from
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 

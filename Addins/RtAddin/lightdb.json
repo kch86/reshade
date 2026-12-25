@@ -1,26 +1,54 @@
-// lights that belong to geometry of the game. F11 loads this file again.
+// the sun, and lights that belong to geometry of the game. F11 loads this file again.
 // all hashes are of the contents, so they are the same in every run
 {
-	// match: draws of the glass that covers the lamps, same as in mtrldb.json
-	// end: front or rear, which end of the car the lamps are at. there is one lamp for each side that has glass
+	// the overlay starts with these values. changes there are not saved
+	// azimuth, elevation: degrees, where it is in the sky
+	// intensity: brightness of a white surface that faces it. 0 turns it off
+	// radius: how large it looks, at a distance of 1. larger makes softer shadows
+	"sun" : {
+		"azimuth" : 261,
+		"elevation" : 36,
+		"intensity" : 2,
+		"radius" : 0.1,
+	},
+
+	// match: the draws that the light belongs to, same as in mtrldb.json. several entries can match the same draw
 	//
 	// color: linear, scales everything below
+	// intensity: light straight in front of it at a distance of 1 meter. the sun has about 6
+	// inner_angle, outer_angle: optional, makes it a spot light. degrees from its center to where it starts to fade,
+	//   and to where it ends. without them, it shines in all directions in front of it
 	//
-	// the lamp is a disc that is about as large as its glass and faces the end of the car:
-	//   intensity: light straight in front of it at a distance of 1 meter. the sun has about 6
-	//   down_angle: degrees that it points down
-	//   inner_angle, outer_angle: optional, makes it a spot light. degrees from its center to where it starts to fade,
-	//     and to where it ends. without them, it shines in all directions in front of it
+	// place: how to find the position. all positions and directions are in the space of the mesh
+	//   "car lamps": the draw is the glass of the lamps. they are discs that are about as large as the glass, one for each side:
+	//     end: front or rear, which end of the car they are at
+	//     down_angle: degrees that they point down
+	//     glow: brightness of a white part behind the glass next to the bulb
+	//     mirror_glow: brightness of a mirror when looking into the light, so only inside of the angles of a spot light
+	//   "objects": one light for each separate object in the mesh, about as large as the object:
+	//     direction: side of the object that the light is on. discs face exactly this way
+	//   "fixed": placed by hand. the draw only tells that the light is there:
+	//     position, direction, size, and for a rect the axis that its length is along
+	//   "neon tubes": the draws are the quads that the game draws for the glow of the neon tubes under a car. all cars can share
+	//     one light, its position, size and hue come from the quads. shape has to be rect, without a size:
+	//     direction: side of the tube that the light is on, in the space of the world
 	//
-	// how bright the parts behind the glass are:
-	//   glow: brightness of a white part next to the bulb
-	//   mirror_glow: brightness of a mirror when looking into the light, so only inside of the angles of a spot light
+	// for all but "car lamps":
+	//   shape: disc or rect. disc if it is missing
+	//   size: diameter of a disc, or [length, width] of a rect in meters. optional for "objects"
+	//   color_end: optional, for a rect. its color changes from color on one long side to this on the other one, which is at
+	//     cross(direction, axis)
+	//   reflection: for a rect, how bright it is in sharp reflections. 1 is its real brightness, 0 hides it there. use 0 if the
+	//     game has geometry that shows the lamp
+	//   reflection_center: optional, for a rect. every reflection looks as if it was at this point, like in an environment map
+	//   offset: moves the light along its direction in meters, so that its own object doesn't block it
 	"lights" : [
 		{
 			"name" : "headlight",
 			"match" : [
 				{ "constants" : 7097865312803593884 }, // glass of the lights, shared by all cars
 			],
+			"place" : "car lamps",
 			"end" : "front",
 			"color" : [1.0, 0.93, 0.82],
 			"intensity" : 100,
@@ -29,6 +57,132 @@
 			"down_angle" : 3,
 			"glow" : 1,
 			"mirror_glow" : 3,
+		},
+		// the garage. its geometry is in the space of the world, so the positions are too. the draws of the lamps and the strip
+		// also have large glow quads in them, so they can't be used to find the size of the light
+		{
+			"name" : "street lamp",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
+			],
+			"place" : "fixed",
+			"position" : [-3.61, 12.48, 3.33],
+			"direction" : [0, 0, -1],
+			"size" : 0.15,
+			"color" : [0.85, 0.9, 1.0],
+			"intensity" : 5.5,
+			"inner_angle" : 35,
+			"outer_angle" : 65,
+		},
+		{
+			"name" : "lamp at the end of the garage strip",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
+			],
+			"place" : "fixed",
+			"position" : [2.55, 32.64, 4.48],
+			"direction" : [0, 0, -1],
+			"size" : 0.15,
+			"color" : [0.85, 0.9, 1.0],
+			"intensity" : 3,
+			"inner_angle" : 35,
+			"outer_angle" : 65,
+		},
+		{
+			// the white part of the strip, shines away from the building
+			"name" : "garage strip above the door",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [4.525, 29.2, 3.95],
+			"direction" : [-0.905, -0.425, -1],
+			"axis" : [-0.425, 0.905, 0],
+			"size" : [9.39, 0.08],
+			"color" : [1.0, 0.8, 0.8],
+			"intensity" : 8,
+		},
+		{
+			"name" : "garage strip around the corner",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [9.85, 24.555, 3.95],
+			"direction" : [-0.084, -0.996, -1],
+			"axis" : [0.996, -0.084, 0],
+			"size" : [6.52, 0.08],
+			"color" : [1.0, 0.8, 0.8],
+			"intensity" : 6,
+		},
+		{
+			// the red on the walls is baked into their vertex colors in the game. there is no red lamp that it comes from.
+			// it is 1 m in front of the wall, so the light reaches the bottom of the door too. the angles keep it off the wall
+			// above the strip, which is dark
+			"name" : "red light on the garage door",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [3.28, 29.499, 3.75],
+			"direction" : [0.905, 0.425, -1],
+			"axis" : [-0.425, 0.905, 0],
+			"size" : [11, 0.08],
+			"color" : [1.0, 0.04, 0.04],
+			"intensity" : 16,
+			"inner_angle" : 40,
+			"outer_angle" : 60,
+		},
+		{
+			"name" : "red light around the corner of the garage",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [9.766, 23.559, 3.75],
+			"direction" : [0.084, 0.996, -1],
+			"axis" : [0.996, -0.084, 0],
+			"size" : [6.52, 0.08],
+			"color" : [1.0, 0.04, 0.04],
+			"intensity" : 11,
+			"inner_angle" : 40,
+			"outer_angle" : 60,
+		},
+		{
+			// the game has no lamp for this. it is painted into the environment map that the paint of all cars reflects:
+			// a rect above the car that is 2.4 x 1.54 at a distance of 1, white on the left and pink on the right.
+			// the paint looks blue-white there, because the game adds it on top of the paint without gamma correction
+			// the garage only tells that the light is there
+			"name" : "light above the car",
+			"match" : [
+				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [0.3, 5.3, 3.6],
+			"direction" : [0, 0, -1],
+			"axis" : [0, 1, 0],
+			"size" : [6.5, 4.2],
+			"color" : [0.78, 0.86, 1.0],
+			"color_end" : [0.92, 0.74, 0.95],
+			"intensity" : 32,
+			"reflection" : 5, // the paint in the game is far more reflective than real paint
+			"reflection_center" : [0.3, 5.3, 0.9],
+		},
+		{
+			"name" : "neon under the car",
+			"match" : [
+				{ "texture" : 6219324335668481499 },
+			],
+			"place" : "neon tubes",
+			"shape" : "rect",
+			"direction" : [0, 0, -1],
+			"color" : [1, 1, 1],
+			"intensity" : 2,
 		},
 	],
 }

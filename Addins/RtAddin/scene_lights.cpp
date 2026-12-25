@@ -11,7 +11,7 @@
 using namespace DirectX;
 using namespace reshade::api;
 
-SceneLights::Lamps SceneLights::find_lamps(const lightdb::LightDef &light, const Mesh &mesh)
+SceneLights::Placements SceneLights::find_placements(const lightdb::LightDef &light, const Mesh &mesh)
 {
 	const uint64_t ib_size = uint64_t(mesh.index_count) * mesh.index_stride;
 
@@ -38,32 +38,129 @@ SceneLights::Lamps SceneLights::find_lamps(const lightdb::LightDef &light, const
 
 	if (!mesh.device->map_buffer_region(mesh.vb, mesh.vb_offset, used_size, map_access::read_only, &ptr))
 		return {};
-	Lamps lamps = light_placement::find_lamps(indices.data(), indices.size(), light.end, [&](uint32_t index) {
+	const auto get_vertex = [&](uint32_t index) {
 		light_placement::Vec3 pos;
 		memcpy(&pos, static_cast<const uint8_t *>(ptr) + size_t(index) * mesh.vertex_stride, sizeof(pos));
 		return pos;
-	});
+	};
+
+	Placements placements;
+	if (light.place == lightdb::Place::CarLamps)
+	{
+		for (const light_placement::Lamp &lamp : light_placement::find_lamps(indices.data(), indices.size(), light.end, get_vertex))
+		{
+			placements.push_back({
+				.pos = lamp.outside,
+				.dir = lamp.direction,
+				.disc_radius = lamp.disc_radius,
+				.glow_pos = lamp.center,
+				// the parts behind the glass can be a bit further away than the glass itself
+				.glow_radius = lamp.radius + 0.2f,
+			});
+		}
+	}
+	else
+	{
+		const float max_gap = 0.05f;
+		for (const light_placement::Rect &rect : light_placement::find_rects(indices.data(), indices.size(), light.direction, max_gap, get_vertex))
+		{
+			placements.push_back({
+				.pos = rect.center,
+				// a rect lies on its object, but the glow of a lamp can face any way
+				.dir = light.shape == lightdb::Shape::Rect ? rect.normal : light.direction,
+				.axis = rect.axis,
+				.half_length = rect.half_length,
+				.half_width = rect.half_width,
+				.disc_radius = rect.half_width,
+			});
+		}
+	}
 	mesh.device->unmap_buffer_region(mesh.vb);
-	return lamps;
+	return placements;
 }
 
-void SceneLights::on_draw(const lightdb::LightDef &light, const mtrldb::DrawKey &key, const Mesh &mesh, const XMMATRIX &wvp)
+void SceneLights::add_draw(const mtrldb::DrawKey &key, const XMMATRIX &wvp, const Mesh &mesh)
 {
-	// the buffers don't have all of their data yet
-	if (key.vb == 0 || key.ib == 0)
-		return;
+	for (const lightdb::LightDef *light : m_matches)
+	{
+		if (light->place == lightdb::Place::Fixed)
+		{
+			m_draws.push_back({
+				.light = *light,
+				.placement = { .pos = light->position, .dir = light->direction, .axis = light->axis },
+				.wvp = wvp,
+			});
+			continue;
+		}
+		// its draws come with on_draw_quad
+		if (light->place == lightdb::Place::NeonTubes)
+			continue;
 
-	const uint64_t id[] = {
-		key.vb, key.ib, mesh.vb_offset, mesh.ib_offset, mesh.index_count, static_cast<uint64_t>(light.end)
-	};
-	const uint64_t mesh_hash = hash::hash(id, sizeof(id));
+		// the buffers don't have all of their data yet
+		if (key.vb == 0 || key.ib == 0)
+			continue;
 
-	auto lamps = m_lamps.find(mesh_hash);
-	if (lamps == m_lamps.end())
-		lamps = m_lamps.emplace(mesh_hash, find_lamps(light, mesh)).first;
+		// everything that find_placements uses
+		struct
+		{
+			uint64_t vb, ib, vb_offset, ib_offset;
+			uint32_t index_count;
+			uint32_t place, end, shape;
+			light_placement::Vec3 direction;
+			uint32_t pad;
+		} const id = {
+			key.vb, key.ib, mesh.vb_offset, mesh.ib_offset, mesh.index_count,
+			static_cast<uint32_t>(light->place), static_cast<uint32_t>(light->end), static_cast<uint32_t>(light->shape), light->direction, 0
+		};
+		static_assert(sizeof(id) == 64, "padding would end up in the hash");
+		const uint64_t hash = hash::hash(&id, sizeof(id));
 
-	if (!lamps->second.empty())
-		m_draws.push_back({ light, &lamps->second, wvp });
+		auto placements = m_placements.find(hash);
+		if (placements == m_placements.end())
+			placements = m_placements.emplace(hash, find_placements(*light, mesh)).first;
+
+		if (!placements->second.empty())
+			m_draws.push_back({ .light = *light, .placements = &placements->second, .wvp = wvp });
+	}
+}
+
+void SceneLights::add_neon_tube(const light_placement::NeonTube &tube)
+{
+	for (const lightdb::LightDef *light : m_matches)
+	{
+		if (light->place != lightdb::Place::NeonTubes)
+			continue;
+
+		// the quads turn with the camera, so only their middle is part of the tube
+		const light_placement::Vec3 axis = light_placement::normalize(tube.ends[1] - tube.ends[0]);
+		const light_placement::Vec3 dir = light->direction - axis * light_placement::dot(axis, light->direction);
+		if (!(light_placement::length(dir) > 1e-3f))
+			continue;
+
+		Draw draw = {
+			.light = *light,
+			.placement = {
+				.pos = (tube.ends[0] + tube.ends[1]) * 0.5f,
+				.dir = light_placement::normalize(dir),
+				.axis = axis,
+				.half_length = 0.5f * light_placement::length(tube.ends[1] - tube.ends[0]),
+				.half_width = tube.half_width,
+			},
+			.is_world = true,
+		};
+
+		// only take over the hue. the brightness is in the db
+		const float max_color = std::max({ tube.color[0], tube.color[1], tube.color[2] });
+		if (!(max_color > 0.0f))
+			continue;
+		for (int i = 0; i < 3; i++)
+		{
+			const float hue = std::pow(tube.color[i] / max_color, 2.2f);
+			draw.light.color[i] *= hue;
+			draw.light.color_end[i] *= hue;
+		}
+		m_draws.push_back(std::move(draw));
+	}
 }
 
 void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radius)
@@ -78,7 +175,7 @@ void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radi
 	m_lights.push_back(light);
 }
 
-void SceneLights::add_lamps(const XMMATRIX &viewproj, float brightness)
+void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 {
 	if (m_draws.empty())
 		return;
@@ -87,44 +184,149 @@ void SceneLights::add_lamps(const XMMATRIX &viewproj, float brightness)
 	for (const Draw &draw : m_draws)
 	{
 		// column vectors, so the translation is in the last column. see bvh_manager::build_tlas
-		const XMMATRIX world = inv_viewproj * draw.wvp;
+		const XMMATRIX world = draw.is_world ? XMMatrixIdentity() : inv_viewproj * draw.wvp;
 		auto transform = [&](const light_placement::Vec3 &v, float w) {
 			const XMVECTOR vec = XMVectorSet(v.x, v.y, v.z, w);
 			return XMVectorSet(
 				XMVectorGetX(XMVector4Dot(world.r[0], vec)), XMVectorGetX(XMVector4Dot(world.r[1], vec)), XMVectorGetX(XMVector4Dot(world.r[2], vec)), 0.0f);
 		};
 
-		for (const light_placement::Lamp &lamp : *draw.lamps)
+		const lightdb::LightDef &def = draw.light;
+		const Placement *const placements = draw.placements ? draw.placements->data() : &draw.placement;
+		const size_t count = draw.placements ? draw.placements->size() : 1;
+
+		for (size_t i = 0; i < count; i++)
 		{
-			// the car always stands on its wheels, so down is -z in its own space too
-			const lightdb::LightDef &def = draw.light;
-			const light_placement::Vec3 down = { lamp.direction.x * cosf(def.down_angle), 0.0f, -sinf(def.down_angle) };
+			const Placement &placement = placements[i];
+
+			light_placement::Vec3 dir = placement.dir;
+			if (def.place == lightdb::Place::CarLamps)
+			{
+				// the car always stands on its wheels, so down is -z in its own space too
+				dir = { placement.dir.x * cosf(def.down_angle), 0.0f, -sinf(def.down_angle) };
+			}
 
 			RtLight light = {};
-			light.type = Light_Lamp;
-			XMStoreFloat3(&light.pos, transform(lamp.outside, 1.0f));
-			XMStoreFloat3(&light.dir, XMVector3Normalize(transform(down, 0.0f)));
-			XMStoreFloat3(&light.glow_pos, transform(lamp.center, 1.0f));
-			light.radius = lamp.disc_radius;
+			light.type = def.shape == lightdb::Shape::Rect ? Light_Rect : Light_Disc;
+			XMStoreFloat3(&light.pos, transform(placement.pos + dir * def.offset, 1.0f));
+			XMStoreFloat3(&light.dir, XMVector3Normalize(transform(dir, 0.0f)));
+			if (light.type == Light_Rect)
+			{
+				XMStoreFloat3(&light.axis, XMVector3Normalize(transform(placement.axis, 0.0f)));
+				light.half_length = def.size[0] > 0.0f ? 0.5f * def.size[0] : placement.half_length;
+				light.half_width = def.size[1] > 0.0f ? 0.5f * def.size[1] : placement.half_width;
+			}
+			else
+			{
+				light.radius = def.size[0] > 0.0f ? 0.5f * def.size[0] : placement.disc_radius;
+			}
 			// if it is not a spot light, every direction is inside of the inner angle
 			light.cos_inner = def.is_spot ? cosf(def.inner_angle) : -1.0f;
 			light.cos_outer = def.is_spot ? cosf(def.outer_angle) : -2.0f;
-			// the parts behind the glass can be a bit further away than the glass itself
-			light.glow_radius = lamp.radius + 0.2f;
-			light.color = { def.color[0] * def.intensity * brightness, def.color[1] * def.intensity * brightness, def.color[2] * def.intensity * brightness };
+
+			XMStoreFloat3(&light.glow_pos, transform(placement.glow_pos, 1.0f));
+			light.glow_radius = placement.glow_radius;
 			light.glow = { def.color[0] * def.glow * brightness, def.color[1] * def.glow * brightness, def.color[2] * def.glow * brightness };
 			light.mirror_glow = def.glow > 0.0f ? def.mirror_glow / def.glow : 0.0f;
 
-			// the game can draw the same glass more than once
+			const float scale = def.intensity * brightness;
+			if (light.type == Light_Rect)
+			{
+				const float half = 0.5f * scale;
+				light.color = { (def.color[0] + def.color_end[0]) * half, (def.color[1] + def.color_end[1]) * half, (def.color[2] + def.color_end[2]) * half };
+				light.glow = { (def.color_end[0] - def.color[0]) * half, (def.color_end[1] - def.color[1]) * half, (def.color_end[2] - def.color[2]) * half };
+				light.mirror_glow = def.reflection;
+				light.mesh_index = def.has_reflection_center ? 1 : 0;
+				if (def.has_reflection_center)
+					XMStoreFloat3(&light.glow_pos, transform(def.reflection_center, 1.0f));
+			}
+			else
+			{
+				light.color = { def.color[0] * scale, def.color[1] * scale, def.color[2] * scale };
+			}
+
+			// the game can draw the same mesh more than once
 			bool exists = false;
 			for (const RtLight &other : m_lights)
 			{
 				const XMVECTOR delta = XMVectorSubtract(XMLoadFloat3(&other.pos), XMLoadFloat3(&light.pos));
-				exists |= other.type == Light_Lamp && XMVectorGetX(XMVector3LengthSq(delta)) < 0.05f * 0.05f;
+				exists |= other.type == light.type && memcmp(&other.color, &light.color, sizeof(light.color)) == 0 &&
+					XMVectorGetX(XMVector3LengthSq(delta)) < 0.05f * 0.05f;
 			}
 			if (!exists)
 				m_lights.push_back(light);
 		}
+	}
+}
+
+SceneLights::MeshBounds SceneLights::find_bounds(device *device, const BlasBuildDesc &geometry)
+{
+	const uint32_t index_stride = geometry.ib.fmt == format::r16_uint ? 2 : 4;
+	const uint32_t index_count = geometry.ib.count;
+
+	// same as in find_placements, this only happens once for each mesh
+	std::vector<uint32_t> indices(index_count);
+	void *ptr = nullptr;
+	if (indices.empty() || !device->map_buffer_region({ geometry.ib.res }, geometry.ib.offset, uint64_t(index_count) * index_stride, map_access::read_only, &ptr))
+		return {};
+	for (uint32_t i = 0; i < index_count; i++)
+		indices[i] = index_stride == 2 ? static_cast<const uint16_t *>(ptr)[i] : static_cast<const uint32_t *>(ptr)[i];
+	device->unmap_buffer_region({ geometry.ib.res });
+
+	const uint64_t last_vertex = *std::max_element(indices.begin(), indices.end());
+	const uint64_t used_size = last_vertex * geometry.vb.stride + sizeof(light_placement::Vec3);
+	if (!device->map_buffer_region({ geometry.vb.res }, geometry.vb.offset, used_size, map_access::read_only, &ptr))
+		return {};
+	std::vector<light_placement::Vec3> vertices(index_count);
+	for (uint32_t i = 0; i < index_count; i++)
+		memcpy(&vertices[i], static_cast<const uint8_t *>(ptr) + size_t(indices[i]) * geometry.vb.stride, sizeof(vertices[i]));
+	device->unmap_buffer_region({ geometry.vb.res });
+
+	light_placement::Vec3 low = vertices[0], high = vertices[0];
+	for (const light_placement::Vec3 &v : vertices)
+	{
+		low = { std::min(low.x, v.x), std::min(low.y, v.y), std::min(low.z, v.z) };
+		high = { std::max(high.x, v.x), std::max(high.y, v.y), std::max(high.z, v.z) };
+	}
+
+	MeshBounds bounds;
+	bounds.center = (low + high) * 0.5f;
+	bounds.radius = 0.5f * light_placement::length(high - low);
+	for (size_t i = 0; i + 2 < vertices.size(); i += 3)
+		bounds.area += 0.5f * light_placement::length(light_placement::cross(vertices[i + 1] - vertices[i], vertices[i + 2] - vertices[i]));
+	return bounds;
+}
+
+void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness)
+{
+	for (const bvh_manager::MeshLight &mesh : meshes)
+	{
+		RtLight light = {};
+		light.type = Light_Mesh;
+		light.color = { mesh.scale * brightness, mesh.scale * brightness, mesh.scale * brightness };
+		light.mesh_index = static_cast<uint32_t>(m_mesh_lights.size());
+
+		const BlasBuildDesc &geometry = mesh.geometry;
+		const uint64_t id[] = {
+			geometry.vb.res, geometry.ib.res, geometry.vb.offset, geometry.ib.offset, geometry.ib.count, geometry.vb.stride, uint64_t(geometry.ib.fmt) };
+		const uint64_t hash = hash::hash(id, sizeof(id));
+		auto bounds = m_mesh_bounds.find(hash);
+		if (bounds == m_mesh_bounds.end())
+			bounds = m_mesh_bounds.emplace(hash, find_bounds(device, geometry)).first;
+		if (!(bounds->second.area > 0.0f))
+			continue;
+
+		// row major with column vectors, and without scale
+		const auto &to_world = mesh.data.toWorld;
+		const light_placement::Vec3 &center = bounds->second.center;
+		const auto transform_row = [&](int row) {
+			return to_world.m[row][0] * center.x + to_world.m[row][1] * center.y + to_world.m[row][2] * center.z + to_world.m[row][3];
+		};
+		light.pos = { transform_row(0), transform_row(1), transform_row(2) };
+		light.radius = bounds->second.radius;
+		light.area = bounds->second.area;
+		m_lights.push_back(light);
+		m_mesh_lights.push_back(mesh.data);
 	}
 }
 
@@ -142,8 +344,11 @@ void SceneLights::free()
 {
 	m_draws.clear();
 	m_lights.clear();
-	m_lamps.clear();
+	m_placements.clear();
+	m_mesh_bounds.clear();
+	m_mesh_lights.clear();
 	m_buffer.free();
+	m_mesh_buffer.free();
 }
 
 resource_view SceneLights::upload(device *device)
@@ -152,4 +357,12 @@ resource_view SceneLights::upload(device *device)
 		return {};
 
 	return m_buffer.upload(device, m_lights.data(), static_cast<uint32_t>(m_lights.size()), sizeof(RtLight));
+}
+
+resource_view SceneLights::upload_mesh_lights(device *device)
+{
+	if (m_mesh_lights.empty())
+		return {};
+
+	return m_mesh_buffer.upload(device, m_mesh_lights.data(), static_cast<uint32_t>(m_mesh_lights.size()), sizeof(RtMeshLight));
 }

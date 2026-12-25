@@ -16,7 +16,8 @@ struct Material
 {
 	DirectX::XMVECTOR diffuse = { 1.0f, 1.0f, 1.0f, 1.0f };
 	DirectX::XMVECTOR specular = { 1.0f, 1.0f, 1.0f, 1.0f };
-	DirectX::XMVECTOR emissive = { 0.0f, 0.0f, 0.0f, 0.0f };
+	DirectX::XMVECTOR emissive = { 0.0f, 0.0f, 0.0f, 1.0f }; // a scales the texture of emissive materials
+	float cast_light = 0.0f; // see MaterialDef
 	float roughness = 0.8f;
 	bool fixed_roughness = false; // the texture doesn't change the roughness
 	float metalness = 0.0f;
@@ -86,6 +87,16 @@ public:
 	std::span<reshade::api::rt_instance_desc> get_instances() { return m_instances_flat; }
 	// DrawDesc::draw_id of every instance in the last tlas
 	const std::vector<uint32_t> &get_instance_draws() const { return m_instance_draws_flat; }
+	// emissive instances in the last tlas that light other surfaces
+	struct MeshLight
+	{
+		RtMeshLight data;
+		BlasBuildDesc geometry;
+		float scale;
+	};
+	const std::vector<MeshLight> &get_mesh_lights() const { return m_mesh_lights; }
+	// without them, the emissive instances are only visible
+	void enable_mesh_lights(bool enable) { m_enable_mesh_lights = enable; }
 	// marks the instances of a draw in the next tlas, 0 for none
 	void set_highlighted_draw(uint32_t draw_id) { m_highlighted_draw = draw_id; }
 public:
@@ -159,6 +170,8 @@ public:
 	std::vector<RtInstanceAttachElem> m_attachments_flat;
 	std::vector<RtInstanceData> m_instance_data_flat;
 	std::vector<uint32_t> m_instance_draws_flat;
+	std::vector<MeshLight> m_mesh_lights;
+	bool m_enable_mesh_lights = true;
 	uint32_t m_highlighted_draw = 0;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;
 
