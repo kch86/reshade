@@ -236,6 +236,9 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 				light.color = { (def.color[0] + def.color_end[0]) * half, (def.color[1] + def.color_end[1]) * half, (def.color[2] + def.color_end[2]) * half };
 				light.glow = { (def.color_end[0] - def.color[0]) * half, (def.color_end[1] - def.color[1]) * half, (def.color_end[2] - def.color[2]) * half };
 				light.mirror_glow = def.reflection;
+				light.mesh_index = def.has_reflection_center ? 1 : 0;
+				if (def.has_reflection_center)
+					XMStoreFloat3(&light.glow_pos, transform(def.reflection_center, 1.0f));
 			}
 			else
 			{

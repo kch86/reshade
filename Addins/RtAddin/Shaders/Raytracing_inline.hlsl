@@ -317,9 +317,11 @@ float3 get_rect_color(RtLight source, float3 pos)
 	return max(source.color + source.glow * clamp(side, -1.0, 1.0), 0.0);
 }
 
-// radiance of the rects that a sharp reflection sees. they are not part of the scene
-float3 get_reflected_rects(RayDesc ray, float hitT)
+// radiance of the rects that a sharp reflection sees. they are not part of the scene.
+// hitT is what the ray hits, or negative. rect_distance is how far away the farthest of the rects is
+float3 get_reflected_rects(RayDesc ray, float hitT, out float rect_distance)
 {
+	rect_distance = 0.0;
 	float3 radiance = 0.0;
 	for (uint i = 0; i < g_constants.lightCount; i++)
 	{
@@ -335,11 +337,14 @@ float3 get_reflected_rects(RayDesc ray, float hitT)
 		if (t <= 0.0 || (hitT >= 0.0 && t > hitT))
 			continue;
 
-		const float3 pos = ray.Origin + ray.Direction * t;
+		float3 pos = ray.Origin + ray.Direction * t;
+		if (source.mesh_index != 0)
+			pos = source.glow_pos - ray.Direction * (dot(source.pos - source.glow_pos, source.dir) / cos_light);
 		const float3 offset = pos - source.pos;
 		if (abs(dot(offset, source.axis)) > source.half_length || abs(dot(offset, cross(source.dir, source.axis))) > source.half_width)
 			continue;
 
+		rect_distance = max(rect_distance, t);
 		radiance += get_rect_color(source, pos) * get_spot_falloff(source, -ray.Direction) * source.mirror_glow / (4.0 * source.half_length * source.half_width);
 	}
 	return radiance;
@@ -466,11 +471,6 @@ bool light_is_visible(RayDesc ray, Surface surface, RtLight light, LightPoint li
 	return trace_ray_occlusion_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest).hitT < 0.0;
 }
 
-// quick estimate of how much a light adds to a surface without shadows. it only decides how often a light gets picked, so it
-// doesn't have to be exact, but it must not be 0 for a light that reaches the surface
-float estimate_light(RtLight source, Material mtrl, Surface surface, float3 V, float2 reflectances, bool has_highlight)
-{
-	const float3 N = surface.shading_normal;
 // close to a lamp, it would get almost all of the samples even where something blocks it, and the rare samples of the other
 // lights would show up as specks. this leaves enough samples for them. anything brighter than this is close to white anyway
 float get_max_light_weight()
@@ -478,6 +478,11 @@ float get_max_light_weight()
 	return 4.0 * max(g_constants.sunIntensity, 1.0);
 }
 
+// quick estimate of how much a light adds to a surface without shadows. it only decides how often a light gets picked, so it
+// doesn't have to be exact, but it must not be 0 for a light that reaches the surface
+float estimate_light(RtLight source, Material mtrl, Surface surface, float3 V, float2 reflectances, bool has_highlight)
+{
+	const float3 N = surface.shading_normal;
 
 	// the lamps are right behind this glass, and most of their light goes straight through it
 	if (source.glow_radius > 0.0 && mtrl.type == Material_Headlight)
@@ -822,11 +827,47 @@ struct PathResult
 	bool is_specular;	// lobe that hitT belongs to
 };
 
+// reflection of the rects in the first surface. they are far brighter than anything else in the reflection, and paint and
+// glass reflect only a few percent. picking the reflection at random would be very noisy, so this always adds it
+float3 get_primary_reflection(RayDesc ray, ShadeRayResult primary, inout Rng rng)
+{
+	const Material mtrl = primary.mtrl;
+	if (mtrl.roughness >= MESH_LIGHT_MIN_ROUGHNESS || mtrl.type == Material_Standard_Additive)
+		return 0.0;
+
+	const float3 V = -ray.Direction;
+	float3 weight;
+	if (mtrl.type == Material_Glass || mtrl.type == Material_Headlight)
+	{
+		const float eta = 1.00029 / 1.55; // air to glass, same as in path_trace
+		weight = f_dialectric(eta, abs(dot(primary.surface.shading_normal, V)));
+		ray.Direction = reflect(-V, primary.surface.shading_normal);
+	}
+	else
+	{
+		const SpecularRay specular = get_specular_ray_vndf_ggx(rng.gen(), mtrl, primary.surface.shading_normal, V);
+		weight = specular.weight;
+		ray.Direction = specular.dir;
+	}
+	ray.Origin = get_ray_origin_offset(ray, primary.surface);
+
+	float rect_distance;
+	const float3 radiance = get_reflected_rects(ray, -1.0, rect_distance);
+	if (!any(radiance > 0.0))
+		return 0.0;
+
+	// this ray is only needed for the few pixels that see one
+	ray.TMax = rect_distance;
+	const bool is_blocked = trace_ray_occlusion_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest).hitT >= 0.0;
+	return is_blocked ? 0.0 : weight * radiance;
+}
+
 PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 {
 	PathResult result;
 	result.diffuse = primaryShade.shade.diffuse_radiance;
 	result.specular = primaryShade.shade.specular_radiance;
+	result.specular += get_primary_reflection(ray, primaryShade, rng);
 	result.hitT = 0.0;
 	result.is_specular = false;
 
@@ -914,7 +955,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			is_sharp = is_sharp && is_specular && shade.mtrl.roughness < 0.3;
 			sees_lamp_glow = sees_lamp_glow && is_sharp;
 			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
-			sees_rects = sees_mesh_lights;
+			// get_primary_reflection has them for the first surface
+			sees_rects = sees_mesh_lights && vertex > 1;
 		}
 
 		Visitor::rng = rng;
@@ -928,7 +970,10 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		}
 
 		if (sees_rects)
-			total_radiance += throughput * get_reflected_rects(ray, hit.hitT);
+		{
+			float rect_distance;
+			total_radiance += throughput * get_reflected_rects(ray, hit.hitT, rect_distance);
+		}
 
 		if (hit.hitT < 0.0)
 		{
