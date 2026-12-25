@@ -175,6 +175,7 @@
     <ClCompile Include="camera.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="hash.cpp" />
+    <ClCompile Include="game_material_table.cpp" />
     <ClCompile Include="materialdb.cpp" />
     <ClCompile Include="lightdb.cpp" />
     <ClCompile Include="light_tiles.cpp" />
@@ -199,6 +200,7 @@
     <ClInclude Include="hash.h" />
     <ClInclude Include="instance_matching.h" />
     <ClInclude Include="game_material.h" />
+    <ClInclude Include="game_material_table.h" />
     <ClInclude Include="materialdb.h" />
     <ClInclude Include="db_json.h" />
     <ClInclude Include="light_placement.h" />
