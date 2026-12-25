@@ -521,6 +521,11 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	mtrl.type = material->type;
 	mtrl.metalness = material->metalness;
 	mtrl.coat_roughness = material->coat_roughness;
+	if (material->scale_coat_by_paint && frame.has_mtrl_constants)
+	{
+		if (const game_material_table::Material *game_material = game_material_table::find_material(frame.mtrl_constants))
+			mtrl.coat_roughness = std::min(mtrl.coat_roughness * game_material->coat_scale, 1.0f);
+	}
 	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
 	mtrl.cast_light = material->cast_light;
 	if (material->roughness)

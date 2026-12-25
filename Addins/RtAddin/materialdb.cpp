@@ -120,7 +120,7 @@ namespace mtrldb
 
 		void add_material(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "detect_metal", "emission", "cast_light" });
+			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "scale_coat_by_paint", "detect_metal", "emission", "cast_light" });
 
 			MaterialDef material;
 			material.name = get_string(json, "name");
@@ -130,6 +130,12 @@ namespace mtrldb
 				if (!value->IsBool())
 					throw std::runtime_error("\"glass_from_blend\" has to be true or false");
 				material.glass_from_blend = value->GetBool();
+			}
+			if (const Json *value = find_member(json, "scale_coat_by_paint"))
+			{
+				if (!value->IsBool())
+					throw std::runtime_error("\"scale_coat_by_paint\" has to be true or false");
+				material.scale_coat_by_paint = value->GetBool();
 			}
 			if (const Json *value = find_member(json, "detect_metal"))
 			{
@@ -302,6 +308,8 @@ namespace mtrldb
 			text += line + "]," + line + "\"type\" : \"" + type_name + "\",";
 			if (material.glass_from_blend)
 				text += line + "\"glass_from_blend\" : true,";
+			if (material.scale_coat_by_paint)
+				text += line + "\"scale_coat_by_paint\" : true,";
 			if (material.detect_metal)
 				text += line + "\"detect_metal\" : true,";
 			auto add_number = [&](const char *name, float value) {

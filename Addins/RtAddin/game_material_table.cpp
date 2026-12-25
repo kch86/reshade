@@ -2,9 +2,12 @@
 
 #include <reshade.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <iterator>
+#include <string_view>
 #include <unordered_map>
 
 #include "hash.h"
@@ -41,7 +44,12 @@ namespace game_material_table
 		static_assert(sizeof(Entry) == 28 + 28 * sizeof(float));
 		static_assert(sizeof(Entry) <= s_entry_size);
 
-		std::unordered_map<uint64_t, std::vector<std::string>> s_names;
+		// the glossiest of the regular paints. all others are relative to it
+		constexpr std::string_view s_reference_paint = "REGPAINTORANGE";
+		// a few paints reflect next to nothing, but none of them is matte
+		constexpr float s_max_coat_scale = 2.4f;
+
+		std::unordered_map<uint64_t, Material> s_materials;
 
 		uint64_t get_hash(mtrldb::MaterialConstants constants)
 		{
@@ -89,11 +97,45 @@ namespace game_material_table
 			constants.values[3][0] = entry.env_power;
 			return constants;
 		}
+
+		bool is_paint(std::string_view name)
+		{
+			return name.find("PAINT") != name.npos || name.find("PEARL") != name.npos;
+		}
+
+		// how much of the environment map the game reflects
+		float get_reflection_strength(const Entry &entry, float n_dot_v)
+		{
+			const float fade = powf(n_dot_v, entry.env_power);
+			const float luminance[3] = { 0.2126f, 0.7152f, 0.0722f };
+			float env = 0.0f;
+			for (int i = 0; i < 3; i++)
+			{
+				const float env_min = entry.env_min.level * entry.env_min.rgb[i];
+				const float env_max = entry.env_max.level * entry.env_max.rgb[i];
+				env += luminance[i] * (env_min + (env_max - env_min) * fade);
+			}
+			return env * std::max(entry.alpha_min + (entry.alpha_max - entry.alpha_min) * n_dot_v, 0.0f);
+		}
+
+		// the game can't blur its reflections, so its less glossy paints only reflect less. this makes them rougher instead
+		float get_coat_scale(const Entry &entry, const Entry &reference)
+		{
+			// away from the center, because many paints reflect nothing where they face the camera
+			const float angles[] = { 0.5f, 0.05f };
+			float scale = 0.0f;
+			for (const float n_dot_v : angles)
+			{
+				const float strength = std::max(get_reflection_strength(entry, n_dot_v), 0.0001f);
+				scale += get_reflection_strength(reference, n_dot_v) / strength / float(std::size(angles));
+			}
+			return std::min(scale, s_max_coat_scale);
+		}
 	}
 
 	bool load(const std::string &file)
 	{
-		s_names.clear();
+		s_materials.clear();
 
 		std::ifstream stream(file, std::ios::binary);
 		if (!stream)
@@ -104,7 +146,7 @@ namespace game_material_table
 		stream.seekg(s_table_offset);
 
 		// there is no known number of entries, the table ends where the names do
-		size_t count = 0;
+		std::vector<Entry> entries;
 		char data[s_entry_size];
 		while (stream.read(data, sizeof(data)))
 		{
@@ -112,18 +154,25 @@ namespace game_material_table
 			memcpy(&entry, data, sizeof(entry));
 			if (!is_valid(entry))
 				break;
-			s_names[get_hash(get_constants(entry))].push_back(entry.name);
-			count++;
+			entries.push_back(entry);
 		}
 
-		reshade::log_message(3, ("read " + std::to_string(count) + " materials of the game from " + file).c_str());
-		return count != 0;
+		const auto reference = std::find_if(entries.begin(), entries.end(), [](const Entry &entry) { return entry.name == s_reference_paint; });
+		for (const Entry &entry : entries)
+		{
+			Material &material = s_materials[get_hash(get_constants(entry))];
+			material.names.push_back(entry.name);
+			if (reference != entries.end() && is_paint(entry.name))
+				material.coat_scale = get_coat_scale(entry, *reference);
+		}
+
+		reshade::log_message(3, ("read " + std::to_string(entries.size()) + " materials of the game from " + file).c_str());
+		return !entries.empty();
 	}
 
-	const std::vector<std::string> &find_names(const mtrldb::MaterialConstants &constants)
+	const Material *find_material(const mtrldb::MaterialConstants &constants)
 	{
-		static const std::vector<std::string> s_none;
-		const auto iter = s_names.find(get_hash(constants));
-		return iter != s_names.end() ? iter->second : s_none;
+		const auto iter = s_materials.find(get_hash(constants));
+		return iter != s_materials.end() ? &iter->second : nullptr;
 	}
 }

@@ -409,17 +409,17 @@ void MaterialEditor::draw_selection()
 
 	if (info.key.constants != 0)
 	{
-		const std::vector<std::string> &names = game_material_table::find_names(info.constants);
-		ImGui::Text("game material: %s", names.empty() ? "unknown" : names[0].c_str());
-		if (names.size() > 1)
+		const game_material_table::Material *game_material = game_material_table::find_material(info.constants);
+		ImGui::Text("game material: %s", game_material ? game_material->names[0].c_str() : "unknown");
+		if (game_material && game_material->names.size() > 1)
 		{
 			ImGui::SameLine();
-			ImGui::Text("(or %u others)", uint32_t(names.size() - 1));
+			ImGui::Text("(or %u others)", uint32_t(game_material->names.size() - 1));
 			if (ImGui::IsItemHovered())
 			{
 				// the game has the same values for all of them
 				std::string text;
-				for (const std::string &name : names)
+				for (const std::string &name : game_material->names)
 					text += name + "\n";
 				ImGui::SetTooltip("%s", text.c_str());
 			}
@@ -473,6 +473,7 @@ void MaterialEditor::draw_selection()
 		changed |= ImGui::SliderFloat("Entry Metalness", &edited.metalness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		changed |= draw_roughness("Entry Roughness", edited.roughness);
 		changed |= ImGui::SliderFloat("Entry Coat Roughness", &edited.coat_roughness, 0.0f, 1.0f, edited.coat_roughness > 0.0f ? "%.2f" : "no clear coat", ImGuiSliderFlags_AlwaysClamp);
+		changed |= ImGui::Checkbox("Scale Coat By Paint", &edited.scale_coat_by_paint);
 		changed |= ImGui::Checkbox("Detect Metal", &edited.detect_metal);
 		if (edited.type == Material_Emissive || edited.type == Material_Standard_Additive)
 			changed |= ImGui::DragFloat("Entry Emission", &edited.emission, 0.02f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
