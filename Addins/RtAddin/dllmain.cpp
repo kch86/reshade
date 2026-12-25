@@ -341,8 +341,8 @@ namespace
 	bool s_ui_render_before_ui = true;
 	bool s_ui_furnace = false;
 	bool s_ui_local_lights = true;
-	bool s_ui_random_lights = false;
-	int s_ui_light_candidates = 8;
+	bool s_ui_random_lights = true;
+	int s_ui_light_candidates = 4;
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
 	bool s_ui_tone_map = true;
