@@ -76,7 +76,7 @@
 			"glass_from_blend" : true,
 			"detect_metal" : true, // rims and wheel bolts
 			"metalness" : 0.5,
-			"coat_roughness" : 0.05,
+			"coat_roughness" : 0.083,
 			"scale_coat_by_paint" : true,
 		},
 		{
