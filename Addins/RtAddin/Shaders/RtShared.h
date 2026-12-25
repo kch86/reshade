@@ -219,7 +219,8 @@ struct RtConstants
 {
 	float4x4 viewMatrix;
 
-	float4 viewPos;
+	float3 viewPos;
+	float dimLight; // light that is darker than this only gets a shadow ray some of the time
 
 	uint debugView; // DebugViewEnum. sizeof does not work on enums in hlsl
 	uint pathCount;

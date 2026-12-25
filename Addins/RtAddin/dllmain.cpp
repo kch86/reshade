@@ -343,6 +343,7 @@ namespace
 	bool s_ui_light_tiles = true; // same
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	int s_ui_light_candidates = 4;
+	float s_ui_dim_light = 0.02f; // on the screen, where 1 is white
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
 	bool s_ui_tone_map = true;
@@ -2327,7 +2328,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 
 	RtConstants cb = {};
 	cb.viewMatrix = getViewMatrix();
-	cb.viewPos = getViewPos();
+	XMStoreFloat3(&cb.viewPos, getViewPos());
+	// the limit is for the brightness on the screen
+	cb.dimLight = s_ui_dim_light / exp2f(s_ui_exposure);
 	cb.debugView = (DebugViewEnum)s_ui_show_debug;
 	cb.debugChannel = s_ui_debug_channel;
 	cb.transparentEnable = s_ui_transparent_enable;
@@ -2441,7 +2444,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		.cmd_list = s_d3d12cmdlist,
 		.tlas = tlas_srv,
 		.inv_viewproj = cb.viewMatrix,
-		.view_pos = cb.viewPos,
+		.view_pos = getViewPos(),
 		.width = width,
 		.height = height,
 		.instance_draws = s_bvh_manager.get_instance_draws(),
@@ -2716,6 +2719,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	const int max_candidates = s_ui_random_lights ? 32 : 8;
 	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
 	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
+	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 	if (lights_changed)
 	{
 		// the old light would take seconds to fade out of the history

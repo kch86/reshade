@@ -181,12 +181,12 @@ struct ShadeRayResult
 	uint visible_light; // see sample_lights
 };
 
-ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, uint4 likely_lights, inout Rng rng)
+ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, uint4 likely_lights, float3 throughput, inout Rng rng)
 {
 	const float3 to_view = normalize(ray.Origin - surface.pos);
 
 	uint visible_light;
-	Shade shade = sample_lights(ray, mtrl, surface, to_view, light_candidates, likely_lights, visible_light, rng);
+	Shade shade = sample_lights(ray, mtrl, surface, to_view, light_candidates, likely_lights, throughput, visible_light, rng);
 
 	// the bounces need these even if there is no light
 	const float n_dot_v = saturate(dot(surface.shading_normal, to_view));
@@ -211,7 +211,7 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, uint4 likely_lights, inout Rng
 	Surface surface;
 	fetchMaterialAndSurface(ray, hit, mtrl, surface);
 
-	return shade_ray(ray, hit, mtrl, surface, MAX_LIGHT_CANDIDATES, likely_lights, rng);
+	return shade_ray(ray, hit, mtrl, surface, MAX_LIGHT_CANDIDATES, likely_lights, 1.0, rng);
 }
 
 float3 get_sky(float3 dir)
@@ -453,7 +453,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		// blur it instead. mirror-like bounces keep path_roughness low, so highlights in reflections stay sharp
 		shade.mtrl.roughness = max(shade.mtrl.roughness, min(path_roughness, PATH_REGULARIZATION_ROUGHNESS));
 
-		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, rng);
+		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, throughput, rng);
 
 		//shade = shade_ray(ray, hit, rng);
 		// the light of glow quads comes from the light db. paths from rough surfaces would add it again, as noise
@@ -561,7 +561,7 @@ float3 trace_transparent(RayDesc ray, ShadeRayResult primaryShade, bool is_refle
 				//WIP... good? bad?
 				shade.mtrl.metalness = 1.0;
 			}
-			ShadeRayResult shade_local = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, rng);
+			ShadeRayResult shade_local = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, 1.0, rng);
 
 			// need better ambient estimate....
 			const float3 ambient = 0.5 * shade.mtrl.base_color * ambient_brdf(shade.mtrl, shade.surface.shading_normal, V);
@@ -663,7 +663,7 @@ void trace_pixel(uint2 tid)
 	uint width, height;
 	g_rtOutput.GetDimensions(width, height);
 
-	float3 rayorigin = g_constants.viewPos.xyz;
+	float3 rayorigin = g_constants.viewPos;
 	float3 raydir = 0.0;
 	{
 		//get far end of the ray
@@ -809,7 +809,7 @@ void trace_pixel(uint2 tid)
 
 				float3 transparent = 0.0;
 
-				shade = shade_ray(trans_ray, trans_hit, shade.mtrl, shade.surface, MAX_LIGHT_CANDIDATES, 0, rng);
+				shade = shade_ray(trans_ray, trans_hit, shade.mtrl, shade.surface, MAX_LIGHT_CANDIDATES, 0, 1.0, rng);
 				transparent += shade.radiance;
 				transparent += trace_transparent(trans_ray, shade, true, 2, rng);
 				transparent += trace_transparent(trans_ray, shade, false, 2, rng);

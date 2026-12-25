@@ -590,7 +590,8 @@ void add_random_lights(inout LightReservoir reservoir, float2 light_random, floa
 // a reservoir streams a few candidates and keeps one of them (resampled importance sampling). on average, this adds up to
 // all lights.
 // likely_lights: see add_random_lights, 0 if they are not known. visible_light is the light that was found, or NO_LIGHT
-Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint candidate_count, uint4 likely_lights, out uint visible_light, inout Rng rng)
+// throughput: how much of the light from the surface gets to the camera
+Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint candidate_count, uint4 likely_lights, float3 throughput, out uint visible_light, inout Rng rng)
 {
 	visible_light = NO_LIGHT;
 
@@ -613,13 +614,23 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 	add_estimated_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, min(candidate_count, MAX_LIGHT_CANDIDATES));
 #endif
 
-	// the point has to be the same as in the reservoir, it is part of the weight
 	Shade shade = reservoir.shade;
-	float scale = 0.0;
-	if (reservoir.target > 0.0 && light_is_visible(ray, surface, g_lights[reservoir.light], get_light_point(g_lights[reservoir.light], light_random, surface.pos)))
+	float scale = reservoir.target > 0.0 ? reservoir.total_weight / reservoir.target : 0.0;
+
+	// a lot of the light is too dim to be worth a shadow ray, most of all from the bounces. below the limit, only some of it
+	// gets one, and counts for more instead. this keeps the average
+	const float brightness = get_luminance(throughput * (shade.diffuse_radiance + shade.specular_radiance)) * scale;
+	const float trace_chance = brightness < g_constants.dimLight ? brightness / g_constants.dimLight : 1.0;
+
+	// the point has to be the same as in the reservoir, it is part of the weight
+	if (scale > 0.0 && rng.gen().x < trace_chance && light_is_visible(ray, surface, g_lights[reservoir.light], get_light_point(g_lights[reservoir.light], light_random, surface.pos)))
 	{
-		scale = reservoir.total_weight / reservoir.target;
+		scale /= trace_chance;
 		visible_light = reservoir.light;
+	}
+	else
+	{
+		scale = 0.0;
 	}
 	shade.diffuse_radiance *= scale;
 	shade.specular_radiance *= scale;
