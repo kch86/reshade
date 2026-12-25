@@ -304,6 +304,13 @@ LightPoint get_light_point(RtLight source, float2 random, float3 pos)
 	return result;
 }
 
+// the light of a car lamp leaves the reflector as a beam, so it doesn't reach the parts of the car right next to the glass.
+// they would be extremely bright and noisy otherwise
+float get_lamp_fade(RtLight source, float3 pos)
+{
+	return source.glow_radius > 0.0 ? smoothstep(0.3, 0.8, distance(source.pos, pos)) : 1.0;
+}
+
 float3 get_rect_color(RtLight source, float3 pos)
 {
 	const float side = dot(pos - source.pos, cross(source.dir, source.axis)) / source.half_width;
@@ -372,7 +379,7 @@ Light get_light(RtLight source, LightPoint light_point, float3 pos)
 	}
 
 	const float cos_light = saturate(dot(-light.sample_dir, source.dir));
-	light.color = source.color * get_spot_falloff(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
+	light.color = source.color * get_lamp_fade(source, pos) * get_spot_falloff(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
 
 	if (source.type == Light_Rect)
 	{
@@ -464,6 +471,13 @@ bool light_is_visible(RayDesc ray, Surface surface, RtLight light, LightPoint li
 float estimate_light(RtLight source, Material mtrl, Surface surface, float3 V, float2 reflectances, bool has_highlight)
 {
 	const float3 N = surface.shading_normal;
+// close to a lamp, it would get almost all of the samples even where something blocks it, and the rare samples of the other
+// lights would show up as specks. this leaves enough samples for them. anything brighter than this is close to white anyway
+float get_max_light_weight()
+{
+	return 4.0 * max(g_constants.sunIntensity, 1.0);
+}
+
 
 	// the lamps are right behind this glass, and most of their light goes straight through it
 	if (source.glow_radius > 0.0 && mtrl.type == Material_Headlight)
@@ -497,7 +511,7 @@ float estimate_light(RtLight source, Material mtrl, Surface surface, float3 V, f
 			if (cos_light < source.cos_outer - 1.5 * max_sine)
 				return 0.0;
 			// the other points of the light can be at better angles than its center
-			irradiance *= max(saturate(cos_light) * get_spot_falloff(source, -L), 0.02 + 0.5 * size);
+			irradiance *= max(saturate(cos_light) * get_spot_falloff(source, -L), 0.02 + 0.5 * size) * get_lamp_fade(source, surface.pos);
 		}
 	}
 	// all of it is below the surface
@@ -507,14 +521,15 @@ float estimate_light(RtLight source, Material mtrl, Surface surface, float3 V, f
 	irradiance *= saturate((n_dot_l + size) / (1.0 + size)) + 0.01;
 
 	float reflected = reflectances.x / M_PI;
-	if (has_highlight)
+	// the highlights of rough surfaces are too wide to matter here
+	if (has_highlight && mtrl.roughness < 0.6)
 	{
 		// ggx, blurred by the size of the light
 		const float n_dot_h = saturate(dot(N, normalize(L + V)));
 		const float alpha2 = saturate(pow2(pow2(mtrl.roughness)) + 0.25 * size * size);
 		reflected += reflectances.y * 0.25 * alpha2 / (M_PI * pow2(n_dot_h * n_dot_h * (alpha2 - 1.0) + 1.0));
 	}
-	return irradiance * reflected;
+	return min(irradiance * reflected, get_max_light_weight());
 }
 
 // smooth surfaces reflect the visible shape of these lights already, see sees_mesh_lights. random points would only add noise
@@ -603,13 +618,14 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 		if (!(luminance > 0.0))
 			continue;
 
-		const float weight = luminance * count * total_weight / (weights[c] * candidate_count);
+		const float target = min(luminance, get_max_light_weight());
+		const float weight = target * count * total_weight / (weights[c] * candidate_count);
 		total_candidate_weight += weight;
 		const float probability = weight / total_candidate_weight;
 		if (random < probability)
 		{
 			chosen = candidates[c];
-			chosen_weight = luminance;
+			chosen_weight = target;
 			chosen_shade = shade;
 			random /= probability;
 		}
