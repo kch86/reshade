@@ -235,7 +235,7 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	const float4 normal_roughness = g_normalRoughness[index];
 	const float3 normal = decode_normal(normal_roughness.xy);
 	const float roughness = normal_roughness.z;
-	const bool see_through = normal_roughness.a > 0.5;
+	const bool see_through = is_see_through(normal_roughness.a);
 
 	const float hit_distance = g_hitDistance[index];
 	const float dist = hit_distance < 0.0 ? BACKGROUND_DISTANCE : hit_distance;
@@ -293,7 +293,7 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 		for (uint i = 0; i < 9; i++)
 		{
 			const int2 p = clamp(int2(index) + int2(i % 3, i / 3) - 1, 0, int2(width, height) - 1);
-			share_edges = share_edges && !is_moving(g_motion[p], g_normalRoughness[p].a > 0.5);
+			share_edges = share_edges && !is_moving(g_motion[p], is_see_through(g_normalRoughness[p].a));
 		}
 	}
 
