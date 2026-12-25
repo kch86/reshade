@@ -188,6 +188,12 @@ MaterialType fetchVertexMtrl(RtInstanceAttachments att, uint3 indices, float2 ba
 	return (MaterialType)mtrl;
 }
 
+// geometry without normals gets all of its lighting from the vertex colors. for everything else, the game doesn't use them
+bool has_baked_color(RtInstanceAttachments att)
+{
+	return att.col.id != 0x7FFFFFFF && att.norm.id == 0x7FFFFFFF;
+}
+
 Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries)
 {
 	RtInstanceData data = g_instance_data_buffer[instance_id];
@@ -231,12 +237,28 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	if (data.mtrl == Material_Emissive)
 	{
 		float3 glow = combined_base * data.emissive.a;
-		if (att.col.id != 0x7FFFFFFF)
+		if (has_baked_color(att))
 		{
 			// nothing lights it, so the vertex colors are not baked light here but part of its color. the game doubles them
 			glow *= pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
 		}
 		emissive += glow;
+	}
+
+	if (!is_opaque && data.mtrl != Material_Glass && data.mtrl != Material_Headlight && has_baked_color(att))
+	{
+		// smoke and glow quads fade out with their vertex colors
+		opacity *= saturate(2.0 * fetchVertexColor(att, indices, baries).a);
+	}
+
+	// additive surfaces add their color to what is behind them and reflect nothing
+	if (data.mtrl == Material_Standard_Additive)
+	{
+		float3 glow = combined_base;
+		if (has_baked_color(att))
+			glow *= pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
+		emissive += glow;
+		combined_base = 0.0;
 	}
 
 	Material mtrl;

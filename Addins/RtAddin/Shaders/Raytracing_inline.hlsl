@@ -585,7 +585,8 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 	}
 
 	Shade chosen_shade = (Shade)0;
-	if (!(total_weight > 0.0))
+	// additive surfaces only glow
+	if (!(total_weight > 0.0) || mtrl.type == Material_Standard_Additive)
 		return chosen_shade;
 
 	uint chosen = 0;
@@ -879,8 +880,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		}
 		else if (shade.mtrl.type == Material_Standard_Additive)
 		{
-			reflect_pdf = get_luminance(shade.mtrl.base_color);
-			is_transmission = rng.gen().x > reflect_pdf;
+			// it only glows, everything behind it stays visible
+			reflect_pdf = 0.0;
+			is_transmission = true;
 		}
 
 		if (is_transmission)
@@ -900,7 +902,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 			sees_lamp_glow = is_sharp && (sees_lamp_glow || shade.mtrl.type == Material_Headlight);
 
-			if (shade.mtrl.type == Material_Headlight && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
+			if ((shade.mtrl.type == Material_Headlight || shade.mtrl.type == Material_Standard_Additive) && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
 				path_count++;
 		}
 		else
