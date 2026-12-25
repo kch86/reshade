@@ -15,8 +15,10 @@ namespace game_material_table
 	struct Material
 	{
 		std::vector<std::string> names; // some materials have the same values
-		// how much rougher the clear coat is than that of the glossiest paint. 1 if this isn't a paint
-		float coat_scale = 1.0f;
+		bool is_paint = false;
+		// only for paints
+		float roughness = 0.0f; // of the metal flakes
+		float coat_scale = 1.0f; // how much rougher the clear coat is than that of the glossiest regular paint
 	};
 
 	// null if there is no material with these constants

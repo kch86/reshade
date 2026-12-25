@@ -10,6 +10,7 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "game_material.h"
 #include "hash.h"
 
 namespace game_material_table
@@ -160,10 +161,15 @@ namespace game_material_table
 		const auto reference = std::find_if(entries.begin(), entries.end(), [](const Entry &entry) { return entry.name == s_reference_paint; });
 		for (const Entry &entry : entries)
 		{
-			Material &material = s_materials[get_hash(get_constants(entry))];
+			const mtrldb::MaterialConstants constants = get_constants(entry);
+			Material &material = s_materials[get_hash(constants)];
 			material.names.push_back(entry.name);
 			if (reference != entries.end() && is_paint(entry.name))
+			{
+				material.is_paint = true;
+				material.roughness = game_material::get_roughness(constants.values[2][0]);
 				material.coat_scale = get_coat_scale(entry, *reference);
+			}
 		}
 
 		reshade::log_message(3, ("read " + std::to_string(entries.size()) + " materials of the game from " + file).c_str());
