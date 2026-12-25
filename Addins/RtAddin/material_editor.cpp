@@ -450,9 +450,10 @@ void MaterialEditor::draw_selection()
 		changed |= ImGui::Checkbox("Glass From Blend", &edited.glass_from_blend);
 		changed |= ImGui::SliderFloat("Entry Metalness", &edited.metalness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		changed |= draw_roughness("Entry Roughness", edited.roughness);
+		if (edited.type == Material_Emissive || edited.type == Material_Standard_Additive)
+			changed |= ImGui::DragFloat("Entry Emission", &edited.emission, 0.02f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		if (edited.type == Material_Emissive)
 		{
-			changed |= ImGui::DragFloat("Entry Emission", &edited.emission, 0.02f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 			changed |= ImGui::DragFloat("Entry Cast Light", &edited.cast_light, 0.5f, 0.0f, 10000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
 		}
 		if (changed)

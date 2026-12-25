@@ -254,7 +254,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	// additive surfaces add their color to what is behind them and reflect nothing
 	if (data.mtrl == Material_Standard_Additive)
 	{
-		float3 glow = combined_base;
+		float3 glow = combined_base * data.emissive.a;
 		if (has_baked_color(att))
 			glow *= pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
 		emissive += glow;
