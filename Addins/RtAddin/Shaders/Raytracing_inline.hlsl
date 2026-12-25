@@ -219,15 +219,6 @@ float3 get_sky(float3 dir)
 // highest roughness that a rough bounce can force onto the surfaces that follow it
 #define PATH_REGULARIZATION_ROUGHNESS 0.5
 
-// limit for the highlights that a single path brings back from a bounce, relative to a white surface in the sun.
-// a rough surface rarely finds the highlight of a mirror-like one, and each time shows up as a white speck
-#define MAX_INDIRECT_HIGHLIGHT 0.5
-// same for the light of glow quads in reflections
-#define MAX_INDIRECT_GLOW 0.1
-
-// same for all of the light of a bounce. surfaces right next to a lamp are extremely bright, but paths rarely find them
-#define MAX_INDIRECT_LIGHT 2.0
-
 // how often a path can go through the glass of a light without using up one of its bounces. it needs one to get to the
 // reflector and one to get out again, otherwise it ends inside of the light and the reflector is black
 #define MAX_FREE_GLASS_PASSES 2
@@ -477,10 +468,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			float rect_distance;
 			Material mtrl = shade.mtrl;
 			mtrl.reflects_env = sees_env;
-			float3 reflection = throughput * get_reflected_rects(ray, mtrl, hit.hitT, false, rect_distance);
-			// few paths find them after a bounce, so they are limited like the highlights
-			reflection *= min(1.0, MAX_INDIRECT_HIGHLIGHT / max(get_luminance(reflection), 1e-6));
-			total_radiance += reflection;
+			total_radiance += throughput * get_reflected_rects(ray, mtrl, hit.hitT, false, rect_distance);
 		}
 
 		if (hit.hitT < 0.0)
@@ -504,26 +492,12 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		// the light of glow quads comes from the light db. paths from rough surfaces would add it again, as noise
 		const bool has_other_light = shade.mtrl.is_mesh_light || shade.mtrl.type == Material_Standard_Additive;
 		if (sees_mesh_lights || !has_other_light)
-		{
-			float3 emission = throughput * shade.mtrl.emissive;
-			// glossy floors rarely find small lamps, and those pixels would be very bright
-			// glow quads are far larger than the lamp in them, so a reflection of them has too much light
-			if (!is_straight)
-			{
-				const float limit = shade.mtrl.type == Material_Standard_Additive ? MAX_INDIRECT_GLOW : MAX_INDIRECT_HIGHLIGHT;
-				emission *= min(1.0, limit / max(get_luminance(emission), 1e-6));
-			}
-			total_radiance += emission;
-		}
+			total_radiance += throughput * shade.mtrl.emissive;
 		if (sees_lamp_glow && shade.mtrl.type != Material_Headlight)
 			total_radiance += throughput * get_lamp_glow(shade.mtrl, shade.surface, -ray.Direction);
 
 		bounce_boost += g_constants.bounceBoost * vertex;
-		float3 highlight = throughput * shade.shade.specular_radiance;
-		highlight *= min(1.0, MAX_INDIRECT_HIGHLIGHT * max(g_constants.sunIntensity, 1.0) / max(get_luminance(highlight), 1e-6));
-		float3 bounce_light = (throughput * shade.shade.diffuse_radiance + highlight) * bounce_boost;
-		bounce_light *= min(1.0, MAX_INDIRECT_LIGHT * max(g_constants.sunIntensity, 1.0) / max(get_luminance(bounce_light), 1e-6));
-		total_radiance += bounce_light;
+		total_radiance += throughput * (shade.shade.diffuse_radiance + shade.shade.specular_radiance) * bounce_boost;
 
 		// russian roulette. if expected lum is low, randomly kill
 		// even though not all paths take this, it does help perf
