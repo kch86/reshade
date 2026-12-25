@@ -323,7 +323,10 @@ void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager:
 		light.radius = bounds->second.radius;
 		light.area = bounds->second.area;
 		m_lights.push_back(light);
-		m_mesh_lights.push_back(mesh.data);
+
+		RtMeshLight data = mesh.data;
+		data.first_triangle = m_mesh_lights.empty() ? 0 : m_mesh_lights.back().first_triangle + m_mesh_lights.back().triangle_count;
+		m_mesh_lights.push_back(data);
 	}
 }
 

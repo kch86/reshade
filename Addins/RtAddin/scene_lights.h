@@ -61,6 +61,7 @@ public:
 	reshade::api::resource_view upload(reshade::api::device *device);
 	reshade::api::resource_view upload_mesh_lights(reshade::api::device *device);
 	const std::vector<RtLight> &get_lights() const { return m_lights; }
+	const std::vector<RtMeshLight> &get_mesh_lights() const { return m_mesh_lights; }
 
 private:
 	// a light in the space of its mesh

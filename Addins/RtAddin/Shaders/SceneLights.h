@@ -3,11 +3,10 @@
 
 // picks lights for a surface, and works out how much of their light it reflects.
 // the shader that includes this has to declare these before:
-//   g_lights, g_mesh_lights: all lights of the scene
+//   g_lights, g_mesh_lights, g_light_triangles: all lights of the scene
 //   g_rtScene, g_constants
 //   VisitorShadow: decides which surfaces block the light
 //   get_ray_origin_offset(RayDesc, Surface)
-// and include SceneMaterial.h, because the light of a mesh comes from its material
 
 #include "RtShared.h"
 #include "Color.h"
@@ -47,31 +46,26 @@ struct LightPoint
 LightPoint sample_mesh(RtLight source, float2 random)
 {
 	const RtMeshLight mesh = g_mesh_lights[source.mesh_index];
-	const RtInstanceAttachments att = g_attachments_buffer[mesh.instance_id];
 
 	// every triangle has the same chance
 	const float scaled = random.x * mesh.triangle_count;
 	const uint triangle_index = min(uint(scaled), mesh.triangle_count - 1);
 	random.x = saturate(scaled - triangle_index);
+	const RtLightTriangle light_triangle = g_light_triangles[mesh.first_triangle + triangle_index];
 
 	// even over the triangle
 	const float root = sqrt(random.x);
 	const float2 baries = float2(root * (1.0 - random.y), root * random.y);
 
-	const uint3 indices = fetchIndices(att, triangle_index);
-	ByteAddressBuffer vb = ResourceDescriptorHeap[NonUniformResourceIndex(att.vb.id)];
-	const float3 v0 = mul(mesh.toWorld, float4(vb.Load<float3>(indices.x * att.vb.stride + att.vb.offset), 1.0));
-	const float3 v1 = mul(mesh.toWorld, float4(vb.Load<float3>(indices.y * att.vb.stride + att.vb.offset), 1.0));
-	const float3 v2 = mul(mesh.toWorld, float4(vb.Load<float3>(indices.z * att.vb.stride + att.vb.offset), 1.0));
-	const float3 n = cross(v1 - v0, v2 - v0);
+	const float3 n = cross(light_triangle.edge0, light_triangle.edge1);
 	const float double_area = length(n);
 
 	LightPoint result;
 	result.solid_angle = 0.0;
-	result.pos = v0 + (v1 - v0) * baries.x + (v2 - v0) * baries.y;
+	result.pos = light_triangle.pos + light_triangle.edge0 * baries.x + light_triangle.edge1 * baries.y;
 	result.normal = n / max(double_area, 1e-12);
 	result.triangle_area = 0.5 * double_area;
-	result.emission = fetchMaterial(mesh.instance_id, fetchUvs(att, indices, baries), indices, baries).emissive * mesh.triangle_count;
+	result.emission = light_triangle.emission * mesh.triangle_count;
 	return result;
 }
 

@@ -66,6 +66,9 @@
     <ClCompile Include="light_tiles.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="light_triangles.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="scene_lights.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -158,6 +161,9 @@
     <ClInclude Include="Shaders\PickShared.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\LightTrianglesShared.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="materialdb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -171,6 +177,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="light_tiles.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="light_triangles.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="scene_lights.h">
@@ -213,6 +222,9 @@
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\Pick.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\LightTriangles.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\Raytracing_inline.hlsl">

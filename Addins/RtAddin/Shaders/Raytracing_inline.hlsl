@@ -17,6 +17,7 @@ TextureCube<float3> g_spec_cube : register(t2, space1);
 Buffer<float> g_sample_buffer : register(t3, space1);
 StructuredBuffer<RtLight> g_lights : register(t4, space1);
 StructuredBuffer<RtMeshLight> g_mesh_lights : register(t5, space1);
+StructuredBuffer<RtLightTriangle> g_light_triangles : register(t7, space1);
 
 RWTexture2D<float4> g_rtOutput : register(u0);
 
