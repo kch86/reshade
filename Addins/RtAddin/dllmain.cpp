@@ -341,6 +341,8 @@ namespace
 	bool s_ui_render_before_ui = true;
 	bool s_ui_furnace = false;
 	bool s_ui_local_lights = true;
+	bool s_ui_random_lights = false;
+	int s_ui_random_light_count = 8;
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
 	bool s_ui_tone_map = true;
@@ -2326,6 +2328,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
 	cb.lightCount = static_cast<uint32_t>(s_lights.get_lights().size());
+	cb.randomLightCount = s_ui_random_lights ? static_cast<uint32_t>(std::max(s_ui_random_light_count, 1)) : 0;
 	if (s_ui_furnace)
 	{
 		cb.sunIntensity = 0.0f;
@@ -2675,6 +2678,10 @@ static void draw_ui(reshade::api::effect_runtime *)
 	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
+	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
+	lights_changed |= ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights);
+	if (s_ui_random_lights)
+		lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_random_light_count, 1, 32, "%d", ImGuiSliderFlags_AlwaysClamp);
 	if (lights_changed)
 	{
 		// the old light would take seconds to fade out of the history

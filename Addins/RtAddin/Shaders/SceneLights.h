@@ -392,16 +392,60 @@ bool light_has_highlight(RtLight source, Material mtrl)
 // for the surfaces after the first one. most of their noise comes from the direction of the bounce
 #define BOUNCE_LIGHT_CANDIDATES 2
 
-// light from one of the lights, picked at random. this takes a single shadow ray for any number of lights.
-// evaluating all of them is slow, so a reservoir only streams a few candidates, picked by a quick estimate for each light.
-// it keeps one of them by how much they really add without shadows (resampled importance sampling). on average, this adds up
-// to all lights
-Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint candidate_count, inout Rng rng)
+// keeps one of the lights that are added to it, by how much light they really add without shadows
+struct LightReservoir
 {
-	const float2 light_random = rng.gen();
-	// a single light is always picked
-	const float2 pick_random = g_constants.lightCount > 1 ? rng.gen() : 0.0;
+	Shade shade;			// of the light that was kept
+	uint light;
+	float target;			// weight of the light that was kept, 0 if there is none
+	float total_weight;
+	float random;
 
+	void init(float random_number)
+	{
+		shade = (Shade)0;
+		light = 0;
+		target = 0.0;
+		total_weight = 0.0;
+		random = random_number;
+	}
+
+	// inverse_probability: how many lights this one stands for
+	void add(uint index, float inverse_probability, float2 light_random, Material mtrl, Surface surface, float3 V)
+	{
+		const RtLight source = g_lights[index];
+		const Light new_light = get_light(source, get_light_point(source, light_random, surface.pos), surface.pos);
+		if (!any(new_light.color > 0.0) || dot(surface.shading_normal, new_light.sample_dir) <= 0.0)
+			return;
+
+		Shade new_shade = shadeSurface(surface, mtrl, V, new_light);
+		if (!light_has_highlight(source, mtrl))
+			new_shade.specular_radiance = 0.0;
+		const float luminance = get_luminance(new_shade.diffuse_radiance + new_shade.specular_radiance);
+		if (!(luminance > 0.0))
+			return;
+
+		const float new_target = min(luminance, get_max_light_weight());
+		const float weight = new_target * inverse_probability;
+		total_weight += weight;
+		const float probability = weight / total_weight;
+		if (random < probability)
+		{
+			light = index;
+			target = new_target;
+			shade = new_shade;
+			random /= probability;
+		}
+		else
+		{
+			random = (random - probability) / (1.0 - probability);
+		}
+	}
+};
+
+// adds a few candidates that are picked by a quick estimate for each light, so this has to go through all of them
+void add_estimated_lights(inout LightReservoir reservoir, float2 light_random, float pick_random, Material mtrl, Surface surface, float3 V, uint candidate_count)
+{
 	const float2 reflectances = float2(
 		get_luminance(diffuse_reflectance(mtrl.base_color, mtrl.metalness)), get_luminance(specular_f0(mtrl.base_color, mtrl.metalness)));
 
@@ -411,7 +455,7 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 	float weights[MAX_LIGHT_CANDIDATES];
 	for (uint c = 0; c < candidate_count; c++)
 	{
-		randoms[c] = frac(pick_random.x + float(c) / candidate_count);
+		randoms[c] = frac(pick_random + float(c) / candidate_count);
 		candidates[c] = 0;
 		weights[c] = 0.0;
 	}
@@ -433,16 +477,9 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 			randoms[c] = is_picked ? randoms[c] / probability : (randoms[c] - probability) / max(1.0 - probability, 1e-6);
 		}
 	}
+	if (!(total_weight > 0.0))
+		return;
 
-	Shade chosen_shade = (Shade)0;
-	// additive surfaces only glow
-	if (!(total_weight > 0.0) || mtrl.type == Material_Standard_Additive)
-		return chosen_shade;
-
-	uint chosen = 0;
-	float chosen_weight = 0.0;
-	float total_candidate_weight = 0.0;
-	float random = pick_random.y;
 	for (uint c = 0; c < candidate_count; c++)
 	{
 		// evaluate a light only once if it was picked several times
@@ -454,51 +491,60 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 			count += is_same;
 			is_repeated = is_repeated || (is_same && other < c);
 		}
-		if (is_repeated)
-			continue;
-
-		const RtLight source = g_lights[candidates[c]];
-		const Light light = get_light(source, get_light_point(source, light_random, surface.pos), surface.pos);
-		if (!any(light.color > 0.0) || dot(surface.shading_normal, light.sample_dir) <= 0.0)
-			continue;
-
-		Shade shade = shadeSurface(surface, mtrl, V, light);
-		if (!light_has_highlight(source, mtrl))
-			shade.specular_radiance = 0.0;
-		const float luminance = get_luminance(shade.diffuse_radiance + shade.specular_radiance);
-		if (!(luminance > 0.0))
-			continue;
-
-		const float target = min(luminance, get_max_light_weight());
-		const float weight = target * count * total_weight / (weights[c] * candidate_count);
-		total_candidate_weight += weight;
-		const float probability = weight / total_candidate_weight;
-		if (random < probability)
-		{
-			chosen = candidates[c];
-			chosen_weight = target;
-			chosen_shade = shade;
-			random /= probability;
-		}
-		else
-		{
-			random = (random - probability) / (1.0 - probability);
-		}
+		if (!is_repeated)
+			reservoir.add(candidates[c], count * total_weight / (weights[c] * candidate_count), light_random, mtrl, surface, V);
 	}
+}
 
-	// the point has to be the same as above, it is part of the weight
-	if (chosen_weight > 0.0 && light_is_visible(ray, surface, g_lights[chosen], get_light_point(g_lights[chosen], light_random, surface.pos)))
+// adds random lights. all of them are equally likely, so the cost doesn't depend on how many lights there are
+void add_random_lights(inout LightReservoir reservoir, float2 light_random, float pick_random, Material mtrl, Surface surface, float3 V, uint candidate_count)
+{
+	const uint light_count = g_constants.lightCount;
+	candidate_count = min(candidate_count, light_count);
+	for (uint c = 0; c < candidate_count; c++)
 	{
-		const float scale = total_candidate_weight / chosen_weight;
-		chosen_shade.diffuse_radiance *= scale;
-		chosen_shade.specular_radiance *= scale;
+		// evenly spaced random numbers, so no light comes up twice
+		const float random = frac(pick_random + float(c) / candidate_count);
+		const uint index = min(uint(random * light_count), light_count - 1);
+		reservoir.add(index, float(light_count) / candidate_count, light_random, mtrl, surface, V);
+	}
+}
+
+// light from one of the lights, picked at random. this takes a single shadow ray for any number of lights.
+// a reservoir streams a few candidates and keeps one of them (resampled importance sampling). on average, this adds up to
+// all lights
+Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint candidate_count, inout Rng rng)
+{
+	const float2 light_random = rng.gen();
+	// a single light is always picked
+	const float2 pick_random = g_constants.lightCount > 1 ? rng.gen() : 0.0;
+
+	LightReservoir reservoir;
+	reservoir.init(pick_random.y);
+
+	// additive surfaces only glow
+	if (mtrl.type == Material_Standard_Additive)
+		return reservoir.shade;
+
+	if (g_constants.randomLightCount > 0)
+	{
+		// same share of candidates after a bounce as with the estimate
+		const uint random_count = max(g_constants.randomLightCount * candidate_count / MAX_LIGHT_CANDIDATES, 1);
+		add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, random_count);
 	}
 	else
 	{
-		chosen_shade.diffuse_radiance = 0.0;
-		chosen_shade.specular_radiance = 0.0;
+		add_estimated_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count);
 	}
-	return chosen_shade;
+
+	// the point has to be the same as in the reservoir, it is part of the weight
+	Shade shade = reservoir.shade;
+	float scale = 0.0;
+	if (reservoir.target > 0.0 && light_is_visible(ray, surface, g_lights[reservoir.light], get_light_point(g_lights[reservoir.light], light_random, surface.pos)))
+		scale = reservoir.total_weight / reservoir.target;
+	shade.diffuse_radiance *= scale;
+	shade.specular_radiance *= scale;
+	return shade;
 }
 
 // light that the parts inside of a lamp send to the viewer. the bulb is so close that its real highlights would be
