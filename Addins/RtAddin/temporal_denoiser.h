@@ -45,5 +45,6 @@ private:
 	int m_max_history = 128;
 	int m_max_moving_history = 32;
 	bool m_jitter = true;
+	float m_firefly_limit = 16.0f;
 	bool m_show_motion = false;
 };
