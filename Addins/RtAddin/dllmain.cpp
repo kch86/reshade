@@ -343,6 +343,7 @@ namespace
 	bool s_ui_light_ranges = true; // only for random lights
 	bool s_ui_light_tiles = true; // same
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
+	float s_ui_unseen_light_weight = 0.1f; // only for light tiles
 	int s_ui_light_candidates = 4;
 	float s_ui_dim_light = 0.02f; // on the screen, where 1 is white
 	float s_ui_local_light_brightness = 1.0f;
@@ -2361,6 +2362,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	if (s_ui_light_tiles && s_light_tiles.has_prev())
 		cb.lightSampling |= LightSampling_Tiles;
 	cb.prevViewProj = s_light_tiles.get_prev_viewproj();
+	cb.unseenLightWeight = s_ui_unseen_light_weight;
 	cb.lightCandidates = static_cast<uint32_t>(std::max(s_ui_light_candidates, 1));
 	if (s_ui_furnace)
 	{
@@ -2727,6 +2729,9 @@ static void draw_ui(reshade::api::effect_runtime *)
 		lights_changed |= ImGui::Checkbox("Random Light Per Range", &s_ui_light_ranges);
 		// prefer lights that reached the same part of the screen in the last frame
 		lights_changed |= ImGui::Checkbox("Prefer Visible Lights", &s_ui_light_tiles);
+		// how often the other lights get picked, compared to the visible ones. 1 is the same as not preferring any
+		if (s_ui_light_tiles)
+			lights_changed |= ImGui::SliderFloat("Weight Of Other Lights", &s_ui_unseen_light_weight, 0.001f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 	}
 	const int max_candidates = s_ui_random_lights ? 32 : 8;
 	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);

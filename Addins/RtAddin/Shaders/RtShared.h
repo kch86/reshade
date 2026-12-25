@@ -230,7 +230,7 @@ enum LightSampling
 
 // see LightTiles.h
 #define LIGHT_TILE_SIZE 8
-#define MAX_TILE_LIGHTS 128 // any further lights are never preferred
+#define MAX_TILE_LIGHTS 128 // any further lights always count as unseen
 
 struct RtConstants
 {
@@ -262,6 +262,10 @@ struct RtConstants
 	uint lightCandidates; // lights that the first surface chooses from
 
 	float4x4 prevViewProj; // of the last frame, for the light tiles
+
+	float unseenLightWeight; // how often lights that didn't reach the tile in the last frame get picked, compared to those
+							 // that did. it must not be 0, or new lights would never be found
+	float3 pad; // the last space in the root signature, use this for new constants
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 
