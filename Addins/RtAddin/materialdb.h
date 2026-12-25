@@ -23,6 +23,7 @@ namespace mtrldb
 		int specular_power_offset = InvalidOffset;
 		int env_power_offset = InvalidOffset;
 		int min_spec_offset = InvalidOffset;
+		int diffuse_range_offset = InvalidOffset; // not part of the MaterialConstants, or all of their hashes would change
 
 		bool operator ==(const MaterialMapping& other) const = default;
 

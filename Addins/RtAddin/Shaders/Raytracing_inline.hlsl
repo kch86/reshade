@@ -278,8 +278,20 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		//diffuse ray
 		throughput *= rcp(1.0 - brdf_prob);
 		throughput *= shade.diffuse_reflectance; // includes 1-F, NoL cancels with the cosine pdf
-		path_roughness = 1.0;
-		ray_dir = get_diffuse_ray(rng.gen(), surface.geom_normal);
+
+		// the chance to pick the flakes is their part of the light, so it cancels out
+		if (mtrl.flakes > 0.0 && rng.gen().x < mtrl.flakes)
+		{
+			const SpecularRay flake_ray = get_flake_ray(rng.gen(), mtrl, surface.shading_normal, V);
+			throughput *= flake_ray.weight;
+			path_roughness = max(path_roughness, FLAKE_ROUGHNESS);
+			ray_dir = flake_ray.dir;
+		}
+		else
+		{
+			path_roughness = 1.0;
+			ray_dir = get_diffuse_ray(rng.gen(), surface.geom_normal);
+		}
 	}
 #else
 	const float brdf_prob = estimate_specular_probability_simple(mtrl);

@@ -426,6 +426,8 @@ void MaterialEditor::draw_selection()
 			const float *v = info.constants.values[i];
 			ImGui::Text("%s: %.3f %.3f %.3f %.3f", names[i], v[0], v[1], v[2], v[3]);
 		}
+		const DirectX::XMFLOAT4 &range = info.diffuse_range;
+		ImGui::Text("diffuse range (not in the hash): %.3f %.3f %.3f %.3f", range.x, range.y, range.z, range.w);
 		ImGui::TreePop();
 	}
 
