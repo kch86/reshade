@@ -279,13 +279,13 @@ float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, i
 		throughput *= rcp(1.0 - brdf_prob);
 		throughput *= shade.diffuse_reflectance; // includes 1-F, NoL cancels with the cosine pdf
 
-		// the chance to pick the flakes is their part of the light, so it cancels out
-		if (mtrl.flakes > 0.0 && rng.gen().x < mtrl.flakes)
+		// the chance to pick the metal is its part of the light, so it cancels out
+		if (mtrl.base_metalness > 0.0 && rng.gen().x < mtrl.base_metalness)
 		{
-			const SpecularRay flake_ray = get_flake_ray(rng.gen(), mtrl, surface.shading_normal, V);
-			throughput *= flake_ray.weight;
-			path_roughness = max(path_roughness, FLAKE_ROUGHNESS);
-			ray_dir = flake_ray.dir;
+			const SpecularRay metal_ray = get_base_metal_ray(rng.gen(), mtrl, surface.shading_normal, V);
+			throughput *= metal_ray.weight;
+			path_roughness = max(path_roughness, mtrl.base_roughness);
+			ray_dir = metal_ray.dir;
 		}
 		else
 		{
@@ -496,6 +496,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		// a sharp sun highlight seen through a rough bounce is almost never sampled and shows up as fireflies.
 		// blur it instead. mirror-like bounces keep path_roughness low, so highlights in reflections stay sharp
 		shade.mtrl.roughness = max(shade.mtrl.roughness, min(path_roughness, PATH_REGULARIZATION_ROUGHNESS));
+		shade.mtrl.base_roughness = max(shade.mtrl.base_roughness, min(path_roughness, PATH_REGULARIZATION_ROUGHNESS));
 
 		shade = shade_ray_unshadowed(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, throughput, rng);
 

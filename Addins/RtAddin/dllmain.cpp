@@ -38,6 +38,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "hash.h"
 #include "camera.h"
 #include "shader_constants.h"
+#include "game_material.h"
 #include "timing.h"
 #include "sample_gen.h"
 #include "profiling.h"
@@ -232,6 +233,7 @@ namespace
 		Material mtrl;
 		mtrldb::MaterialConstants mtrl_constants; // only filled in if needs_draw_key_field(MatchField_constants)
 		bool has_mtrl_constants = false;
+		game_material::Metal metal;
 		XMMATRIX wvp = XMMatrixIdentity();
 
 		pipeline vs = {};
@@ -501,8 +503,22 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 		return;
 	}
 
+	// some body paints have the same kind of constants as metals, but the game only alpha tests the parts with the texture of
+	// the wheel (rim, bolts, tire, brakes), and never the body. if the entry is a metal already, only the values are needed
+	const bool can_be_metal = frame.alpha_test_enable || material->metalness >= 1.0f;
+	if (material->detect_metal && can_be_metal && !frame.blend_enable && frame.metal.is_metal)
+	{
+		mtrl.type = Material_Standard;
+		mtrl.metalness = 1.0f;
+		mtrl.roughness = frame.metal.roughness;
+		mtrl.coat_roughness = frame.metal.coat_roughness;
+		mtrl.fixed_roughness = true; // the texture has a cutout in its alpha, not a gloss map
+		return;
+	}
+
 	mtrl.type = material->type;
 	mtrl.metalness = material->metalness;
+	mtrl.coat_roughness = material->coat_roughness;
 	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
 	mtrl.cast_light = material->cast_light;
 	if (material->roughness)
@@ -1459,6 +1475,7 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 		// extract material data from vertex constants
 		s_frame_state.mtrl = {};
 		s_frame_state.has_mtrl_constants = false;
+		s_frame_state.metal = {};
 		{
 			assert(s_vs_hash_map.contains(s_frame_state.vs.handle));
 			const uint64_t hash = s_vs_hash_map[s_frame_state.vs.handle];
@@ -1540,6 +1557,22 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 					roughness = powf(roughness, 2.0);
 					return roughness;
 				};
+
+				// only if all of them are known
+				if (mtrlmap.diffuse_offset >= 0 && mtrlmap.diffuse_range_offset >= 0 && mtrlmap.specular_offset >= 0 &&
+					mtrlmap.specular_power_offset >= 0 && mtrlmap.env_power_offset >= 0)
+				{
+					XMFLOAT4 diffuse, specular;
+					XMStoreFloat4(&diffuse, XMVectorAdd(get_elem(mtrlmap.diffuse_offset, XMVectorZero()), get_elem(mtrlmap.diffuse_range_offset, XMVectorZero())));
+					XMStoreFloat4(&specular, get_elem(mtrlmap.specular_offset, XMVectorZero()));
+					s_frame_state.metal = game_material::find_metal({
+						.diffuse = { diffuse.x, diffuse.y, diffuse.z },
+						.strength = diffuse.w,
+						.specular = { specular.x, specular.y, specular.z },
+						.specular_power = get_elem_f(mtrlmap.specular_power_offset, 0.0f),
+						.env_power = get_elem_f(mtrlmap.env_power_offset, 0.0f),
+					});
+				}
 
 				s_frame_state.mtrl = {
 					.diffuse = get_elem(mtrlmap.diffuse_offset, {1.0f, 1.0f, 1.0f, 1.0f}),

@@ -198,6 +198,7 @@
     <ClInclude Include="shader_constants.h" />
     <ClInclude Include="hash.h" />
     <ClInclude Include="instance_matching.h" />
+    <ClInclude Include="game_material.h" />
     <ClInclude Include="materialdb.h" />
     <ClInclude Include="db_json.h" />
     <ClInclude Include="light_placement.h" />

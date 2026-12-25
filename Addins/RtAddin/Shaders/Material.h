@@ -20,7 +20,8 @@ struct Material
 	float3 emissive;
 	float metalness;
 	float roughness;
-	float flakes; // part of the light under a clear coat that metal flakes reflect, the rest is diffuse
+	float base_metalness; // of the base under a clear coat, 0 if there is no clear coat. the other values are those of the coat then
+	float base_roughness;
 	float transmission_roughness; // of the light that goes through, 0 is clear
 	float opacity;
 	MaterialType type;
@@ -210,14 +211,11 @@ float diffuse_brdf_burley(Brdf brdf)
 	return f_schlick(1.0, fd90, brdf.n_dot_l) * f_schlick(1.0, fd90, brdf.n_dot_v) * M_INV_PI;
 }
 
-// the flakes in the paint lie at slightly different angles, so together they are a rough metal
-#define FLAKE_ROUGHNESS 0.5
-
-// what the flakes reflect, relative to the color of the paint. the clear coat bends the light towards the normal, so the
-// flakes never see it at grazing angles, and their color doesn't fade to white like that of other metals
-float flake_brdf(Brdf brdf)
+// what the metal under a clear coat reflects, relative to its color. the clear coat bends the light towards the normal, so the
+// metal never sees it at grazing angles, and its color doesn't fade to white like that of other metals
+float base_metal_brdf(Brdf brdf, float roughness)
 {
-	brdf.roughness = FLAKE_ROUGHNESS;
+	brdf.roughness = roughness;
 	brdf.alpha = pow2(brdf.roughness);
 	brdf.alpha2 = pow2(brdf.alpha);
 	return d_ggx(brdf) * v_smith_ggx(brdf);
@@ -385,10 +383,10 @@ SpecularRay get_specular_ray_vndf_ggx(
 	return ray;
 }
 
-// a ray that the flakes reflect. the weight doesn't have the color of the paint
-SpecularRay get_flake_ray(float2 rnd, Material mtrl, float3 normal, float3 V)
+// a ray that the metal under a clear coat reflects. the weight doesn't have the color of the metal
+SpecularRay get_base_metal_ray(float2 rnd, Material mtrl, float3 normal, float3 V)
 {
-	mtrl.roughness = FLAKE_ROUGHNESS;
+	mtrl.roughness = mtrl.base_roughness;
 	mtrl.base_color = 1.0;
 	mtrl.metalness = 1.0;
 	return get_specular_ray_vndf_ggx(rnd, mtrl, normal, V);

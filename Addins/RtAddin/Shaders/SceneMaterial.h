@@ -194,7 +194,7 @@ bool has_baked_color(RtInstanceAttachments att)
 	return att.col.id != 0x7FFFFFFF && att.norm.id == 0x7FFFFFFF;
 }
 
-// n_dot_v is only needed for paint
+// n_dot_v blends the two colors of car parts
 Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries, float n_dot_v)
 {
 	RtInstanceData data = g_instance_data_buffer[instance_id];
@@ -208,9 +208,9 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	// they seem to use this for baked gi
 
 	float3 diffuse = data.diffuse.rgb;
-	if (data.mtrl == Material_Coat)
+	if (is_opaque)
 	{
-		// the paint has two colors, one where it faces the camera and one at the edges. the game blends them before the
+		// car parts have two colors, one where it faces the camera and one at the edges. the game blends them before the
 		// gamma curve too
 		diffuse = max(diffuse + data.diffuse_range.rgb * n_dot_v, 0.0);
 	}
@@ -227,21 +227,18 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 
 	float3 combined_base = textureAlbedo.rgb * baseColorTint;
 
-	// the clear coat of paint is not a metal, only what is under it
-	const bool is_paint = data.mtrl == Material_Coat;
-	const float metalness = is_paint ? 0.0 : data.metalness;
-
-	if (metalness > 0.0)
+	// the color of the metal in paint is the diffuse color
+	if (data.metalness > 0.0 && data.mtrl != Material_Coat)
 	{
 		// the textures are made for diffuse lighting without gamma correction. their linear color is far darker than
 		// what real metals reflect (0.5 to 0.9), so take the value in the texture as the reflectance
 		const float3 metal_base = saturate(to_srgb_from_linear(textureAlbedo.rgb) * data.specular.rgb);
-		combined_base = lerp(combined_base, metal_base, metalness);
+		combined_base = lerp(combined_base, metal_base, data.metalness);
 	}
 
-	if (data.mtrl == Material_Coat)
+	if (is_opaque && data.mtrl != Material_Emissive)
 	{
-		// the colors of the paint go up to 2 in the game, because its textures are about 0.5. a brighter one
+		// the colors of car parts go up to 2 in the game, because its textures are about 0.5. a brighter one
 		// can't reflect more light than it gets. this keeps the hue
 		combined_base /= max(1.0, max(combined_base.r, max(combined_base.g, combined_base.b)));
 	}
@@ -284,8 +281,9 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	mtrl.tint = baseColorTint;
 	mtrl.base_color = combined_base;
 	mtrl.emissive = emissive;
-	mtrl.metalness = metalness;
-	mtrl.flakes = is_paint ? data.metalness : 0.0;
+	mtrl.metalness = data.metalness;
+	mtrl.base_metalness = 0.0;
+	mtrl.base_roughness = 0.0;
 	mtrl.opacity = opacity;
 	mtrl.opaque = instance_is_opaque(data);
 	mtrl.type = data.mtrl;
@@ -316,6 +314,16 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	// there's a bug somewhere with either 0.0 or 1.0 roughness
 	// clamp to [.1, .9]
 	mtrl.roughness = clamp(roughness, 0.05, 0.95);
+
+	const float coat_roughness = data.diffuse_range.a;
+	if (is_opaque && coat_roughness > 0.0)
+	{
+		// the clear coat is not a metal, only what is under it
+		mtrl.base_metalness = mtrl.metalness;
+		mtrl.base_roughness = mtrl.roughness;
+		mtrl.metalness = 0.0;
+		mtrl.roughness = clamp(coat_roughness, 0.05, 0.95);
+	}
 
 	// the glass of the lights is black, with its pattern in alpha: clear parts are at 119, frosted lines go up to 255
 	mtrl.transmission_roughness = 0.0;

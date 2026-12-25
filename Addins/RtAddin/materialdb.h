@@ -78,7 +78,10 @@ namespace mtrldb
 		// blended parts of the draws are headlights or glass, see apply_material_db
 		bool glass_from_blend = false;
 		float metalness = 0.0f; // 0 to 1. the color of metals still comes from the game
-		std::optional<float> roughness; // 0 to 1. comes from the game if there is none
+		std::optional<float> roughness; // 0 to 1. comes from the game if there is none. of the base if there is a clear coat
+		float coat_roughness = 0.0f; // 0 to 1, adds a clear coat. 0 if there is none
+		// parts that look like a metal in the constants of the game get values from there instead, see game_material.h
+		bool detect_metal = false;
 		// for emissive and additive materials
 		float emission = 1.0f; // scale of the texture
 		float cast_light = 0.0f; // brightness of the light on other surfaces, relative to how bright it looks
