@@ -319,7 +319,8 @@ float3 get_rect_color(RtLight source, float3 pos)
 
 // radiance of the rects that a sharp reflection sees. they are not part of the scene.
 // hitT is what the ray hits, or negative. rect_distance is how far away the farthest of the rects is
-float3 get_reflected_rects(RayDesc ray, float hitT, out float rect_distance)
+// is_boosted: rects can be brighter than they really are in paint and windows, see "reflection" in lightdb.json
+float3 get_reflected_rects(RayDesc ray, Material mtrl, float hitT, bool is_boosted, out float rect_distance)
 {
 	rect_distance = 0.0;
 	float3 radiance = 0.0;
@@ -327,6 +328,10 @@ float3 get_reflected_rects(RayDesc ray, float hitT, out float rect_distance)
 	{
 		const RtLight source = g_lights[i];
 		if (source.type != Light_Rect || source.mirror_glow <= 0.0)
+			continue;
+
+		// these are from the environment map
+		if (source.mesh_index != 0 && !mtrl.reflects_env)
 			continue;
 
 		// only the front shines
@@ -345,7 +350,7 @@ float3 get_reflected_rects(RayDesc ray, float hitT, out float rect_distance)
 			continue;
 
 		rect_distance = max(rect_distance, t);
-		radiance += get_rect_color(source, pos) * get_spot_falloff(source, -ray.Direction) * source.mirror_glow / (4.0 * source.half_length * source.half_width);
+		radiance += get_rect_color(source, pos) * get_spot_falloff(source, -ray.Direction) * (is_boosted ? source.mirror_glow : min(source.mirror_glow, 1.0)) / (4.0 * source.half_length * source.half_width);
 	}
 	return radiance;
 }
@@ -852,7 +857,9 @@ float3 get_primary_reflection(RayDesc ray, ShadeRayResult primary, inout Rng rng
 	ray.Origin = get_ray_origin_offset(ray, primary.surface);
 
 	float rect_distance;
-	const float3 radiance = get_reflected_rects(ray, -1.0, rect_distance);
+	// the glass of the headlights would hide what is behind it
+	const bool is_boosted = mtrl.type != Material_Headlight;
+	const float3 radiance = get_reflected_rects(ray, mtrl, -1.0, is_boosted, rect_distance);
 	if (!any(radiance > 0.0))
 		return 0.0;
 
@@ -972,7 +979,10 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		if (sees_rects)
 		{
 			float rect_distance;
-			total_radiance += throughput * get_reflected_rects(ray, hit.hitT, rect_distance);
+			float3 reflection = throughput * get_reflected_rects(ray, shade.mtrl, hit.hitT, false, rect_distance);
+			// few paths find them after a bounce, so they are limited like the highlights
+			reflection *= min(1.0, MAX_INDIRECT_HIGHLIGHT / max(get_luminance(reflection), 1e-6));
+			total_radiance += reflection;
 		}
 
 		if (hit.hitT < 0.0)
