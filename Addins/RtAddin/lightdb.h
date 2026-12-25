@@ -58,10 +58,22 @@ namespace lightdb
 		std::vector<mtrldb::Match> matches;
 	};
 
+	// the same everywhere, not placed by a draw
+	struct Sun
+	{
+		float azimuth = 0.0f; // degrees
+		float elevation = 0.0f;
+		float intensity = 0.0f; // there is no sun if it's 0
+		float radius = 0.1f;
+	};
+
 	// replaces the current db. keeps it if the file has errors, they are written to the log
 	bool load_db(const std::string &file);
 	// loads the same file again
 	bool reload_db();
+
+	// the overlay changes it directly, until the db is loaded again
+	Sun &get_sun();
 
 	// adds the lights that belong to the draw, there can be more than one. valid until the db is loaded again
 	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights);

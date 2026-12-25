@@ -1,6 +1,17 @@
-// lights that belong to geometry of the game. F11 loads this file again.
+// the sun, and lights that belong to geometry of the game. F11 loads this file again.
 // all hashes are of the contents, so they are the same in every run
 {
+	// the overlay starts with these values. changes there are not saved
+	// azimuth, elevation: degrees, where it is in the sky
+	// intensity: brightness of a white surface that faces it. 0 turns it off
+	// radius: how large it looks, at a distance of 1. larger makes softer shadows
+	"sun" : {
+		"azimuth" : 261,
+		"elevation" : 36,
+		"intensity" : 2,
+		"radius" : 0.1,
+	},
+
 	// match: the draws that the light belongs to, same as in mtrldb.json. several entries can match the same draw
 	//
 	// color: linear, scales everything below

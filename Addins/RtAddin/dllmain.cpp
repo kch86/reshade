@@ -319,10 +319,6 @@ namespace
 	command_queue *s_d3d12cmdqueue = nullptr;
 
 	float s_ui_fov = 60.0f;
-	float s_ui_sun_azimuth = 0.0f;
-	float s_ui_sun_elevation = 0.0f;
-	float s_ui_sun_intensity = 2.0f;
-	float s_ui_sun_radius = 0.1f;
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	float s_ui_max_t = 4000.0f;
@@ -2301,13 +2297,14 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		scopedresourceview scoped_tlas_view(s_d3d12device, spec_srv);
 	}
 
+	const lightdb::Sun &sun = lightdb::get_sun();
 	s_lights.remove_lights();
 	// only the uniform sky lights the scene in the furnace test
 	if (!s_ui_furnace)
 	{
 		// a light that is off would still take up some of the random candidates
-		if (s_ui_sun_intensity > 0.0f)
-			s_lights.add_sun(getSunDirection(s_ui_sun_azimuth, s_ui_sun_elevation), s_ui_sun_intensity, s_ui_sun_radius);
+		if (sun.intensity > 0.0f)
+			s_lights.add_sun(getSunDirection(sun.azimuth, sun.elevation), sun.intensity, sun.radius);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
 			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
 		if (s_ui_local_lights)
@@ -2322,7 +2319,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.debugView = (DebugViewEnum)s_ui_show_debug;
 	cb.debugChannel = s_ui_debug_channel;
 	cb.transparentEnable = s_ui_transparent_enable;
-	cb.sunIntensity = s_ui_sun_intensity;
+	cb.sunIntensity = sun.intensity;
 	cb.pathCount = s_ui_pathtrace_path_count;
 	cb.iterCount = s_ui_pathtrace_iter_count;
 	cb.frameIndex = s_frame_id;
@@ -2676,10 +2673,12 @@ static void draw_ui(reshade::api::effect_runtime *)
 		s_denoiser_has_history = false;
 	}
 
-	ImGui::SliderFloat("Sun Azimuth: ", &s_ui_sun_azimuth, 0.0f, 360.0f);
-	ImGui::SliderFloat("Sun Elevation: ", &s_ui_sun_elevation, -90.0f, 90.0f);
-	ImGui::InputFloat("Sun Intensity: ", &s_ui_sun_intensity, 0.1f, 0.5f);
-	ImGui::InputFloat("Sun Radius: ", &s_ui_sun_radius, 0.05f, 0.5f);
+	// starts with the values in lightdb.json, and F11 goes back to them
+	lightdb::Sun &sun = lightdb::get_sun();
+	ImGui::SliderFloat("Sun Azimuth: ", &sun.azimuth, 0.0f, 360.0f);
+	ImGui::SliderFloat("Sun Elevation: ", &sun.elevation, -90.0f, 90.0f);
+	ImGui::InputFloat("Sun Intensity: ", &sun.intensity, 0.1f, 0.5f);
+	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
 
 	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
@@ -2732,8 +2731,6 @@ static void on_init_runtime(effect_runtime *runtime)
 {
 	reshade::config_get_value(runtime, "APP", "EnableGraphicsDebugLayer", s_d3d_debug_enabled);
 	reshade::config_get_value(runtime, "RT-ADDON", "ShowRtEnable", s_ui_show_rt);
-	reshade::config_get_value(runtime, "RT-ADDON", "SunAzimuth", s_ui_sun_azimuth);
-	reshade::config_get_value(runtime, "RT-ADDON", "SunElevation", s_ui_sun_elevation);
 	reshade::config_get_value(runtime, "RT-ADDON", "PathLength", s_ui_pathtrace_path_count);
 	reshade::config_get_value(runtime, "RT-ADDON", "PathSampleCount", s_ui_pathtrace_iter_count);
 

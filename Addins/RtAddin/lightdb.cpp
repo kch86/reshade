@@ -12,6 +12,7 @@ namespace lightdb
 		struct Database
 		{
 			std::vector<LightDef> lights;
+			Sun sun;
 			uint32_t used_fields = 0;
 		};
 
@@ -150,6 +151,20 @@ namespace lightdb
 				throw std::runtime_error("neon tubes have to be rects without \"size\"");
 		}
 
+		Sun read_sun(const Json &json)
+		{
+			if (!json.IsObject())
+				throw std::runtime_error("\"sun\" has to be an object");
+			check_members(json, { "azimuth", "elevation", "intensity", "radius" });
+
+			Sun sun;
+			sun.azimuth = get_float(json, "azimuth", sun.azimuth, 0.0f, 360.0f);
+			sun.elevation = get_float(json, "elevation", sun.elevation, -90.0f, 90.0f);
+			sun.intensity = get_float(json, "intensity", sun.intensity, 0.0f, 1e6f);
+			sun.radius = get_float(json, "radius", sun.radius, 0.0f, 100.0f);
+			return sun;
+		}
+
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
@@ -204,6 +219,11 @@ namespace lightdb
 		}
 	}
 
+	Sun &get_sun()
+	{
+		return s_db.sun;
+	}
+
 	bool load_db(const std::string &path)
 	{
 		s_path = path;
@@ -219,9 +239,11 @@ namespace lightdb
 				throw std::runtime_error("can't open the file");
 
 			const rapidjson::Document json = parse(text);
-			check_members(json, { "lights" });
+			check_members(json, { "sun", "lights" });
 
 			Database db;
+			if (const Json *sun = find_member(json, "sun"))
+				db.sun = read_sun(*sun);
 			add_all(db, get_array(json, "lights"), "light", add_light);
 			s_db = std::move(db);
 			return true;
