@@ -388,6 +388,12 @@ bool light_has_highlight(RtLight source, Material mtrl)
 	return (source.type != Light_Mesh && source.type != Light_Rect) || mtrl.roughness >= MESH_LIGHT_MIN_ROUGHNESS;
 }
 
+// how the candidates are picked: evenly, or by an estimate of all lights. the shader is compiled for both, because having the
+// code of both in the same shader is slower
+#ifndef RANDOM_LIGHTS
+#define RANDOM_LIGHTS 1
+#endif
+
 #define MAX_LIGHT_CANDIDATES 8
 // for the surfaces after the first one. most of their noise comes from the direction of the bounce
 #define BOUNCE_LIGHT_CANDIDATES 2
@@ -528,10 +534,11 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 
 	// the bounces get the same share of the candidates for any number of them
 	candidate_count = max(g_constants.lightCandidates * candidate_count / MAX_LIGHT_CANDIDATES, 1);
-	if (g_constants.randomLights)
-		add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count);
-	else
-		add_estimated_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, min(candidate_count, MAX_LIGHT_CANDIDATES));
+#if RANDOM_LIGHTS
+	add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count);
+#else
+	add_estimated_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, min(candidate_count, MAX_LIGHT_CANDIDATES));
+#endif
 
 	// the point has to be the same as in the reservoir, it is part of the weight
 	Shade shade = reservoir.shade;

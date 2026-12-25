@@ -342,6 +342,7 @@ namespace
 	bool s_ui_furnace = false;
 	bool s_ui_local_lights = true;
 	bool s_ui_random_lights = true;
+	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	int s_ui_light_candidates = 4;
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
@@ -536,7 +537,8 @@ static void on_init_swapchain(swapchain *swapchain)
 static void load_rt_pipeline()
 {
 #if INCLUDE_RT_SHADERS == 0
-	const char *file_name = "Shaders/Raytracing_inline.cso";
+	// see RANDOM_LIGHTS in SceneLights.h
+	const char *file_name = s_ui_random_lights ? "Shaders/Raytracing_inline.cso" : "Shaders/Raytracing_inline_estimate.cso";
 	std::ifstream t(file_name, std::ios::binary);
 
 	t.seekg(0, std::ios::end);
@@ -1968,8 +1970,9 @@ static void on_present(effect_runtime *runtime)
 	{
 		s_bvh_manager.destroy();
 	}
-	else if (runtime->is_key_pressed(VK_F11))
+	else if (s_reload_shaders || runtime->is_key_pressed(VK_F11))
 	{
+		s_reload_shaders = false;
 		// the last frames can still be using the pipelines that get destroyed
 		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
@@ -2330,7 +2333,6 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
 	cb.lightCount = static_cast<uint32_t>(s_lights.get_lights().size());
-	cb.randomLights = s_ui_random_lights;
 	cb.lightCandidates = static_cast<uint32_t>(std::max(s_ui_light_candidates, 1));
 	if (s_ui_furnace)
 	{
@@ -2682,7 +2684,8 @@ static void draw_ui(reshade::api::effect_runtime *)
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
 	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
-	lights_changed |= ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights);
+	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))
+		s_reload_shaders = true;
 	const int max_candidates = s_ui_random_lights ? 32 : 8;
 	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
 	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);

@@ -227,7 +227,7 @@ struct RtConstants
 	uint furnace; // white surfaces under uniform white light
 	uint outputMask; // which TraceOutputs to write, one bit each
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
-	uint randomLights; // the light candidates are picked evenly instead of by an estimate of all lights
+	float pad;
 
 	float3 skyColor; // radiance of rays that don't hit anything
 	uint lightCandidates; // lights that the first surface chooses from
