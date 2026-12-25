@@ -2301,7 +2301,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	// only the uniform sky lights the scene in the furnace test
 	if (!s_ui_furnace)
 	{
-		s_lights.add_sun(getSunDirection(s_ui_sun_azimuth, s_ui_sun_elevation), s_ui_sun_intensity, s_ui_sun_radius);
+		// a light that is off would still take up some of the random candidates
+		if (s_ui_sun_intensity > 0.0f)
+			s_lights.add_sun(getSunDirection(s_ui_sun_azimuth, s_ui_sun_elevation), s_ui_sun_intensity, s_ui_sun_radius);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
 			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
 		if (s_ui_local_lights)
