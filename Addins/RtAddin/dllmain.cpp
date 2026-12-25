@@ -1970,13 +1970,14 @@ static void on_present(effect_runtime *runtime)
 	{
 		s_bvh_manager.destroy();
 	}
-	else if (s_reload_shaders || runtime->is_key_pressed(VK_F11))
+	else if (const bool reload_all = runtime->is_key_pressed(VK_F11); reload_all || s_reload_shaders)
 	{
 		s_reload_shaders = false;
 		// the last frames can still be using the pipelines that get destroyed
 		s_d3d12cmdqueue->wait_idle();
 		load_rt_pipeline();
-		s_lights.reload();
+		if (reload_all)
+			s_lights.reload();
 		s_denoiser_has_history = false;
 	}
 	else if (runtime->is_key_pressed(VK_F12))
