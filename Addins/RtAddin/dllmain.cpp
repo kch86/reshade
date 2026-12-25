@@ -342,7 +342,7 @@ namespace
 	bool s_ui_furnace = false;
 	bool s_ui_local_lights = true;
 	bool s_ui_random_lights = false;
-	int s_ui_random_light_count = 8;
+	int s_ui_light_candidates = 8;
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
 	bool s_ui_tone_map = true;
@@ -2328,7 +2328,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
 	cb.lightCount = static_cast<uint32_t>(s_lights.get_lights().size());
-	cb.randomLightCount = s_ui_random_lights ? static_cast<uint32_t>(std::max(s_ui_random_light_count, 1)) : 0;
+	cb.randomLights = s_ui_random_lights;
+	cb.lightCandidates = static_cast<uint32_t>(std::max(s_ui_light_candidates, 1));
 	if (s_ui_furnace)
 	{
 		cb.sunIntensity = 0.0f;
@@ -2680,8 +2681,9 @@ static void draw_ui(reshade::api::effect_runtime *)
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
 	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
 	lights_changed |= ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights);
-	if (s_ui_random_lights)
-		lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_random_light_count, 1, 32, "%d", ImGuiSliderFlags_AlwaysClamp);
+	const int max_candidates = s_ui_random_lights ? 32 : 8;
+	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
+	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
 	if (lights_changed)
 	{
 		// the old light would take seconds to fade out of the history

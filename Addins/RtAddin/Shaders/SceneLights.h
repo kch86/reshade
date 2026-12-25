@@ -526,16 +526,12 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 	if (mtrl.type == Material_Standard_Additive)
 		return reservoir.shade;
 
-	if (g_constants.randomLightCount > 0)
-	{
-		// same share of candidates after a bounce as with the estimate
-		const uint random_count = max(g_constants.randomLightCount * candidate_count / MAX_LIGHT_CANDIDATES, 1);
-		add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, random_count);
-	}
+	// the bounces get the same share of the candidates for any number of them
+	candidate_count = max(g_constants.lightCandidates * candidate_count / MAX_LIGHT_CANDIDATES, 1);
+	if (g_constants.randomLights)
+		add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count);
 	else
-	{
-		add_estimated_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count);
-	}
+		add_estimated_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, min(candidate_count, MAX_LIGHT_CANDIDATES));
 
 	// the point has to be the same as in the reservoir, it is part of the weight
 	Shade shade = reservoir.shade;
