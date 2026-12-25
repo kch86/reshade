@@ -499,8 +499,16 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, rng);
 
 		//shade = shade_ray(ray, hit, rng);
-		if (sees_mesh_lights || !shade.mtrl.is_mesh_light)
-			total_radiance += throughput * shade.mtrl.emissive;
+		// the light of glow quads comes from the light db. paths from rough surfaces would add it again, as noise
+		const bool has_other_light = shade.mtrl.is_mesh_light || shade.mtrl.type == Material_Standard_Additive;
+		if (sees_mesh_lights || !has_other_light)
+		{
+			float3 emission = throughput * shade.mtrl.emissive;
+			// glossy floors rarely find small lamps, and those pixels would be very bright
+			if (!is_straight)
+				emission *= min(1.0, MAX_INDIRECT_HIGHLIGHT / max(get_luminance(emission), 1e-6));
+			total_radiance += emission;
+		}
 		if (sees_lamp_glow && shade.mtrl.type != Material_Headlight)
 			total_radiance += throughput * get_lamp_glow(shade.mtrl, shade.surface, -ray.Direction);
 
