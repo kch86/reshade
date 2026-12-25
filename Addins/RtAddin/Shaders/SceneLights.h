@@ -514,34 +514,6 @@ void add_estimated_lights(inout LightReservoir reservoir, float2 light_random, f
 	}
 }
 
-struct LightPick
-{
-	uint index;
-	float inverse_probability; // how many lights it stands for
-};
-
-// one of the candidate_count picks from a list. no light comes up twice, and each one has some chance
-LightPick pick_light(uint c, uint candidate_count, uint light_count, float pick_random, inout Rng rng)
-{
-	LightPick pick;
-	if ((g_constants.lightSampling & LightSampling_Ranges) != 0)
-	{
-		// split the list into ranges, and pick one light from each. they can differ by one light in size
-		const uint start = c * light_count / candidate_count;
-		const uint size = (c + 1) * light_count / candidate_count - start;
-		pick.index = start + min(uint(rng.gen().x * size), size - 1);
-		pick.inverse_probability = size;
-	}
-	else
-	{
-		// evenly spaced random numbers. the same lights always come up together
-		const float random = frac(pick_random + float(c) / candidate_count);
-		pick.index = min(uint(random * light_count), light_count - 1);
-		pick.inverse_probability = float(light_count) / candidate_count;
-	}
-	return pick;
-}
-
 // position of the nth bit that is set, counted from 0. there have to be more than n of them
 uint find_nth_bit(uint mask, uint n)
 {
@@ -573,35 +545,43 @@ uint find_nth_light(uint4 mask, uint n)
 }
 
 // adds random lights. the cost doesn't depend on how many lights there are.
-// likely_lights has a bit for each light that probably reaches the surface. most of the candidates come from these, but some
-// always come from the others: they may be new, or were just not found yet. every light is in one of the two lists, so none
-// comes up twice, and its chance is always known
+// likely_lights has a bit for each light that probably reaches the surface. these have a weight of 1, and all others have
+// unseenLightWeight: they may be new, or were just not found yet. the chance of a light is its share of the total weight.
+// a light can come up more than once, which is part of its chance already
 void add_random_lights(inout LightReservoir reservoir, float2 light_random, float pick_random, Material mtrl, Surface surface, float3 V, uint candidate_count, uint4 likely_lights, inout Rng rng)
 {
 	const uint light_count = g_constants.lightCount;
 	candidate_count = min(candidate_count, light_count);
-	// a single candidate can't come from both lists
-	if (candidate_count < 2)
-		likely_lights = 0;
 
 	const uint4 bit_counts = countbits(likely_lights);
 	const uint likely_count = bit_counts.x + bit_counts.y + bit_counts.z + bit_counts.w;
 	const uint other_count = light_count - likely_count;
-	const uint min_other_picks = min(max(candidate_count / 4, 1), other_count);
-	const uint likely_picks = min(likely_count, candidate_count - min_other_picks);
+	const float other_weight = g_constants.unseenLightWeight;
+	const float total_weight = likely_count + other_count * other_weight;
 
 	for (uint c = 0; c < candidate_count; c++)
 	{
-		const bool is_likely = c < likely_picks;
-		LightPick pick;
-		if (is_likely)
-			pick = pick_light(c, likely_picks, likely_count, pick_random, rng);
+		// split the total weight into ranges, and pick a random position in each. or use evenly spaced positions, but then the
+		// same lights always come up together
+		float random;
+		if ((g_constants.lightSampling & LightSampling_Ranges) != 0)
+			random = (c + rng.gen().x) / candidate_count;
 		else
-			pick = pick_light(c - likely_picks, candidate_count - likely_picks, other_count, pick_random, rng);
+			random = frac(pick_random + float(c) / candidate_count);
+
+		// the likely lights come first, then the others. rounding can end up right behind the last light
+		const float position = random * total_weight;
+		const bool is_likely = position < likely_count || other_count == 0;
+		uint index;
+		if (is_likely)
+			index = min(uint(position), likely_count - 1);
+		else
+			index = min(uint((position - likely_count) / other_weight), other_count - 1);
 
 		if (likely_count > 0)
-			pick.index = find_nth_light(is_likely ? likely_lights : ~likely_lights, pick.index);
-		reservoir.add(pick.index, pick.inverse_probability, light_random, mtrl, surface, V);
+			index = find_nth_light(is_likely ? likely_lights : ~likely_lights, index);
+		const float weight = is_likely ? 1.0 : other_weight;
+		reservoir.add(index, total_weight / (weight * candidate_count), light_random, mtrl, surface, V);
 	}
 }
 
