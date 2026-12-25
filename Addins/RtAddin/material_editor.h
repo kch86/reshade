@@ -21,6 +21,7 @@ public:
 	{
 		mtrldb::DrawKey key;
 		mtrldb::MaterialConstants constants;
+		DirectX::XMFLOAT4 diffuse_range = {}; // not part of the hash of the constants
 		uint32_t texture_width = 0;
 		uint32_t texture_height = 0;
 		bool blend = false;

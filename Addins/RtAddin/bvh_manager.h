@@ -15,6 +15,7 @@ struct RtInstanceData;
 struct Material
 {
 	DirectX::XMVECTOR diffuse = { 1.0f, 1.0f, 1.0f, 1.0f };
+	DirectX::XMVECTOR diffuse_range = { 0.0f, 0.0f, 0.0f, 0.0f }; // see RtInstanceData
 	DirectX::XMVECTOR specular = { 1.0f, 1.0f, 1.0f, 1.0f };
 	DirectX::XMVECTOR emissive = { 0.0f, 0.0f, 0.0f, 1.0f }; // a scales the texture of emissive materials
 	float cast_light = 0.0f; // see MaterialDef

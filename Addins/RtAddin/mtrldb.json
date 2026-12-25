@@ -5,6 +5,7 @@
 	//
 	// transform_slot: float4 offset of the WVP in the vertex shader constants. it is at 0 if this is missing
 	// constants: float4 offsets of the material data in the vertex shader constants. all of them are optional
+	//   diffuse_range_offset: the game adds this to the diffuse color, scaled by how much the surface faces the camera
 	"vertex_shaders" : [
 		{
 			"name" : "car setup 0",
@@ -12,6 +13,7 @@
 			"transform_slot" : 10,
 			"constants" : {
 				"diffuse_offset" : 18,
+				"diffuse_range_offset" : 19,
 				"specular_offset" : 20,
 				"specular_power_offset" : 22,
 				"env_power_offset" : 23,

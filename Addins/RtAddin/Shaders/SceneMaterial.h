@@ -194,7 +194,8 @@ bool has_baked_color(RtInstanceAttachments att)
 	return att.col.id != 0x7FFFFFFF && att.norm.id == 0x7FFFFFFF;
 }
 
-Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries)
+// n_dot_v is only needed for paint
+Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries, float n_dot_v)
 {
 	RtInstanceData data = g_instance_data_buffer[instance_id];
 	RtInstanceAttachments att = g_attachments_buffer[instance_id];
@@ -206,7 +207,14 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	// not sure what to do with this yet
 	// they seem to use this for baked gi
 
-	const float3 baseColorTint = to_linear_from_srgb(data.diffuse.rgb);
+	float3 diffuse = data.diffuse.rgb;
+	if (data.mtrl == Material_Coat)
+	{
+		// the paint has two colors, one where it faces the camera and one at the edges. the game blends them before the
+		// gamma curve too
+		diffuse = max(diffuse + data.diffuse_range.rgb * n_dot_v, 0.0);
+	}
+	const float3 baseColorTint = to_linear_from_srgb(diffuse);
 
 	if (data.mtrl == Material_Headlight)
 	{
@@ -225,6 +233,13 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 		// what real metals reflect (0.5 to 0.9), so take the value in the texture as the reflectance
 		const float3 metal_base = saturate(to_srgb_from_linear(textureAlbedo.rgb) * data.specular.rgb);
 		combined_base = lerp(combined_base, metal_base, data.metalness);
+	}
+
+	if (data.mtrl == Material_Coat)
+	{
+		// the colors of the paint go up to 2 in the game, because its textures are about 0.5. a brighter one
+		// can't reflect more light than it gets. this keeps the hue
+		combined_base /= max(1.0, max(combined_base.r, max(combined_base.g, combined_base.b)));
 	}
 
 	float opacity = data.diffuse.a * textureAlbedo.a;
@@ -329,7 +344,7 @@ void fetchMaterialAndSurface(RayDesc ray, RayHit hit, out Material mtrl, out Sur
 	const float3 geomNormal = fetchGeometryNormal(att, indices, transform);
 	const float3 shadingNormal = fetchShadingNormal(att, indices, baries, transform, geomNormal);
 
-	mtrl = fetchMaterial(instanceId, uvs, indices, baries);
+	mtrl = fetchMaterial(instanceId, uvs, indices, baries, abs(dot(shadingNormal, ray.Direction)));
 
 	surface.pos = get_ray_hitpoint(ray, hit);
 

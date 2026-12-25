@@ -1542,6 +1542,7 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 
 				s_frame_state.mtrl = {
 					.diffuse = get_elem(mtrlmap.diffuse_offset, {1.0f, 1.0f, 1.0f, 1.0f}),
+					.diffuse_range = get_elem(mtrlmap.diffuse_range_offset, XMVectorZero()),
 					//TODO most of the specular color values are bogus pre-pbr values
 					// they are only used for metals, where this is how much of the environment map the game reflects
 					.specular = XMVectorScale(get_elem(mtrlmap.specular_offset, {1.0f, 1.0f, 1.0f, 1.0f}), get_elem_f(mtrlmap.env_power_offset, 1.0f)),
@@ -1889,6 +1890,7 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 			.blend = s_frame_state.blend_enable,
 			.type = mtrl.type,
 		};
+		XMStoreFloat4(&info.diffuse_range, mtrl.diffuse_range);
 		if (s_frame_state.has_mtrl_constants)
 			info.constants = s_frame_state.mtrl_constants;
 		if (const auto texture = s_shadow_resources.find(texhandle); texture != s_shadow_resources.end())

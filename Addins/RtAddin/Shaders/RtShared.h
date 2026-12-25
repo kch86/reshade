@@ -124,6 +124,7 @@ struct RtInstanceData
 	float4 diffuse;
 	float4 specular; // reflectance of metals, scales the texture
 	float4 emissive; // a: scale of the texture for emissive materials
+	float4 diffuse_range; // rgb: added to the diffuse color of paint where it faces the camera. a is not used
 	row_major float3x4 toWorldPrevT;
 	float roughness;
 	MaterialType mtrl;
