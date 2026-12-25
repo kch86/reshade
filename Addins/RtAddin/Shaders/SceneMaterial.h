@@ -227,12 +227,16 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 
 	float3 combined_base = textureAlbedo.rgb * baseColorTint;
 
-	if (data.metalness > 0.0)
+	// the clear coat of paint is not a metal, only what is under it
+	const bool is_paint = data.mtrl == Material_Coat;
+	const float metalness = is_paint ? 0.0 : data.metalness;
+
+	if (metalness > 0.0)
 	{
 		// the textures are made for diffuse lighting without gamma correction. their linear color is far darker than
 		// what real metals reflect (0.5 to 0.9), so take the value in the texture as the reflectance
 		const float3 metal_base = saturate(to_srgb_from_linear(textureAlbedo.rgb) * data.specular.rgb);
-		combined_base = lerp(combined_base, metal_base, data.metalness);
+		combined_base = lerp(combined_base, metal_base, metalness);
 	}
 
 	if (data.mtrl == Material_Coat)
@@ -280,7 +284,8 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	mtrl.tint = baseColorTint;
 	mtrl.base_color = combined_base;
 	mtrl.emissive = emissive;
-	mtrl.metalness = data.metalness;
+	mtrl.metalness = metalness;
+	mtrl.flakes = is_paint ? data.metalness : 0.0;
 	mtrl.opacity = opacity;
 	mtrl.opaque = instance_is_opaque(data);
 	mtrl.type = data.mtrl;

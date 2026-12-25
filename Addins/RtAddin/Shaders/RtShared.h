@@ -85,7 +85,7 @@ enum MaterialType : uint
 {
 	Material_Standard = 0,		// standard pbr material
 	Material_Standard_Additive, // additive surfaces like particles
-	Material_Coat,				// stubbed for paint
+	Material_Coat,				// paint: a clear coat over a base with metal flakes
 	Material_Glass,				// non-headlight glass
 	Material_Headlight,			// headlight only
 	Material_Emissive,			// interprets albedo as emissive
@@ -129,7 +129,7 @@ struct RtInstanceData
 	float roughness;
 	MaterialType mtrl;
 	uint flags;
-	float metalness;
+	float metalness; // of the base under the clear coat for paint
 };
 
 inline bool instance_is_opaque(RtInstanceData instance)
