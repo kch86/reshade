@@ -55,7 +55,8 @@
 	"materials" : [
 		{
 			// the body paint has its own constants on every car. the other parts share theirs between all cars and have
-			// their own entries below, so what is left here is paint, glass and decals
+			// their own entries below, so what is left here is paint and decals.
+			// blended decals don't use the roughness
 			"name" : "car",
 			"match" : [
 				{ "vs" : 5461187419696972836, "ps" : 7314718503845779620 },
@@ -63,6 +64,18 @@
 			],
 			"type" : "coat",
 			"glass_from_blend" : true,
+			"roughness" : 0.05, // as smooth as a clear coat, until the paint has a real one
+		},
+		{
+			// decals are blended too, but they have other constants
+			"name" : "window",
+			"match" : [
+				{ "constants" : 775343890517034583 }, // tint of the stock cars
+				{ "constants" : 17713076639822346247 }, // blue tint of the menu car
+				{ "constants" : 9371096680965208994 }, // dark tint, on all cars
+			],
+			"type" : "glass",
+			"roughness" : 0.05,
 		},
 		{
 			// all cars share these constants

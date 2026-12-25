@@ -18,7 +18,7 @@ struct TemporalConstants
 	float maxMovingHistory; // same as maxHistory, for pixels that move on the screen
 	uint cameraMoved; // since last frame
 	uint showMotion;
-	uint pad;
+	float fireflyLimit; // how many times brighter than its surroundings a pixel can be, 0 turns the filter off
 };
 CHECK_CONSTANT_BUFFER(TemporalConstants);
 

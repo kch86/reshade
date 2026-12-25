@@ -52,8 +52,6 @@ namespace lightdb
 		float mirror_glow = 0.0f;
 
 		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
-		bool has_reflection_center = false;
-		light_placement::Vec3 reflection_center; // where all reflections are seen from
 
 		std::vector<mtrldb::Match> matches;
 	};

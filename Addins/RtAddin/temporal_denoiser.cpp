@@ -139,6 +139,7 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 	cb.reset = reset;
 	cb.jitter = frame.jitter;
 	cb.showMotion = m_show_motion;
+	cb.fireflyLimit = m_firefly_limit;
 
 	cb.cameraMoved = memcmp(&cb.prevViewProj, &frame.viewproj, sizeof(frame.viewproj)) != 0;
 
@@ -192,6 +193,8 @@ void TemporalDenoiser::draw_ui()
 	ImGui::SliderInt("Max History Frames", &m_max_history, 1, 1024);
 	ImGui::SliderInt("Max History Frames (Moving)", &m_max_moving_history, 1, 128);
 	ImGui::Checkbox("Anti-Aliasing", &m_jitter);
+	// how many times brighter than its surroundings a pixel can be. 0 turns the filter off
+	ImGui::SliderFloat("Firefly Limit", &m_firefly_limit, 0.0f, 64.0f);
 
 	// camera and objects together, exactly as used to find the history
 	ImGui::Checkbox("Show Screen Motion", &m_show_motion);

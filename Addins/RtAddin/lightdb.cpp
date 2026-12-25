@@ -168,7 +168,7 @@ namespace lightdb
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection", "reflection_center" });
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -181,17 +181,10 @@ namespace lightdb
 				if (find_member(json, "color_end"))
 					get_floats(json, "color_end", light.color_end, 3);
 				light.reflection = get_float(json, "reflection", 0.0f, 0.0f, 100.0f);
-				light.has_reflection_center = find_member(json, "reflection_center") != nullptr;
-				if (light.has_reflection_center)
-				{
-					if (light.place != Place::Fixed)
-						throw std::runtime_error("only fixed lights can have \"reflection_center\"");
-					light.reflection_center = get_vec3(json, "reflection_center");
-				}
 			}
-			else if (find_member(json, "color_end") || find_member(json, "reflection") || find_member(json, "reflection_center"))
+			else if (find_member(json, "color_end") || find_member(json, "reflection"))
 			{
-				throw std::runtime_error("only rects can have \"color_end\", \"reflection\" and \"reflection_center\"");
+				throw std::runtime_error("only rects can have \"color_end\" and \"reflection\"");
 			}
 			for (int i = 0; i < 3; i++)
 			{

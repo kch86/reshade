@@ -1,4 +1,5 @@
 #include "TemporalShared.h"
+#include "Color.h"
 #include "Math.h"
 
 // raw path tracer outputs, see TraceOutput
@@ -23,6 +24,10 @@ cbuffer constants : register(b0)
 
 // stands in for the distance of pixels where nothing was hit
 #define BACKGROUND_DISTANCE 1e6
+
+// the firefly filter never limits pixels that are darker than this. where only a few paths find any light at all, its limit
+// would be close to 0 and turn the surface black
+#define FIREFLY_MIN_LUMINANCE 0.2
 
 // what the history was made from
 #define HistoryFlag_Moving 1
@@ -189,6 +194,18 @@ float4 sample_history(uint2 index, float2 size, float dist, float2 dist_range, f
 	return sum;
 }
 
+// paths that find a small bright light by chance show up as single bright pixels, and take a long time to average out.
+// limits them relative to the noisy pixels around it and to the history. a surface that is really this bright either has bright
+// neighbors, or its history gets brighter with each frame until it is over the limit
+float3 limit_firefly(float3 noisy, float neighbor_luminance, float history_luminance)
+{
+	if (g_constants.fireflyLimit <= 0.0)
+		return noisy;
+
+	const float limit = max(g_constants.fireflyLimit * max(neighbor_luminance, history_luminance), FIREFLY_MIN_LUMINANCE);
+	return noisy * min(1.0, limit / max(get_luminance(noisy), 1e-6));
+}
+
 // the hue is the direction on the screen, the brightness is the speed. full brightness is 16 pixels per frame
 float3 get_motion_color(float2 screen_motion)
 {
@@ -227,6 +244,9 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	// also filter the emission back to the pixel center, or the jitter would make lamps shimmer
 	float2 dist_range = dist;
 	float emission_weight = 0.0;
+	// and for the brightness around this pixel
+	float neighbor_sum = 0.0;
+	float neighbor_max = 0.0;
 	for (int y = -1; y <= 1; y++)
 	{
 		for (int x = -1; x <= 1; x++)
@@ -236,6 +256,13 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 			const float d = g_hitDistance[p];
 			const float neighbor_dist = d < 0.0 ? BACKGROUND_DISTANCE : d;
 			dist_range = float2(min(dist_range.x, neighbor_dist), max(dist_range.y, neighbor_dist));
+
+			if (x != 0 || y != 0)
+			{
+				const float luminance = get_luminance(g_diffuse[p].rgb + g_specular[p].rgb);
+				neighbor_sum += luminance;
+				neighbor_max = max(neighbor_max, luminance);
+			}
 
 			const float2 w = saturate(1.0 - abs(float2(x, y) + g_constants.jitter));
 			if (!see_through && w.x * w.y > 0.0)
@@ -273,6 +300,10 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 		max_history = min(max_history, g_constants.maxMovingHistory);
 		max_history = min(max_history, lerp(8.0, max_history, saturate(roughness * 2.0)));
 	}
+
+	// without the brightest neighbor, it could be a firefly too
+	const float neighbor_luminance = (neighbor_sum - neighbor_max) / 7.0;
+	noisy = limit_firefly(noisy, neighbor_luminance, history.a > 0.0 ? get_luminance(history.rgb) : 0.0);
 
 	const float count = min(history.a + 1.0, max_history);
 	const float3 radiance = lerp(history.rgb, noisy, 1.0 / count);
