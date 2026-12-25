@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "Shaders/PickShared.h"
+#include "game_material_table.h"
 #include "hash.h"
 
 using namespace reshade::api;
@@ -405,6 +406,25 @@ void MaterialEditor::draw_selection()
 	ImGui::Separator();
 	ImGui::Text("type: %s%s", get_type_name(info.type), info.blend ? ", blended" : "");
 	ImGui::Text("%u triangles, texture %ux%u", info.key.index_count / 3, info.texture_width, info.texture_height);
+
+	if (info.key.constants != 0)
+	{
+		const std::vector<std::string> &names = game_material_table::find_names(info.constants);
+		ImGui::Text("game material: %s", names.empty() ? "unknown" : names[0].c_str());
+		if (names.size() > 1)
+		{
+			ImGui::SameLine();
+			ImGui::Text("(or %u others)", uint32_t(names.size() - 1));
+			if (ImGui::IsItemHovered())
+			{
+				// the game has the same values for all of them
+				std::string text;
+				for (const std::string &name : names)
+					text += name + "\n";
+				ImGui::SetTooltip("%s", text.c_str());
+			}
+		}
+	}
 
 	if (ImGui::TreeNode("Hashes"))
 	{
