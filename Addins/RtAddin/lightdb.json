@@ -182,7 +182,7 @@
 			"shape" : "rect",
 			"direction" : [0, 0, -1],
 			"color" : [1, 1, 1],
-			"intensity" : 1,
+			"intensity" : 1.5,
 		},
 	],
 }
