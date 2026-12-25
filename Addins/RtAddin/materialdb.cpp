@@ -97,13 +97,14 @@ namespace mtrldb
 			layout.transform_slot = get_int(json, "transform_slot", InvalidOffset);
 			if (const Json *constants = find_member(json, "constants"))
 			{
-				check_members(*constants, { "diffuse_offset", "specular_offset", "specular_power_offset", "env_power_offset", "min_spec_offset" });
+				check_members(*constants, { "diffuse_offset", "specular_offset", "specular_power_offset", "env_power_offset", "min_spec_offset", "diffuse_range_offset" });
 				layout.constants = {
 					.diffuse_offset = get_int(*constants, "diffuse_offset", InvalidOffset),
 					.specular_offset = get_int(*constants, "specular_offset", InvalidOffset),
 					.specular_power_offset = get_int(*constants, "specular_power_offset", InvalidOffset),
 					.env_power_offset = get_int(*constants, "env_power_offset", InvalidOffset),
 					.min_spec_offset = get_int(*constants, "min_spec_offset", InvalidOffset),
+					.diffuse_range_offset = get_int(*constants, "diffuse_range_offset", InvalidOffset),
 				};
 			}
 			db.vertex_shaders[get_hash(json, "hash")] = layout;

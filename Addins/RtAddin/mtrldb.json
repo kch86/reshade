@@ -5,6 +5,7 @@
 	//
 	// transform_slot: float4 offset of the WVP in the vertex shader constants. it is at 0 if this is missing
 	// constants: float4 offsets of the material data in the vertex shader constants. all of them are optional
+	//   diffuse_range_offset: the game adds this to the diffuse color, scaled by how much the surface faces the camera
 	"vertex_shaders" : [
 		{
 			"name" : "car setup 0",
@@ -12,6 +13,7 @@
 			"transform_slot" : 10,
 			"constants" : {
 				"diffuse_offset" : 18,
+				"diffuse_range_offset" : 19,
 				"specular_offset" : 20,
 				"specular_power_offset" : 22,
 				"env_power_offset" : 23,
@@ -47,7 +49,9 @@
 	//
 	// type: standard, additive, coat, glass, headlight or emissive
 	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not
-	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game
+	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game.
+	//   for coat, it is how much metal flake is in the paint under the clear coat
+	// roughness of coat is that of the clear coat
 	// roughness: 0 to 1. it is worked out from the material data and texture of the game if this is missing
 	// emission: brightness of emissive and additive materials. the texture is used as it is if this is missing
 	// cast_light: how much brighter the light of an emissive material is on other surfaces than it looks. 1 is realistic, but
@@ -64,7 +68,8 @@
 			],
 			"type" : "coat",
 			"glass_from_blend" : true,
-			"roughness" : 0.05, // as smooth as a clear coat, until the paint has a real one
+			"metalness" : 0.5,
+			"roughness" : 0.05,
 		},
 		{
 			// decals are blended too, but they have other constants

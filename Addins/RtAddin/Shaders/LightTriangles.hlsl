@@ -46,7 +46,7 @@ void light_triangles(uint3 tid : SV_DispatchThreadID)
 		const float2 random = frac(0.5 + (i + 1) * float2(0.7548777, 0.5698403));
 		const float root = sqrt(random.x);
 		const float2 baries = float2(root * (1.0 - random.y), root * random.y);
-		emission += fetchMaterial(mesh.instance_id, fetchUvs(att, indices, baries), indices, baries).emissive;
+		emission += fetchMaterial(mesh.instance_id, fetchUvs(att, indices, baries), indices, baries, 1.0).emissive;
 	}
 	emission /= EMISSION_SAMPLES;
 
