@@ -33,6 +33,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "content_hash.h"
 #include "lightdb.h"
 #include "scene_lights.h"
+#include "light_tiles.h"
 #include "hash.h"
 #include "camera.h"
 #include "shader_constants.h"
@@ -339,6 +340,7 @@ namespace
 	bool s_ui_local_lights = true;
 	bool s_ui_random_lights = true;
 	bool s_ui_light_ranges = true; // only for random lights
+	bool s_ui_light_tiles = true; // same
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	int s_ui_light_candidates = 4;
 	float s_ui_local_light_brightness = 1.0f;
@@ -382,6 +384,7 @@ namespace
 
 	bvh_manager s_bvh_manager;
 	SceneLights s_lights;
+	LightTiles s_light_tiles;
 	GameCamera s_game_camera;
 	FpsCamera s_camera;
 	uint32_t s_frame_id = 0;
@@ -574,8 +577,8 @@ static void load_rt_pipeline()
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 6, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .count = 1 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 7, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
 
@@ -2071,6 +2074,12 @@ XMMATRIX getViewMatrix()
 	return XMMatrixInverse(0, s_camera.get_viewproj());
 }
 
+// from the world to the screen, for the camera that the path tracer uses
+XMMATRIX get_active_viewproj()
+{
+	return s_ui_use_game_camera ? s_game_camera.get_viewproj() : s_camera.get_viewproj();
+}
+
 XMVECTOR getViewPos()
 {
 	if (s_ui_use_game_camera)
@@ -2235,7 +2244,7 @@ static void run_denoiser(uint32_t width, uint32_t height)
 		frame.width = width;
 		frame.height = height;
 		frame.target = s_output_uav.handle();
-		frame.viewproj = s_ui_use_game_camera ? s_game_camera.get_viewproj() : s_camera.get_viewproj();
+		frame.viewproj = get_active_viewproj();
 		frame.view_pos = getViewPos();
 		frame.jitter = get_jitter();
 		frame.reset = s_frame_id == 0 || !s_denoiser_has_history;
@@ -2314,6 +2323,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
 	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
 
+	s_light_tiles.begin_frame(s_d3d12device, s_d3d12cmdlist, width, height);
+
 	RtConstants cb = {};
 	cb.viewMatrix = getViewMatrix();
 	cb.viewPos = getViewPos();
@@ -2332,7 +2343,11 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
 	cb.lightCount = static_cast<uint32_t>(s_lights.get_lights().size());
-	cb.lightSampling = s_ui_light_ranges ? LightSampling_Ranges : 0;
+	if (s_ui_light_ranges)
+		cb.lightSampling |= LightSampling_Ranges;
+	if (s_ui_light_tiles && s_light_tiles.has_prev())
+		cb.lightSampling |= LightSampling_Tiles;
+	cb.prevViewProj = s_light_tiles.get_prev_viewproj();
 	cb.lightCandidates = static_cast<uint32_t>(std::max(s_ui_light_candidates, 1));
 	if (s_ui_furnace)
 	{
@@ -2359,12 +2374,14 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv2(spec_srv),
 		get_srv(s_samples_srv),
 		get_srv2(lights_srv),
-		get_srv2(mesh_lights_srv)
+		get_srv2(mesh_lights_srv),
+		s_light_tiles.get_prev_srv(),
 	};
 
-	resource_view uavs[1 + TraceOutput_Count] = {
+	resource_view uavs[2 + TraceOutput_Count] = {
 		s_output_uav.handle(),
 	};
+	uavs[1 + TraceOutput_Count] = s_light_tiles.get_uav();
 	for (uint32_t i = 0; i < TraceOutput_Count; i++)
 	{
 		// every slot needs a valid view. the shader doesn't touch the ones that are not in the mask
@@ -2416,6 +2433,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		s_d3d12cmdlist->dispatch(groupX, groupY, 1);
 	}
 	timing::stop_timer(s_d3d12cmdlist, s_rt_timer);
+	s_light_tiles.end_frame(s_d3d12cmdlist, get_active_viewproj());
 
 	run_denoiser(width, height);
 
@@ -2690,7 +2708,11 @@ static void draw_ui(reshade::api::effect_runtime *)
 		s_reload_shaders = true;
 	// one random light from each range of the list, instead of evenly spaced ones
 	if (s_ui_random_lights)
+	{
 		lights_changed |= ImGui::Checkbox("Random Light Per Range", &s_ui_light_ranges);
+		// prefer lights that reached the same part of the screen in the last frame
+		lights_changed |= ImGui::Checkbox("Prefer Visible Lights", &s_ui_light_tiles);
+	}
 	const int max_candidates = s_ui_random_lights ? 32 : 8;
 	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
 	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
@@ -2761,6 +2783,7 @@ static void do_init()
 static void do_shutdown()
 {
 	s_tlas.free();
+	s_light_tiles.free();
 	s_output.free();
 
 	s_output_uav.free();

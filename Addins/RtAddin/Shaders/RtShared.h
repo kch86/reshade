@@ -208,7 +208,12 @@ struct RtMeshLight
 enum LightSampling
 {
 	LightSampling_Ranges = 1, // a random number for each range of the list, instead of evenly spaced ones
+	LightSampling_Tiles = 2, // prefer lights that reached the same tile of the screen in the last frame
 };
+
+// see LightTiles.h
+#define LIGHT_TILE_SIZE 8
+#define MAX_TILE_LIGHTS 128 // any further lights are never preferred
 
 struct RtConstants
 {
@@ -237,6 +242,8 @@ struct RtConstants
 
 	float3 skyColor; // radiance of rays that don't hit anything
 	uint lightCandidates; // lights that the first surface chooses from
+
+	float4x4 prevViewProj; // of the last frame, for the light tiles
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 
