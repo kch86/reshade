@@ -317,49 +317,11 @@ struct PathResult
 	bool is_specular;	// lobe that hitT belongs to
 };
 
-// reflection of the rects in the first surface. they are far brighter than anything else in the reflection, and paint and
-// glass reflect only a few percent. picking the reflection at random would be very noisy, so this always adds it
-float3 get_primary_reflection(RayDesc ray, ShadeRayResult primary, inout Rng rng)
-{
-	const Material mtrl = primary.mtrl;
-	if (mtrl.roughness >= MESH_LIGHT_MIN_ROUGHNESS || mtrl.type == Material_Standard_Additive)
-		return 0.0;
-
-	const float3 V = -ray.Direction;
-	float3 weight;
-	if (mtrl.type == Material_Glass || mtrl.type == Material_Headlight)
-	{
-		const float eta = 1.00029 / 1.55; // air to glass, same as in path_trace
-		weight = f_dialectric(eta, abs(dot(primary.surface.shading_normal, V)));
-		ray.Direction = reflect(-V, primary.surface.shading_normal);
-	}
-	else
-	{
-		const SpecularRay specular = get_specular_ray_vndf_ggx(rng.gen(), mtrl, primary.surface.shading_normal, V);
-		weight = specular.weight;
-		ray.Direction = specular.dir;
-	}
-	ray.Origin = get_ray_origin_offset(ray, primary.surface);
-
-	float rect_distance;
-	// the glass of the headlights would hide what is behind it
-	const bool is_boosted = mtrl.type != Material_Headlight;
-	const float3 radiance = get_reflected_rects(ray, mtrl, -1.0, is_boosted, rect_distance);
-	if (!any(radiance > 0.0))
-		return 0.0;
-
-	// this ray is only needed for the few pixels that see one
-	ray.TMax = rect_distance;
-	const bool is_blocked = trace_ray_occlusion_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest).hitT >= 0.0;
-	return is_blocked ? 0.0 : weight * radiance;
-}
-
 PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 {
 	PathResult result;
 	result.diffuse = primaryShade.shade.diffuse_radiance;
 	result.specular = primaryShade.shade.specular_radiance;
-	result.specular += get_primary_reflection(ray, primaryShade, rng);
 	result.hitT = 0.0;
 	result.is_specular = false;
 
@@ -376,11 +338,6 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 	// false if sample_lights already added the light of the meshes that this ray can hit
 	bool sees_mesh_lights = true;
-	// true after a sharp reflection. only those show the rects that have no geometry
-	bool sees_rects = false;
-	// false after a surface of the garage. the light from the environment map of the cars is not part of its reflections,
-	// so the cars in them don't show it either
-	bool sees_env = true;
 
 	for (uint vertex = 1; vertex < path_count; vertex++)
 	{
@@ -452,10 +409,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 				ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
 			}
 			throughput *= rcp(reflect_pdf);
-			sees_env = sees_env && shade.mtrl.reflects_env;
 			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
-			// get_primary_reflection has them for the first surface
-			sees_rects = sees_mesh_lights && vertex > 1;
 		}
 
 		Visitor::rng = rng;
@@ -468,12 +422,10 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			result.hitT = hit.hitT < 0.0 ? g_constants.max_t : hit.hitT;
 		}
 
-		if (sees_rects)
+		// rects have no geometry that the ray could hit
+		if (!is_transmission && sees_mesh_lights)
 		{
-			float rect_distance;
-			Material mtrl = shade.mtrl;
-			mtrl.reflects_env = sees_env;
-			total_radiance += throughput * get_reflected_rects(ray, mtrl, hit.hitT, false, rect_distance);
+			total_radiance += throughput * get_reflected_rects(ray, hit.hitT);
 		}
 
 		if (hit.hitT < 0.0)

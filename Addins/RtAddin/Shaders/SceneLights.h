@@ -158,20 +158,14 @@ float3 get_rect_color(RtLight source, float3 pos)
 }
 
 // radiance of the rects that a sharp reflection sees. they are not part of the scene.
-// hitT is what the ray hits, or negative. rect_distance is how far away the farthest of the rects is
-// is_boosted: rects can be brighter than they really are in paint and windows, see "reflection" in lightdb.json
-float3 get_reflected_rects(RayDesc ray, Material mtrl, float hitT, bool is_boosted, out float rect_distance)
+// hitT is what the ray hits, or negative
+float3 get_reflected_rects(RayDesc ray, float hitT)
 {
-	rect_distance = 0.0;
 	float3 radiance = 0.0;
 	for (uint i = 0; i < g_constants.lightCount; i++)
 	{
 		const RtLight source = g_lights[i];
 		if (source.type != Light_Rect || source.mirror_glow <= 0.0)
-			continue;
-
-		// these are from the environment map
-		if (source.mesh_index != 0 && !mtrl.reflects_env)
 			continue;
 
 		// only the front shines
@@ -182,15 +176,12 @@ float3 get_reflected_rects(RayDesc ray, Material mtrl, float hitT, bool is_boost
 		if (t <= 0.0 || (hitT >= 0.0 && t > hitT))
 			continue;
 
-		float3 pos = ray.Origin + ray.Direction * t;
-		if (source.mesh_index != 0)
-			pos = source.glow_pos - ray.Direction * (dot(source.pos - source.glow_pos, source.dir) / cos_light);
+		const float3 pos = ray.Origin + ray.Direction * t;
 		const float3 offset = pos - source.pos;
 		if (abs(dot(offset, source.axis)) > source.half_length || abs(dot(offset, cross(source.dir, source.axis))) > source.half_width)
 			continue;
 
-		rect_distance = max(rect_distance, t);
-		radiance += get_rect_color(source, pos) * get_spot_falloff(source, -ray.Direction) * (is_boosted ? source.mirror_glow : min(source.mirror_glow, 1.0)) / (4.0 * source.half_length * source.half_width);
+		radiance += get_rect_color(source, pos) * get_spot_falloff(source, -ray.Direction) * source.mirror_glow / (4.0 * source.half_length * source.half_width);
 	}
 	return radiance;
 }

@@ -40,7 +40,6 @@
 	//     cross(direction, axis)
 	//   reflection: for a rect, how bright it is in sharp reflections. 1 is its real brightness, 0 hides it there. use 0 if the
 	//     game has geometry that shows the lamp
-	//   reflection_center: optional, for a rect. every reflection looks as if it was at this point, like in an environment map
 	//   offset: moves the light along its direction in meters, so that its own object doesn't block it
 	"lights" : [
 		{
@@ -170,8 +169,7 @@
 			"color" : [0.78, 0.86, 1.0],
 			"color_end" : [0.92, 0.74, 0.95],
 			"intensity" : 32,
-			"reflection" : 5, // the paint in the game is far more reflective than real paint
-			"reflection_center" : [0.3, 5.3, 0.9],
+			"reflection" : 1,
 		},
 		{
 			"name" : "neon under the car",
