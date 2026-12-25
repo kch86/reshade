@@ -149,7 +149,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
 			],
 			"type" : "additive",
-			"emission" : 4,
+			"emission" : 6,
 		},
 		{
 			"name" : "garage strip glow",
@@ -157,7 +157,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
 			],
 			"type" : "additive",
-			"emission" : 3,
+			"emission" : 8,
 		},
 		{
 			"name" : "city",
@@ -165,7 +165,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 927, "index_count" : 12 }, // backdrop
 			],
 			"type" : "emissive",
-			"emission" : 0.5,
+			"emission" : 0.4,
 		},
 		{
 			"name" : "lit windows",
