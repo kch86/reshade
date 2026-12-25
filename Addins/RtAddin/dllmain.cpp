@@ -503,7 +503,10 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 		return;
 	}
 
-	if (material->detect_metal && !frame.blend_enable && frame.metal.is_metal)
+	// some body paints have the same kind of constants as metals, but the game only alpha tests the parts with the texture of
+	// the wheel (rim, bolts, tire, brakes), and never the body. if the entry is a metal already, only the values are needed
+	const bool can_be_metal = frame.alpha_test_enable || material->metalness >= 1.0f;
+	if (material->detect_metal && can_be_metal && !frame.blend_enable && frame.metal.is_metal)
 	{
 		mtrl.type = Material_Standard;
 		mtrl.metalness = 1.0f;

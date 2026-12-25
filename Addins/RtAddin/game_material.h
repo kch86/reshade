@@ -38,7 +38,8 @@ namespace game_material
 		return std::max(s * s, 0.05f);
 	}
 
-	// metals have a white highlight at full brightness, and unlike paint they don't lose it where they face the camera
+	// metals have a white highlight at full brightness, and unlike most paints they don't lose it where they face the camera.
+	// this isn't enough to tell them from all paints, so only ask for parts that can't be paint
 	inline Metal find_metal(const Constants &c)
 	{
 		const float min_specular = std::min({ c.specular[0], c.specular[1], c.specular[2] });
