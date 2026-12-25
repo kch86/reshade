@@ -897,6 +897,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	bool sees_mesh_lights = true;
 	// true after a sharp reflection. only those show the rects that have no geometry
 	bool sees_rects = false;
+	// true if the path only went through surfaces so far, so it still looks at what is behind them
+	bool is_straight = true;
 
 	for (uint vertex = 1; vertex < path_count; vertex++)
 	{
@@ -959,6 +961,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			ray.Origin = get_ray_origin_offset(ray, shade.surface);
 			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
 			throughput *= rcp(reflect_pdf);
+			is_straight = false;
 			is_sharp = is_sharp && is_specular && shade.mtrl.roughness < 0.3;
 			sees_lamp_glow = sees_lamp_glow && is_sharp;
 			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
@@ -988,7 +991,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		if (hit.hitT < 0.0)
 		{
 			//TODO: sample a skybox
-			total_radiance += throughput * get_sky(ray.Direction);
+			// the sky only lights the scene. pixels without a hit are black, so it has to be black through a surface too
+			if (!is_straight || g_constants.furnace)
+				total_radiance += throughput * get_sky(ray.Direction);
 			break;
 		}
 
