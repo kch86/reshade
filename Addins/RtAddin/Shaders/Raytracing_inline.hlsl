@@ -222,6 +222,8 @@ float3 get_sky(float3 dir)
 // limit for the highlights that a single path brings back from a bounce, relative to a white surface in the sun.
 // a rough surface rarely finds the highlight of a mirror-like one, and each time shows up as a white speck
 #define MAX_INDIRECT_HIGHLIGHT 0.5
+// same for the light of glow quads in reflections
+#define MAX_INDIRECT_GLOW 0.1
 
 // same for all of the light of a bounce. surfaces right next to a lamp are extremely bright, but paths rarely find them
 #define MAX_INDIRECT_LIGHT 2.0
@@ -505,8 +507,12 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		{
 			float3 emission = throughput * shade.mtrl.emissive;
 			// glossy floors rarely find small lamps, and those pixels would be very bright
+			// glow quads are far larger than the lamp in them, so a reflection of them has too much light
 			if (!is_straight)
-				emission *= min(1.0, MAX_INDIRECT_HIGHLIGHT / max(get_luminance(emission), 1e-6));
+			{
+				const float limit = shade.mtrl.type == Material_Standard_Additive ? MAX_INDIRECT_GLOW : MAX_INDIRECT_HIGHLIGHT;
+				emission *= min(1.0, limit / max(get_luminance(emission), 1e-6));
+			}
 			total_radiance += emission;
 		}
 		if (sees_lamp_glow && shade.mtrl.type != Material_Headlight)
