@@ -39,6 +39,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "camera.h"
 #include "shader_constants.h"
 #include "game_material.h"
+#include "game_material_table.h"
 #include "timing.h"
 #include "sample_gen.h"
 #include "profiling.h"
@@ -2835,6 +2836,7 @@ static void do_init()
 	const std::filesystem::path source_path = std::filesystem::path(__FILE__).replace_filename("mtrldb.json");
 	mtrldb::load_db("mtrldb.json", source_path.is_absolute() ? source_path.string() : "");
 	lightdb::load_db("lightdb.json");
+	game_material_table::load("GLOBAL/GLOBALB.BUN");
 }
 
 static void do_shutdown()

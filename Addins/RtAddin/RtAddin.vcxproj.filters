@@ -57,6 +57,9 @@
     <ClCompile Include="material_editor.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="game_material_table.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="materialdb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -163,6 +166,9 @@
     </ClInclude>
     <ClInclude Include="Shaders\LightTrianglesShared.h">
       <Filter>Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="game_material_table.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="game_material.h">
       <Filter>Header Files</Filter>
