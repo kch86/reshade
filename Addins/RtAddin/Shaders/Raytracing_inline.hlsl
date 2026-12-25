@@ -180,14 +180,17 @@ struct ShadeRayResult
 	Material mtrl;
 	float3 radiance;
 	uint visible_light; // see sample_lights
+	RayDesc light_ray; // same
 };
 
-ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, uint4 likely_lights, float3 throughput, inout Rng rng)
+// the light is without its shadow, the caller has to trace the light_ray
+ShadeRayResult shade_ray_unshadowed(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, uint4 likely_lights, float3 throughput, inout Rng rng)
 {
 	const float3 to_view = normalize(ray.Origin - surface.pos);
 
 	uint visible_light;
-	Shade shade = sample_lights(ray, mtrl, surface, to_view, light_candidates, likely_lights, throughput, visible_light, rng);
+	RayDesc light_ray;
+	Shade shade = sample_lights(ray, mtrl, surface, to_view, light_candidates, likely_lights, throughput, visible_light, light_ray, rng);
 
 	// the bounces need these even if there is no light
 	const float n_dot_v = saturate(dot(surface.shading_normal, to_view));
@@ -201,7 +204,21 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface
 	result.surface = surface;
 	result.mtrl = mtrl;
 	result.visible_light = visible_light;
+	result.light_ray = light_ray;
 
+	return result;
+}
+
+ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, uint4 likely_lights, float3 throughput, inout Rng rng)
+{
+	ShadeRayResult result = shade_ray_unshadowed(ray, hit, mtrl, surface, light_candidates, likely_lights, throughput, rng);
+	if (result.visible_light != NO_LIGHT && !light_ray_is_free(result.light_ray))
+	{
+		result.radiance = 0.0;
+		result.shade.diffuse_radiance = 0.0;
+		result.shade.specular_radiance = 0.0;
+		result.visible_light = NO_LIGHT;
+	}
 	return result;
 }
 
@@ -346,84 +363,98 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	// false if sample_lights already added the light of the meshes that this ray can hit
 	bool sees_mesh_lights = true;
 
-	for (uint vertex = 1; vertex < path_count; vertex++)
+	// light of the last surface that still needs its shadow ray. that is only traced once the next ray is known, because the
+	// surface and its material don't have to be kept in registers for it then
+	float3 light_radiance = 0.0;
+	RayDesc light_ray = ray;
+
+	for (uint vertex = 1; ; vertex++)
 	{
-		const float3 V = -ray.Direction;
-
-		rng.set_dim(vertex);
-
+		const bool is_last = vertex >= path_count;
 		bool is_specular = true; // light through glass counts as specular
-#if INTEGRATED_TRANSMISSION
 		bool is_transmission = false;
-		float reflect_pdf = 1.0;
-		float3 transmission = 1.0;
-		if (shade.mtrl.type == Material_Glass || shade.mtrl.type == Material_Headlight)
+		if (!is_last)
 		{
-			const float ior_air = 1.00029;
-			const float ior_glass = 1.55;
-			const float eta = ior_air / ior_glass;
+			const float3 V = -ray.Direction;
 
-			const float NoV = abs(dot(normalize(shade.surface.shading_normal), V));
-			const float Rp = f_dialectric(eta, NoV); // reflectance prob
-			const float Tp = 1.0 - Rp; // transmission prob
+			rng.set_dim(vertex);
 
-			reflect_pdf = Rp / (Rp + Tp);
-			// glass only reflects a few percent, so few paths would find a bright light in the reflection, and it gets grainy.
-			// this only changes how often each way is picked. both divide by their chance further down, which cancels it out,
-			// and how much is reflected still comes from fresnel: 5% is every second path at a tenth of the strength instead
-			// of every 20th at full strength. it is only worth it for the first surface that the camera sees
-			if (vertex == 1)
-				reflect_pdf = max(reflect_pdf, 0.5);
-			const bool is_reflection = rng.gen().x < reflect_pdf;
-			is_transmission = !is_reflection;
-
-			const float3 glass_tint = saturate(shade.mtrl.tint * 2.0 + 0.2);
-			transmission = glass_tint * Tp;
-		}
-		else if (shade.mtrl.type == Material_Standard_Additive)
-		{
-			// it only glows, everything behind it stays visible
-			reflect_pdf = 0.0;
-			is_transmission = true;
-		}
-
-		if (is_transmission)
-		{
-			float3 N = -shade.surface.shading_normal;
-			ray.Origin = get_ray_origin_offset(ray, shade.surface.pos, N);
-			ray = get_refraction_ray(ray, shade.surface, shade.mtrl, V, throughput, rng);
-
-			if (shade.mtrl.transmission_roughness > 0.0)
+#if INTEGRATED_TRANSMISSION
+			float reflect_pdf = 1.0;
+			float3 transmission = 1.0;
+			if (shade.mtrl.type == Material_Glass || shade.mtrl.type == Material_Headlight)
 			{
-				// frosted glass scatters what goes through. same approximation as in get_specular_ray_simple
-				ray.Direction = normalize(lerp(ray.Direction, get_diffuse_ray(rng.gen(), N), pow2(shade.mtrl.transmission_roughness)));
-				path_roughness = max(path_roughness, shade.mtrl.transmission_roughness);
+				const float ior_air = 1.00029;
+				const float ior_glass = 1.55;
+				const float eta = ior_air / ior_glass;
+
+				const float NoV = abs(dot(normalize(shade.surface.shading_normal), V));
+				const float Rp = f_dialectric(eta, NoV); // reflectance prob
+				const float Tp = 1.0 - Rp; // transmission prob
+
+				reflect_pdf = Rp / (Rp + Tp);
+				// glass only reflects a few percent, so few paths would find a bright light in the reflection, and it gets grainy.
+				// this only changes how often each way is picked. both divide by their chance further down, which cancels it out,
+				// and how much is reflected still comes from fresnel: 5% is every second path at a tenth of the strength instead
+				// of every 20th at full strength. it is only worth it for the first surface that the camera sees
+				if (vertex == 1)
+					reflect_pdf = max(reflect_pdf, 0.5);
+				const bool is_reflection = rng.gen().x < reflect_pdf;
+				is_transmission = !is_reflection;
+
+				const float3 glass_tint = saturate(shade.mtrl.tint * 2.0 + 0.2);
+				transmission = glass_tint * Tp;
 			}
-			throughput *= rcp(1.0 - reflect_pdf);
-			throughput *= transmission;
-
-			if (shade.mtrl.type == Material_Headlight && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
-				path_count++;
-		}
-		else
-#endif
-		{
-			ray.Origin = get_ray_origin_offset(ray, shade.surface);
-			const bool is_glass = shade.mtrl.type == Material_Glass || shade.mtrl.type == Material_Headlight;
-			if (is_diffuse_path(path_roughness) && !is_glass)
+			else if (shade.mtrl.type == Material_Standard_Additive)
 			{
-				// all of the light that the surface reflects, or metals would turn black
-				throughput *= ambient_brdf(shade.mtrl, shade.surface.shading_normal, V);
-				ray.Direction = get_diffuse_ray(rng.gen(), shade.surface.geom_normal);
-				is_specular = false;
+				// it only glows, everything behind it stays visible
+				reflect_pdf = 0.0;
+				is_transmission = true;
+			}
+
+			if (is_transmission)
+			{
+				float3 N = -shade.surface.shading_normal;
+				ray.Origin = get_ray_origin_offset(ray, shade.surface.pos, N);
+				ray = get_refraction_ray(ray, shade.surface, shade.mtrl, V, throughput, rng);
+
+				if (shade.mtrl.transmission_roughness > 0.0)
+				{
+					// frosted glass scatters what goes through. same approximation as in get_specular_ray_simple
+					ray.Direction = normalize(lerp(ray.Direction, get_diffuse_ray(rng.gen(), N), pow2(shade.mtrl.transmission_roughness)));
+					path_roughness = max(path_roughness, shade.mtrl.transmission_roughness);
+				}
+				throughput *= rcp(1.0 - reflect_pdf);
+				throughput *= transmission;
+
+				if (shade.mtrl.type == Material_Headlight && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
+					path_count++;
 			}
 			else
+#endif
 			{
-				ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
+				ray.Origin = get_ray_origin_offset(ray, shade.surface);
+				const bool is_glass = shade.mtrl.type == Material_Glass || shade.mtrl.type == Material_Headlight;
+				if (is_diffuse_path(path_roughness) && !is_glass)
+				{
+					// all of the light that the surface reflects, or metals would turn black
+					throughput *= ambient_brdf(shade.mtrl, shade.surface.shading_normal, V);
+					ray.Direction = get_diffuse_ray(rng.gen(), shade.surface.geom_normal);
+					is_specular = false;
+				}
+				else
+				{
+					ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
+				}
+				throughput *= rcp(reflect_pdf);
+				sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
 			}
-			throughput *= rcp(reflect_pdf);
-			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
 		}
+
+		if (any(light_radiance > 0.0) && light_ray_is_free(light_ray))
+			total_radiance += light_radiance;
+		if (is_last)
+			break;
 
 		Visitor::rng = rng;
 		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
@@ -454,7 +485,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		// blur it instead. mirror-like bounces keep path_roughness low, so highlights in reflections stay sharp
 		shade.mtrl.roughness = max(shade.mtrl.roughness, min(path_roughness, PATH_REGULARIZATION_ROUGHNESS));
 
-		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, throughput, rng);
+		shade = shade_ray_unshadowed(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, throughput, rng);
 
 		//shade = shade_ray(ray, hit, rng);
 		// the light of glow quads comes from the light db. paths from rough surfaces would add it again, as noise
@@ -465,7 +496,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			total_radiance += throughput * get_lamp_glow(shade.mtrl, shade.surface, -ray.Direction);
 
 		bounce_boost += g_constants.bounceBoost * vertex;
-		total_radiance += throughput * (shade.shade.diffuse_radiance + shade.shade.specular_radiance) * bounce_boost;
+		light_radiance = throughput * (shade.shade.diffuse_radiance + shade.shade.specular_radiance) * bounce_boost;
+		light_ray = shade.light_ray;
 
 		// russian roulette. if expected lum is low, randomly kill
 		// even though not all paths take this, it does help perf
@@ -473,10 +505,10 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			// clamp to 1, otherwise paths with throughput > 1 always survive but still get scaled down
 			const float kill = saturate(get_luminance(throughput));
 			if (rng.gen().x >= kill)
-				break;
+				path_count = 0; // only its shadow ray is left
 
-			// mul throughput by the pdf of the decision
-			throughput *= rcp(kill);
+			// mul throughput by the pdf of the decision. it can only be 0 if the path ends here
+			throughput *= rcp(max(kill, 1e-6));
 		}
 	}
 
