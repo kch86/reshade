@@ -157,7 +157,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
 			],
 			"type" : "additive",
-			"emission" : 8,
+			"emission" : 6,
 		},
 		{
 			"name" : "city",
@@ -165,7 +165,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 927, "index_count" : 12 }, // backdrop
 			],
 			"type" : "emissive",
-			"emission" : 0.4,
+			"emission" : 0.35,
 		},
 		{
 			"name" : "lit windows",
