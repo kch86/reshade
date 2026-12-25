@@ -217,7 +217,12 @@ float3 get_sky(float3 dir)
 }
 
 // highest roughness that a rough bounce can force onto the surfaces that follow it
-#define PATH_REGULARIZATION_ROUGHNESS 0.5
+#define PATH_REGULARIZATION_ROUGHNESS 0.7
+// a path is diffuse from then on, so its reflections only need diffuse rays
+bool is_diffuse_path(float path_roughness)
+{
+	return path_roughness >= PATH_REGULARIZATION_ROUGHNESS;
+}
 
 // how often a path can go through the glass of a light without using up one of its bounces. it needs one to get to the
 // reflector and one to get out again, otherwise it ends inside of the light and the reflector is black
@@ -434,7 +439,18 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 #endif
 		{
 			ray.Origin = get_ray_origin_offset(ray, shade.surface);
-			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
+			const bool is_glass = shade.mtrl.type == Material_Glass || shade.mtrl.type == Material_Headlight;
+			if (is_diffuse_path(path_roughness) && !is_glass)
+			{
+				// all of the light that the surface reflects, or metals would turn black
+				throughput *= ambient_brdf(shade.mtrl, shade.surface.shading_normal, V);
+				ray.Direction = get_diffuse_ray(rng.gen(), shade.surface.geom_normal);
+				is_specular = false;
+			}
+			else
+			{
+				ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
+			}
 			throughput *= rcp(reflect_pdf);
 			sees_env = sees_env && shade.mtrl.reflects_env;
 			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
