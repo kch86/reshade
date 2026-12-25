@@ -80,7 +80,7 @@
 			// for decals and other parts that aren't a paint in the game
 			"roughness" : 0.5,
 			"coat_roughness" : 0.05,
-			"paint_coat_roughness" : 0.083,
+			"paint_coat_roughness" : 0.07,
 		},
 		{
 			// decals are blended too, but they have other constants
