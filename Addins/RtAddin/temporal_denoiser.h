@@ -38,6 +38,7 @@ private:
 	History m_history[2];
 	uint32_t m_current = 0;
 	uint32_t m_width = 0, m_height = 0;
+	uint32_t m_frame_index = 0; // only for random numbers
 
 	DirectX::XMMATRIX m_prev_viewproj;
 	DirectX::XMVECTOR m_prev_view_pos;

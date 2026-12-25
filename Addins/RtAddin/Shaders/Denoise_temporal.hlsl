@@ -1,6 +1,7 @@
 #include "TemporalShared.h"
 #include "Color.h"
 #include "Math.h"
+#include "Sampling.h"
 
 // raw path tracer outputs, see TraceOutput
 Texture2D<float4> g_diffuse : register(t0);
@@ -206,6 +207,14 @@ float3 limit_firefly(float3 noisy, float neighbor_luminance, float history_lumin
 	return noisy * min(1.0, limit / max(get_luminance(noisy), 1e-6));
 }
 
+// rounds to the precision of a 16 bit float, up or down at random, so that the average stays the same.
+// writing to the history always rounds down otherwise. that happens in every frame, and adds up to a darker image
+float3 round_to_half(float3 value, float3 random)
+{
+	const uint3 lost_bits = 0x1fff; // of the mantissa
+	return asfloat((asuint(value) + uint3(random * float3(lost_bits + 1))) & ~lost_bits);
+}
+
 // the hue is the direction on the screen, the brightness is the speed. full brightness is 16 pixels per frame
 float3 get_motion_color(float2 screen_motion)
 {
@@ -306,7 +315,8 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 	noisy = limit_firefly(noisy, neighbor_luminance, history.a > 0.0 ? get_luminance(history.rgb) : 0.0);
 
 	const float count = min(history.a + 1.0, max_history);
-	const float3 radiance = lerp(history.rgb, noisy, 1.0 / count);
+	const float3 random = pcg4d_rng(uint4(index, g_constants.frameIndex, 0)).xyz;
+	const float3 radiance = round_to_half(lerp(history.rgb, noisy, 1.0 / count), random);
 
 	g_historyRadiance[index] = float4(radiance, count);
 
