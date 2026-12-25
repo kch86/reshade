@@ -323,7 +323,7 @@ namespace
 	float s_ui_sun_elevation = 0.0f;
 	float s_ui_sun_intensity = 2.0f;
 	float s_ui_sun_radius = 0.1f;
-	float s_ui_sky_color[3] = { 0.03f, 0.03f, 0.027f }; // linear. the unlit parts of the game are dark and slightly warm
+	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	float s_ui_max_t = 4000.0f;
 	int s_ui_drawCallBegin = 0;
