@@ -1,6 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="NRD">
+      <UniqueIdentifier>{5c0d3f0e-6a0f-4a53-9d0c-3e0b9b1c7a21}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -44,6 +47,30 @@
     </ClCompile>
     <ClCompile Include="temporal_denoiser.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="nrd_denoiser.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\InstanceImpl.cpp">
+      <Filter>NRD</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Reblur.cpp">
+      <Filter>NRD</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Reference.cpp">
+      <Filter>NRD</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Relax.cpp">
+      <Filter>NRD</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Sigma.cpp">
+      <Filter>NRD</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Timer.cpp">
+      <Filter>NRD</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Wrapper.cpp">
+      <Filter>NRD</Filter>
     </ClCompile>
     <ClCompile Include="timing.cpp">
       <Filter>Source Files</Filter>
@@ -149,6 +176,21 @@
     <ClInclude Include="Shaders\TemporalShared.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="nrd_denoiser.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="nrd\nrd_build.h">
+      <Filter>NRD</Filter>
+    </ClInclude>
+    <ClInclude Include="nrd\ShaderMake\ShaderBlob.h">
+      <Filter>NRD</Filter>
+    </ClInclude>
+    <ClInclude Include="Shaders\Nrd.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="Shaders\NrdShared.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="timing.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -228,6 +270,12 @@
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="Shaders\Denoise_temporal.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Nrd_prepare.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Nrd_resolve.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\Pick.hlsl">
