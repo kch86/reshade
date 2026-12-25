@@ -384,6 +384,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	bool sees_mesh_lights = true;
 	// true after a sharp reflection. only those show the rects that have no geometry
 	bool sees_rects = false;
+	// false after a surface of the garage. the light from the environment map of the cars is not part of its reflections,
+	// so the cars in them don't show it either
+	bool sees_env = true;
 	// true if the path only went through surfaces so far, so it still looks at what is behind them
 	bool is_straight = true;
 
@@ -449,6 +452,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
 			throughput *= rcp(reflect_pdf);
 			is_straight = false;
+			sees_env = sees_env && shade.mtrl.reflects_env;
 			is_sharp = is_sharp && is_specular && shade.mtrl.roughness < 0.3;
 			sees_lamp_glow = sees_lamp_glow && is_sharp;
 			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
@@ -469,7 +473,9 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		if (sees_rects)
 		{
 			float rect_distance;
-			float3 reflection = throughput * get_reflected_rects(ray, shade.mtrl, hit.hitT, false, rect_distance);
+			Material mtrl = shade.mtrl;
+			mtrl.reflects_env = sees_env;
+			float3 reflection = throughput * get_reflected_rects(ray, mtrl, hit.hitT, false, rect_distance);
 			// few paths find them after a bounce, so they are limited like the highlights
 			reflection *= min(1.0, MAX_INDIRECT_HIGHLIGHT / max(get_luminance(reflection), 1e-6));
 			total_radiance += reflection;
