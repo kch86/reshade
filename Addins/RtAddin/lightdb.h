@@ -51,6 +51,7 @@ namespace lightdb
 		float glow = 0.0f;
 		float mirror_glow = 0.0f;
 
+		float soft_edge = 0.0f; // for rects, how much of its half size fades out towards the edges, 0 to 1
 		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
 
 		std::vector<mtrldb::Match> matches;

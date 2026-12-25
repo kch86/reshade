@@ -148,7 +148,15 @@ float get_lamp_fade(RtLight source, float3 pos)
 float3 get_rect_color(RtLight source, float3 pos)
 {
 	const float side = dot(pos - source.pos, cross(source.dir, source.axis)) / source.half_width;
-	return max(source.color + source.glow * clamp(side, -1.0, 1.0), 0.0);
+	const float3 color = max(source.color + source.glow * clamp(side, -1.0, 1.0), 0.0);
+
+	const float soft_edge = source.area;
+	if (soft_edge <= 0.0)
+		return color;
+	const float along = dot(pos - source.pos, source.axis) / source.half_length;
+	const float2 fade = smoothstep(0.0, 1.0, (1.0 - abs(float2(along, side))) / soft_edge);
+	// the middle gets brighter, so that all of it together stays the same. the average of each fade is 1 - soft_edge / 2
+	return color * fade.x * fade.y / pow2(1.0 - 0.5 * soft_edge);
 }
 
 // radiance of the rects that a sharp reflection sees. they are not part of the scene.

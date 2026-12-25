@@ -184,7 +184,8 @@ struct RtLight
 	float cos_inner; // the spot light fades out between these two
 	float cos_outer;
 	uint mesh_index; // into the RtMeshLights
-	float area; // of all triangles of a mesh. for meshes, pos and radius are a sphere around them
+	float area; // of all triangles of a mesh. for meshes, pos and radius are a sphere around them.
+				// for a rect, how much of its half size fades out towards the edges, 0 to 1
 
 	float3 glow_pos; // center of the glass of a car lamp
 	float glow_radius; // only parts in this distance glow, 0 if it is not a car lamp

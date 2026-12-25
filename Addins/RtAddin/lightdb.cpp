@@ -168,7 +168,7 @@ namespace lightdb
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection" });
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection", "soft_edge" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -181,10 +181,11 @@ namespace lightdb
 				if (find_member(json, "color_end"))
 					get_floats(json, "color_end", light.color_end, 3);
 				light.reflection = get_float(json, "reflection", 0.0f, 0.0f, 100.0f);
+				light.soft_edge = get_float(json, "soft_edge", 0.0f, 0.0f, 1.0f);
 			}
-			else if (find_member(json, "color_end") || find_member(json, "reflection"))
+			else if (find_member(json, "color_end") || find_member(json, "reflection") || find_member(json, "soft_edge"))
 			{
-				throw std::runtime_error("only rects can have \"color_end\" and \"reflection\"");
+				throw std::runtime_error("only rects can have \"color_end\", \"reflection\" and \"soft_edge\"");
 			}
 			for (int i = 0; i < 3; i++)
 			{

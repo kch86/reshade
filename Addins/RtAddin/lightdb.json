@@ -40,6 +40,8 @@
 	//     cross(direction, axis)
 	//   reflection: for a rect, how bright it is in sharp reflections. 1 is its real brightness, 0 hides it there. use 0 if the
 	//     game has geometry that shows the lamp
+	//   soft_edge: optional, for a rect. how much of it fades out towards its edges, from 0 to 1 for all the way from the center.
+	//     the total light stays the same, so its center gets brighter
 	//   offset: moves the light along its direction in meters, so that its own object doesn't block it
 	"lights" : [
 		{
@@ -170,6 +172,7 @@
 			"color_end" : [0.92, 0.74, 0.95],
 			"intensity" : 160,
 			"reflection" : 1,
+			"soft_edge" : 0.5,
 		},
 		{
 			"name" : "neon under the car",
