@@ -389,6 +389,8 @@ bool light_has_highlight(RtLight source, Material mtrl)
 // for the surfaces after the first one. most of their noise comes from the direction of the bounce
 #define BOUNCE_LIGHT_CANDIDATES 2
 
+#define NO_LIGHT 0xffffffff
+
 // keeps one of the lights that are added to it, by how much light they really add without shadows
 struct LightReservoir
 {
@@ -493,25 +495,105 @@ void add_estimated_lights(inout LightReservoir reservoir, float2 light_random, f
 	}
 }
 
-// adds random lights. all of them are equally likely, so the cost doesn't depend on how many lights there are
-void add_random_lights(inout LightReservoir reservoir, float2 light_random, float pick_random, Material mtrl, Surface surface, float3 V, uint candidate_count)
+struct LightPick
+{
+	uint index;
+	float inverse_probability; // how many lights it stands for
+};
+
+// one of the candidate_count picks from a list. no light comes up twice, and each one has some chance
+LightPick pick_light(uint c, uint candidate_count, uint light_count, float pick_random, inout Rng rng)
+{
+	LightPick pick;
+	if ((g_constants.lightSampling & LightSampling_Ranges) != 0)
+	{
+		// split the list into ranges, and pick one light from each. they can differ by one light in size
+		const uint start = c * light_count / candidate_count;
+		const uint size = (c + 1) * light_count / candidate_count - start;
+		pick.index = start + min(uint(rng.gen().x * size), size - 1);
+		pick.inverse_probability = size;
+	}
+	else
+	{
+		// evenly spaced random numbers. the same lights always come up together
+		const float random = frac(pick_random + float(c) / candidate_count);
+		pick.index = min(uint(random * light_count), light_count - 1);
+		pick.inverse_probability = float(light_count) / candidate_count;
+	}
+	return pick;
+}
+
+// position of the nth bit that is set, counted from 0. there have to be more than n of them
+uint find_nth_bit(uint mask, uint n)
+{
+	uint pos = 0;
+	for (uint step = 16; step > 0; step /= 2)
+	{
+		const uint count = countbits(mask & ((1u << step) - 1));
+		if (n >= count)
+		{
+			n -= count;
+			mask >>= step;
+			pos += step;
+		}
+	}
+	return pos;
+}
+
+// the nth light that has its bit set. the lights after the last bit count as set
+uint find_nth_light(uint4 mask, uint n)
+{
+	for (uint i = 0; i < 4; i++)
+	{
+		const uint count = countbits(mask[i]);
+		if (n < count)
+			return i * 32 + find_nth_bit(mask[i], n);
+		n -= count;
+	}
+	return 128 + n;
+}
+
+// adds random lights. the cost doesn't depend on how many lights there are.
+// likely_lights has a bit for each light that probably reaches the surface. most of the candidates come from these, but some
+// always come from the others: they may be new, or were just not found yet. every light is in one of the two lists, so none
+// comes up twice, and its chance is always known
+void add_random_lights(inout LightReservoir reservoir, float2 light_random, float pick_random, Material mtrl, Surface surface, float3 V, uint candidate_count, uint4 likely_lights, inout Rng rng)
 {
 	const uint light_count = g_constants.lightCount;
 	candidate_count = min(candidate_count, light_count);
+	// a single candidate can't come from both lists
+	if (candidate_count < 2)
+		likely_lights = 0;
+
+	const uint4 bit_counts = countbits(likely_lights);
+	const uint likely_count = bit_counts.x + bit_counts.y + bit_counts.z + bit_counts.w;
+	const uint other_count = light_count - likely_count;
+	const uint min_other_picks = min(max(candidate_count / 4, 1), other_count);
+	const uint likely_picks = min(likely_count, candidate_count - min_other_picks);
+
 	for (uint c = 0; c < candidate_count; c++)
 	{
-		// evenly spaced random numbers, so no light comes up twice
-		const float random = frac(pick_random + float(c) / candidate_count);
-		const uint index = min(uint(random * light_count), light_count - 1);
-		reservoir.add(index, float(light_count) / candidate_count, light_random, mtrl, surface, V);
+		const bool is_likely = c < likely_picks;
+		LightPick pick;
+		if (is_likely)
+			pick = pick_light(c, likely_picks, likely_count, pick_random, rng);
+		else
+			pick = pick_light(c - likely_picks, candidate_count - likely_picks, other_count, pick_random, rng);
+
+		if (likely_count > 0)
+			pick.index = find_nth_light(is_likely ? likely_lights : ~likely_lights, pick.index);
+		reservoir.add(pick.index, pick.inverse_probability, light_random, mtrl, surface, V);
 	}
 }
 
 // light from one of the lights, picked at random. this takes a single shadow ray for any number of lights.
 // a reservoir streams a few candidates and keeps one of them (resampled importance sampling). on average, this adds up to
-// all lights
-Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint candidate_count, inout Rng rng)
+// all lights.
+// likely_lights: see add_random_lights, 0 if they are not known. visible_light is the light that was found, or NO_LIGHT
+Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint candidate_count, uint4 likely_lights, out uint visible_light, inout Rng rng)
 {
+	visible_light = NO_LIGHT;
+
 	const float2 light_random = rng.gen();
 	// a single light is always picked
 	const float2 pick_random = g_constants.lightCount > 1 ? rng.gen() : 0.0;
@@ -526,7 +608,7 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 	// the bounces get the same share of the candidates for any number of them
 	candidate_count = max(g_constants.lightCandidates * candidate_count / MAX_LIGHT_CANDIDATES, 1);
 #if RANDOM_LIGHTS
-	add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count);
+	add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count, likely_lights, rng);
 #else
 	add_estimated_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, min(candidate_count, MAX_LIGHT_CANDIDATES));
 #endif
@@ -535,7 +617,10 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 	Shade shade = reservoir.shade;
 	float scale = 0.0;
 	if (reservoir.target > 0.0 && light_is_visible(ray, surface, g_lights[reservoir.light], get_light_point(g_lights[reservoir.light], light_random, surface.pos)))
+	{
 		scale = reservoir.total_weight / reservoir.target;
+		visible_light = reservoir.light;
+	}
 	shade.diffuse_radiance *= scale;
 	shade.specular_radiance *= scale;
 	return shade;

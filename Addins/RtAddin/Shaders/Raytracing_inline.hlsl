@@ -168,6 +168,9 @@ struct VisitorShadow
 };
 
 #include "SceneLights.h"
+#if RANDOM_LIGHTS
+#include "LightTiles.h"
+#endif
 
 struct ShadeRayResult
 {
@@ -175,13 +178,15 @@ struct ShadeRayResult
 	Shade shade;
 	Material mtrl;
 	float3 radiance;
+	uint visible_light; // see sample_lights
 };
 
-ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, inout Rng rng)
+ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, uint4 likely_lights, inout Rng rng)
 {
 	const float3 to_view = normalize(ray.Origin - surface.pos);
 
-	Shade shade = sample_lights(ray, mtrl, surface, to_view, light_candidates, rng);
+	uint visible_light;
+	Shade shade = sample_lights(ray, mtrl, surface, to_view, light_candidates, likely_lights, visible_light, rng);
 
 	// the bounces need these even if there is no light
 	const float n_dot_v = saturate(dot(surface.shading_normal, to_view));
@@ -194,18 +199,19 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface
 	result.shade = shade;
 	result.surface = surface;
 	result.mtrl = mtrl;
+	result.visible_light = visible_light;
 
 	return result;
 }
 
-ShadeRayResult shade_ray(RayDesc ray, RayHit hit, inout Rng rng)
+ShadeRayResult shade_ray(RayDesc ray, RayHit hit, uint4 likely_lights, inout Rng rng)
 {
 	// fetch data
 	Material mtrl;
 	Surface surface;
 	fetchMaterialAndSurface(ray, hit, mtrl, surface);
 
-	return shade_ray(ray, hit, mtrl, surface, MAX_LIGHT_CANDIDATES, rng);
+	return shade_ray(ray, hit, mtrl, surface, MAX_LIGHT_CANDIDATES, likely_lights, rng);
 }
 
 float3 get_sky(float3 dir)
@@ -447,7 +453,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		// blur it instead. mirror-like bounces keep path_roughness low, so highlights in reflections stay sharp
 		shade.mtrl.roughness = max(shade.mtrl.roughness, min(path_roughness, PATH_REGULARIZATION_ROUGHNESS));
 
-		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, rng);
+		shade = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, rng);
 
 		//shade = shade_ray(ray, hit, rng);
 		// the light of glow quads comes from the light db. paths from rough surfaces would add it again, as noise
@@ -555,7 +561,7 @@ float3 trace_transparent(RayDesc ray, ShadeRayResult primaryShade, bool is_refle
 				//WIP... good? bad?
 				shade.mtrl.metalness = 1.0;
 			}
-			ShadeRayResult shade_local = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, rng);
+			ShadeRayResult shade_local = shade_ray(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, rng);
 
 			// need better ambient estimate....
 			const float3 ambient = 0.5 * shade.mtrl.base_color * ambient_brdf(shade.mtrl, shade.surface.shading_normal, V);
@@ -652,8 +658,7 @@ float3 apply_debug_channel(float4 value)
 	}
 }
 
-[numthreads(8, 8, 1)]
-void ray_gen(uint3 tid : SV_DispatchThreadID)
+void trace_pixel(uint2 tid)
 {
 	uint width, height;
 	g_rtOutput.GetDimensions(width, height);
@@ -706,7 +711,19 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 
 		if (hit.hitT >= 0.0)
 		{
-			ShadeRayResult shade = shade_ray(ray, hit, rng);
+			const RtInstanceData data = g_instance_data_buffer[hit.instanceId];
+			const float3 hitpos = get_ray_hitpoint(ray, hit);
+			const float3 prev_hitpos = mul(data.toWorldPrevT, float4(hitpos, 1.0));
+
+			uint4 likely_lights = 0;
+#if RANDOM_LIGHTS
+			likely_lights = get_prev_tile_lights(prev_hitpos, rng.gen(), uint2(width, height));
+#endif
+			ShadeRayResult shade = shade_ray(ray, hit, likely_lights, rng);
+#if RANDOM_LIGHTS
+			if (shade.visible_light != NO_LIGHT)
+				add_tile_light(shade.visible_light);
+#endif
 
 			// the hit distances are averaged over the samples that chose the lobe
 			float diffuse_count = 0.0;
@@ -746,9 +763,6 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 			const bool is_glass = shade.mtrl.type == Material_Glass || shade.mtrl.type == Material_Headlight;
 			pixel.see_through = (!shade.mtrl.opaque && !is_glass) || hit.minT < hit.hitT;
 
-			const RtInstanceData data = g_instance_data_buffer[hit.instanceId];
-			const float3 hitpos = get_ray_hitpoint(ray, hit);
-			const float3 prev_hitpos = mul(data.toWorldPrevT, float4(hitpos, 1.0));
 			pixel.motion = float4(hitpos - prev_hitpos, instance_has_prev(data) ? 1.0 : 0.0);
 
 			// denoisers don't accumulate the emission, so this doesn't leave a trail
@@ -795,7 +809,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 
 				float3 transparent = 0.0;
 
-				shade = shade_ray(trans_ray, trans_hit, shade.mtrl, shade.surface, MAX_LIGHT_CANDIDATES, rng);
+				shade = shade_ray(trans_ray, trans_hit, shade.mtrl, shade.surface, MAX_LIGHT_CANDIDATES, 0, rng);
 				transparent += shade.radiance;
 				transparent += trace_transparent(trans_ray, shade, true, 2, rng);
 				transparent += trace_transparent(trans_ray, shade, false, 2, rng);
@@ -891,5 +905,16 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 
 		g_rtOutput[tid.xy] = float4(value.rgb, 1.0);
 	}
-	
+}
+
+[numthreads(LIGHT_TILE_SIZE, LIGHT_TILE_SIZE, 1)]
+void ray_gen(uint3 tid : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint group_index : SV_GroupIndex)
+{
+#if RANDOM_LIGHTS
+	begin_light_tile(group_index);
+#endif
+	trace_pixel(tid.xy);
+#if RANDOM_LIGHTS
+	end_light_tile(group_id.xy, group_index);
+#endif
 }
