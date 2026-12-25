@@ -338,6 +338,7 @@ namespace
 	bool s_ui_furnace = false;
 	bool s_ui_local_lights = true;
 	bool s_ui_random_lights = true;
+	bool s_ui_light_ranges = true; // only for random lights
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	int s_ui_light_candidates = 4;
 	float s_ui_local_light_brightness = 1.0f;
@@ -2331,6 +2332,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
 	cb.lightCount = static_cast<uint32_t>(s_lights.get_lights().size());
+	cb.lightSampling = s_ui_light_ranges ? LightSampling_Ranges : 0;
 	cb.lightCandidates = static_cast<uint32_t>(std::max(s_ui_light_candidates, 1));
 	if (s_ui_furnace)
 	{
@@ -2686,6 +2688,9 @@ static void draw_ui(reshade::api::effect_runtime *)
 	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
 	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))
 		s_reload_shaders = true;
+	// one random light from each range of the list, instead of evenly spaced ones
+	if (s_ui_random_lights)
+		lights_changed |= ImGui::Checkbox("Random Light Per Range", &s_ui_light_ranges);
 	const int max_candidates = s_ui_random_lights ? 32 : 8;
 	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
 	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);

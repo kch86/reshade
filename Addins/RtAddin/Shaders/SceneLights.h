@@ -493,17 +493,43 @@ void add_estimated_lights(inout LightReservoir reservoir, float2 light_random, f
 	}
 }
 
-// adds random lights. all of them are equally likely, so the cost doesn't depend on how many lights there are
-void add_random_lights(inout LightReservoir reservoir, float2 light_random, float pick_random, Material mtrl, Surface surface, float3 V, uint candidate_count)
+struct LightPick
+{
+	uint index;
+	float inverse_probability; // how many lights it stands for
+};
+
+// one of the candidate_count picks from a list. no light comes up twice, and each one has some chance
+LightPick pick_light(uint c, uint candidate_count, uint light_count, float pick_random, inout Rng rng)
+{
+	LightPick pick;
+	if ((g_constants.lightSampling & LightSampling_Ranges) != 0)
+	{
+		// split the list into ranges, and pick one light from each. they can differ by one light in size
+		const uint start = c * light_count / candidate_count;
+		const uint size = (c + 1) * light_count / candidate_count - start;
+		pick.index = start + min(uint(rng.gen().x * size), size - 1);
+		pick.inverse_probability = size;
+	}
+	else
+	{
+		// evenly spaced random numbers. the same lights always come up together
+		const float random = frac(pick_random + float(c) / candidate_count);
+		pick.index = min(uint(random * light_count), light_count - 1);
+		pick.inverse_probability = float(light_count) / candidate_count;
+	}
+	return pick;
+}
+
+// adds random lights. all of them are about equally likely, so the cost doesn't depend on how many lights there are
+void add_random_lights(inout LightReservoir reservoir, float2 light_random, float pick_random, Material mtrl, Surface surface, float3 V, uint candidate_count, inout Rng rng)
 {
 	const uint light_count = g_constants.lightCount;
 	candidate_count = min(candidate_count, light_count);
 	for (uint c = 0; c < candidate_count; c++)
 	{
-		// evenly spaced random numbers, so no light comes up twice
-		const float random = frac(pick_random + float(c) / candidate_count);
-		const uint index = min(uint(random * light_count), light_count - 1);
-		reservoir.add(index, float(light_count) / candidate_count, light_random, mtrl, surface, V);
+		const LightPick pick = pick_light(c, candidate_count, light_count, pick_random, rng);
+		reservoir.add(pick.index, pick.inverse_probability, light_random, mtrl, surface, V);
 	}
 }
 
@@ -526,7 +552,7 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 	// the bounces get the same share of the candidates for any number of them
 	candidate_count = max(g_constants.lightCandidates * candidate_count / MAX_LIGHT_CANDIDATES, 1);
 #if RANDOM_LIGHTS
-	add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count);
+	add_random_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, candidate_count, rng);
 #else
 	add_estimated_lights(reservoir, light_random, pick_random.x, mtrl, surface, V, min(candidate_count, MAX_LIGHT_CANDIDATES));
 #endif

@@ -204,6 +204,12 @@ struct RtMeshLight
 	float2 pad;
 };
 
+// how the random light candidates are picked
+enum LightSampling
+{
+	LightSampling_Ranges = 1, // a random number for each range of the list, instead of evenly spaced ones
+};
+
 struct RtConstants
 {
 	float4x4 viewMatrix;
@@ -227,7 +233,7 @@ struct RtConstants
 	uint furnace; // white surfaces under uniform white light
 	uint outputMask; // which TraceOutputs to write, one bit each
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
-	float pad;
+	uint lightSampling; // LightSampling flags
 
 	float3 skyColor; // radiance of rays that don't hit anything
 	uint lightCandidates; // lights that the first surface chooses from
