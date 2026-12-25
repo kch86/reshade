@@ -232,6 +232,8 @@
       <AdditionalIncludeDirectories>nrd;nrd\Shaders;..\..\deps\nrd\Include;..\..\deps\nrd\Shaders;..\..\deps\mathlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ForcedIncludeFiles>nrd_build.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <!-- NRD.h declares two functions without the __stdcall that this file defines them with, an error in 32 bit -->
+      <CallingConvention>StdCall</CallingConvention>
       <ObjectFileName>$(IntDir)nrd\</ObjectFileName>
     </ClCompile>
   </ItemGroup>
