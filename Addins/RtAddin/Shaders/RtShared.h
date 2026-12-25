@@ -194,6 +194,22 @@ struct RtLight
 					   // for a rect, how bright it is in sharp reflections, relative to its real brightness
 };
 
+// a triangle of a mesh light, in the space of the world. LightTriangles.hlsl fills these once per frame
+struct RtLightTriangle
+{
+	float3 pos; // of the first corner
+	float pad0;
+
+	float3 edge0; // from there to the other two corners
+	float pad1;
+
+	float3 edge1;
+	float pad2;
+
+	float3 emission; // average of the material over the triangle
+	float pad3;
+};
+
 // the triangles, textures and emission come from the data of the instance
 struct RtMeshLight
 {
@@ -201,7 +217,8 @@ struct RtMeshLight
 
 	uint instance_id;
 	uint triangle_count;
-	float2 pad;
+	uint first_triangle; // of its RtLightTriangles
+	uint pad;
 };
 
 // how the random light candidates are picked
@@ -219,7 +236,8 @@ struct RtConstants
 {
 	float4x4 viewMatrix;
 
-	float4 viewPos;
+	float3 viewPos;
+	float dimLight; // light that is darker than this only gets a shadow ray some of the time
 
 	uint debugView; // DebugViewEnum. sizeof does not work on enums in hlsl
 	uint pathCount;

@@ -34,6 +34,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "lightdb.h"
 #include "scene_lights.h"
 #include "light_tiles.h"
+#include "light_triangles.h"
 #include "hash.h"
 #include "camera.h"
 #include "shader_constants.h"
@@ -343,6 +344,7 @@ namespace
 	bool s_ui_light_tiles = true; // same
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	int s_ui_light_candidates = 4;
+	float s_ui_dim_light = 0.02f; // on the screen, where 1 is white
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
 	bool s_ui_tone_map = true;
@@ -385,10 +387,12 @@ namespace
 	bvh_manager s_bvh_manager;
 	SceneLights s_lights;
 	LightTiles s_light_tiles;
+	LightTriangles s_light_triangles;
 	GameCamera s_game_camera;
 	FpsCamera s_camera;
 	uint32_t s_frame_id = 0;
 	uint32_t s_rt_timer = 0;
+	uint32_t s_light_triangles_timer = 0;
 	uint32_t s_denoiser_timer = 0;
 
 	bool s_d3d_debug_enabled = false;
@@ -577,7 +581,7 @@ static void load_rt_pipeline()
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 7, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 8, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
@@ -603,6 +607,7 @@ static void load_rt_pipeline()
 	}
 
 	s_material_editor.load(s_d3d12device);
+	s_light_triangles.load(s_d3d12device);
 }
 static void init_pipeline()
 {
@@ -723,6 +728,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_d3d12cmdqueue = cmd_queue;
 			timing::init(s_d3d12cmdqueue, 64);
 			s_rt_timer = timing::alloc_timer_handle();
+			s_light_triangles_timer = timing::alloc_timer_handle();
 			s_denoiser_timer = timing::alloc_timer_handle();
 		}
 	}
@@ -2323,11 +2329,18 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
 	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
 
+	timing::start_timer(s_d3d12cmdlist, s_light_triangles_timer);
+	s_light_triangles.update(s_d3d12cmdlist, s_lights.get_mesh_lights(), s_attachments_srv, s_instance_data_srv, mesh_lights_srv);
+	timing::stop_timer(s_d3d12cmdlist, s_light_triangles_timer);
+	resource_view light_triangles_srv = s_light_triangles.get_srv();
+
 	s_light_tiles.begin_frame(s_d3d12device, s_d3d12cmdlist, width, height);
 
 	RtConstants cb = {};
 	cb.viewMatrix = getViewMatrix();
-	cb.viewPos = getViewPos();
+	XMStoreFloat3(&cb.viewPos, getViewPos());
+	// the limit is for the brightness on the screen
+	cb.dimLight = s_ui_dim_light / exp2f(s_ui_exposure);
 	cb.debugView = (DebugViewEnum)s_ui_show_debug;
 	cb.debugChannel = s_ui_debug_channel;
 	cb.transparentEnable = s_ui_transparent_enable;
@@ -2376,6 +2389,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv2(lights_srv),
 		get_srv2(mesh_lights_srv),
 		s_light_tiles.get_prev_srv(),
+		get_srv2(light_triangles_srv),
 	};
 
 	resource_view uavs[2 + TraceOutput_Count] = {
@@ -2434,6 +2448,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	}
 	timing::stop_timer(s_d3d12cmdlist, s_rt_timer);
 	s_light_tiles.end_frame(s_d3d12cmdlist, get_active_viewproj());
+	s_light_triangles.end_frame(s_d3d12cmdlist);
 
 	run_denoiser(width, height);
 
@@ -2441,7 +2456,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		.cmd_list = s_d3d12cmdlist,
 		.tlas = tlas_srv,
 		.inv_viewproj = cb.viewMatrix,
-		.view_pos = cb.viewPos,
+		.view_pos = getViewPos(),
 		.width = width,
 		.height = height,
 		.instance_draws = s_bvh_manager.get_instance_draws(),
@@ -2716,6 +2731,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	const int max_candidates = s_ui_random_lights ? 32 : 8;
 	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
 	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
+	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 	if (lights_changed)
 	{
 		// the old light would take seconds to fade out of the history
@@ -2741,6 +2757,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 
 	float timer = timing::get_timer_value(s_rt_timer);
 	ImGui::Text("trace: %.2fms", timer);
+	ImGui::Text("light triangles: %.2fms", timing::get_timer_value(s_light_triangles_timer));
 	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
@@ -2784,6 +2801,7 @@ static void do_shutdown()
 {
 	s_tlas.free();
 	s_light_tiles.free();
+	s_light_triangles.free();
 	s_output.free();
 
 	s_output_uav.free();
