@@ -140,6 +140,7 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 	cb.jitter = frame.jitter;
 	cb.showMotion = m_show_motion;
 	cb.fireflyLimit = m_firefly_limit;
+	cb.frameIndex = m_frame_index++;
 
 	cb.cameraMoved = memcmp(&cb.prevViewProj, &frame.viewproj, sizeof(frame.viewproj)) != 0;
 

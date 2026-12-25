@@ -19,6 +19,9 @@ struct TemporalConstants
 	uint cameraMoved; // since last frame
 	uint showMotion;
 	float fireflyLimit; // how many times brighter than its surroundings a pixel can be, 0 turns the filter off
+
+	uint frameIndex;
+	uint3 pad;
 };
 CHECK_CONSTANT_BUFFER(TemporalConstants);
 
