@@ -369,10 +369,6 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 	uint path_count = g_constants.pathCount;
 
-	// true if the last surfaces were the glass of a lamp. paths that come from a rough surface almost never get in there
-	// and would show up as white specks. the light that they miss is in the spot light already
-	bool sees_lamp_glow = false;
-	bool is_sharp = true;
 	// false if sample_lights already added the light of the meshes that this ray can hit
 	bool sees_mesh_lights = true;
 	// true after a sharp reflection. only those show the rects that have no geometry
@@ -380,8 +376,6 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	// false after a surface of the garage. the light from the environment map of the cars is not part of its reflections,
 	// so the cars in them don't show it either
 	bool sees_env = true;
-	// true if the path only went through surfaces so far, so it still looks at what is behind them
-	bool is_straight = true;
 
 	for (uint vertex = 1; vertex < path_count; vertex++)
 	{
@@ -433,8 +427,6 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			throughput *= rcp(1.0 - reflect_pdf);
 			throughput *= transmission;
 
-			sees_lamp_glow = is_sharp && (sees_lamp_glow || shade.mtrl.type == Material_Headlight);
-
 			if ((shade.mtrl.type == Material_Headlight || shade.mtrl.type == Material_Standard_Additive) && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
 				path_count++;
 		}
@@ -444,10 +436,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			ray.Origin = get_ray_origin_offset(ray, shade.surface);
 			ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
 			throughput *= rcp(reflect_pdf);
-			is_straight = false;
 			sees_env = sees_env && shade.mtrl.reflects_env;
-			is_sharp = is_sharp && is_specular && shade.mtrl.roughness < 0.3;
-			sees_lamp_glow = sees_lamp_glow && is_sharp;
 			sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;
 			// get_primary_reflection has them for the first surface
 			sees_rects = sees_mesh_lights && vertex > 1;
@@ -474,9 +463,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		if (hit.hitT < 0.0)
 		{
 			//TODO: sample a skybox
-			// the sky only lights the scene. pixels without a hit are black, so it has to be black through a surface too
-			if (!is_straight || g_constants.furnace)
-				total_radiance += throughput * get_sky(ray.Direction);
+			total_radiance += throughput * get_sky(ray.Direction);
 			break;
 		}
 
@@ -493,7 +480,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		const bool has_other_light = shade.mtrl.is_mesh_light || shade.mtrl.type == Material_Standard_Additive;
 		if (sees_mesh_lights || !has_other_light)
 			total_radiance += throughput * shade.mtrl.emissive;
-		if (sees_lamp_glow && shade.mtrl.type != Material_Headlight)
+		if (shade.mtrl.type != Material_Headlight)
 			total_radiance += throughput * get_lamp_glow(shade.mtrl, shade.surface, -ray.Direction);
 
 		bounce_boost += g_constants.bounceBoost * vertex;
@@ -796,8 +783,7 @@ void ray_gen(uint3 tid : SV_DispatchThreadID)
 		}
 		else
 		{
-			if (g_constants.furnace)
-				pixel.emission = get_sky(ray.Direction);
+			pixel.emission = get_sky(ray.Direction);
 
 			//sample sky?
 			//radiance = g_spec_cube.SampleLevel(g_cube_sampler, ray.Direction, 0);
