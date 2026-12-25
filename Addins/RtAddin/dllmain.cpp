@@ -343,7 +343,7 @@ namespace
 	bool s_ui_light_ranges = true; // only for random lights
 	bool s_ui_light_tiles = true; // same
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
-	float s_ui_unseen_light_weight = 0.1f; // only for light tiles
+	float s_ui_unseen_light_weight = 0.03f; // only for light tiles
 	int s_ui_light_candidates = 4;
 	float s_ui_dim_light = 0.02f; // on the screen, where 1 is white
 	float s_ui_local_light_brightness = 1.0f;
