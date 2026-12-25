@@ -12,6 +12,15 @@ namespace game_material_table
 	// replaces the current table. returns false if the file isn't there or doesn't have one, the table is empty then
 	bool load(const std::string &file);
 
-	// names of the materials with these constants, empty if there are none. some materials have the same values
-	const std::vector<std::string> &find_names(const mtrldb::MaterialConstants &constants);
+	struct Material
+	{
+		std::vector<std::string> names; // some materials have the same values
+		bool is_paint = false;
+		// only for paints
+		float roughness = 0.0f; // of the metal flakes
+		float coat_scale = 1.0f; // how much rougher the clear coat is than that of the glossiest regular paint
+	};
+
+	// null if there is no material with these constants
+	const Material *find_material(const mtrldb::MaterialConstants &constants);
 }

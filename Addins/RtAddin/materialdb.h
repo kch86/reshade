@@ -80,6 +80,9 @@ namespace mtrldb
 		float metalness = 0.0f; // 0 to 1. the color of metals still comes from the game
 		std::optional<float> roughness; // 0 to 1. comes from the game if there is none. of the base if there is a clear coat
 		float coat_roughness = 0.0f; // 0 to 1, adds a clear coat. 0 if there is none
+		// clear coat of the glossiest regular paint of the game. parts that are a paint in the game get their coat and the
+		// roughness of their metal flakes from there instead, see game_material_table.h. 0 if they don't
+		float paint_coat_roughness = 0.0f;
 		// parts that look like a metal in the constants of the game get values from there instead, see game_material.h
 		bool detect_metal = false;
 		// for emissive and additive materials

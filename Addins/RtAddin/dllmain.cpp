@@ -527,6 +527,17 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 		mtrl.roughness = *material->roughness;
 		mtrl.fixed_roughness = true;
 	}
+	if (material->paint_coat_roughness > 0.0f && frame.has_mtrl_constants)
+	{
+		const game_material_table::Material *game_material = game_material_table::find_material(frame.mtrl_constants);
+		if (game_material && game_material->is_paint)
+		{
+			// the metal flakes. the texture has the strength of the reflections in its alpha, not a gloss map
+			mtrl.roughness = game_material->roughness;
+			mtrl.fixed_roughness = true;
+			mtrl.coat_roughness = std::min(material->paint_coat_roughness * game_material->coat_scale, 1.0f);
+		}
+	}
 }
 
 static void clear_bvhs()
