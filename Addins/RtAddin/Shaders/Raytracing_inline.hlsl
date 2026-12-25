@@ -401,7 +401,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			throughput *= rcp(1.0 - reflect_pdf);
 			throughput *= transmission;
 
-			if ((shade.mtrl.type == Material_Headlight || shade.mtrl.type == Material_Standard_Additive) && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
+			if (shade.mtrl.type == Material_Headlight && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
 				path_count++;
 		}
 		else
