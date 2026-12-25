@@ -361,6 +361,12 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			const float Tp = 1.0 - Rp; // transmission prob
 
 			reflect_pdf = Rp / (Rp + Tp);
+			// glass only reflects a few percent, so few paths would find a bright light in the reflection, and it gets grainy.
+			// this only changes how often each way is picked. both divide by their chance further down, which cancels it out,
+			// and how much is reflected still comes from fresnel: 5% is every second path at a tenth of the strength instead
+			// of every 20th at full strength. it is only worth it for the first surface that the camera sees
+			if (vertex == 1)
+				reflect_pdf = max(reflect_pdf, 0.5);
 			const bool is_reflection = rng.gen().x < reflect_pdf;
 			is_transmission = !is_reflection;
 
