@@ -385,6 +385,15 @@ bool light_has_highlight(RtLight source, Material mtrl)
 
 #define NO_LIGHT 0xffffffff
 
+// the type has to be a constant. each type of light gets its own copy of the code then, which only reads what it needs.
+// this looks redundant, but it is a lot faster together with the late shadow rays in path_trace
+Light get_light_of_type(uint index, uint type, float2 random, float3 pos)
+{
+	RtLight source = g_lights[index];
+	source.type = type;
+	return get_light(source, get_light_point(source, random, pos), pos);
+}
+
 // keeps one of the lights that are added to it, by how much light they really add without shadows
 struct LightReservoir
 {
@@ -407,7 +416,15 @@ struct LightReservoir
 	void add(uint index, float inverse_probability, float2 light_random, Material mtrl, Surface surface, float3 V)
 	{
 		const RtLight source = g_lights[index];
-		const Light new_light = get_light(source, get_light_point(source, light_random, surface.pos), surface.pos);
+		Light new_light;
+		if (source.type == Light_Mesh)
+			new_light = get_light_of_type(index, Light_Mesh, light_random, surface.pos);
+		else if (source.type == Light_Rect)
+			new_light = get_light_of_type(index, Light_Rect, light_random, surface.pos);
+		else if (source.type == Light_Disc)
+			new_light = get_light_of_type(index, Light_Disc, light_random, surface.pos);
+		else
+			new_light = get_light_of_type(index, Light_Sun, light_random, surface.pos);
 		if (!any(new_light.color > 0.0) || dot(surface.shading_normal, new_light.sample_dir) <= 0.0)
 			return;
 
