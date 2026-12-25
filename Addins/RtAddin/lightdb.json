@@ -3,12 +3,12 @@
 {
 	// the overlay starts with these values. changes there are not saved
 	// azimuth, elevation: degrees, where it is in the sky
-	// intensity: brightness of a white surface that faces it. 0 turns it off
+	// intensity: brightness of a white surface that faces it. 0 turns it off, because the menu is a night scene. 2 is a good value for daylight
 	// radius: how large it looks, at a distance of 1. larger makes softer shadows
 	"sun" : {
 		"azimuth" : 261,
 		"elevation" : 36,
-		"intensity" : 2,
+		"intensity" : 0,
 		"radius" : 0.1,
 	},
 
