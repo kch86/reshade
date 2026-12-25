@@ -265,10 +265,10 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V, Light light)
 	const float3 spec_f90 = specular_f90(brdf.specular_f0);
 	brdf.F = f_schlick(brdf.specular_f0, spec_f90, brdf.l_dot_h);
 
-	// everything under the clear coat counts as diffuse, the flakes too
+	// everything under the clear coat counts as diffuse, metal too
 	float diffuse = diffuse_brdf_burley(brdf);
-	if (mtrl.flakes > 0.0)
-		diffuse = lerp(diffuse, flake_brdf(brdf), mtrl.flakes);
+	if (mtrl.base_metalness > 0.0)
+		diffuse = lerp(diffuse, base_metal_brdf(brdf, mtrl.base_roughness), mtrl.base_metalness);
 	const float3 specular = specular_brdf_ggx(brdf);
 
 	const float3 light_intensity = saturate(dot(brdf.N, light.sample_dir)) * light.color;

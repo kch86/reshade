@@ -164,6 +164,9 @@
     <ClInclude Include="Shaders\LightTrianglesShared.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="game_material.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="materialdb.h">
       <Filter>Header Files</Filter>
     </ClInclude>

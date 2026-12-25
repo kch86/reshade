@@ -85,7 +85,7 @@ enum MaterialType : uint
 {
 	Material_Standard = 0,		// standard pbr material
 	Material_Standard_Additive, // additive surfaces like particles
-	Material_Coat,				// paint: a clear coat over a base with metal flakes
+	Material_Coat,				// paint: a clear coat over a base with metal flakes, in the diffuse color
 	Material_Glass,				// non-headlight glass
 	Material_Headlight,			// headlight only
 	Material_Emissive,			// interprets albedo as emissive
@@ -124,12 +124,13 @@ struct RtInstanceData
 	float4 diffuse;
 	float4 specular; // reflectance of metals, scales the texture
 	float4 emissive; // a: scale of the texture for emissive materials
-	float4 diffuse_range; // rgb: added to the diffuse color of opaque car parts where they face the camera. a is not used
+	float4 diffuse_range; // rgb: added to the diffuse color of opaque car parts where they face the camera.
+							// a: roughness of the clear coat, 0 if there is none
 	row_major float3x4 toWorldPrevT;
 	float roughness;
 	MaterialType mtrl;
 	uint flags;
-	float metalness; // of the base under the clear coat for paint
+	float metalness; // of the base if there is a clear coat, same as the roughness
 };
 
 inline bool instance_is_opaque(RtInstanceData instance)
