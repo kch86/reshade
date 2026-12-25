@@ -72,7 +72,7 @@
 			"direction" : [0, 0, -1],
 			"size" : 0.15,
 			"color" : [0.85, 0.9, 1.0],
-			"intensity" : 8,
+			"intensity" : 3,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
 		},
@@ -107,19 +107,22 @@
 		},
 		{
 			// the red on the walls is baked into their vertex colors in the game. there is no red lamp that it comes from.
-			// it is 1.5 m in front of the wall, so the light reaches the bottom of the door too
+			// it is 1 m in front of the wall, so the light reaches the bottom of the door too. the angles keep it off the wall
+			// above the strip, which is dark
 			"name" : "red light on the garage door",
 			"match" : [
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
 			],
 			"place" : "fixed",
 			"shape" : "rect",
-			"position" : [3.167, 28.562, 3.9],
-			"direction" : [0.905, 0.425, -0.4],
+			"position" : [3.28, 29.499, 3.75],
+			"direction" : [0.905, 0.425, -1],
 			"axis" : [-0.425, 0.905, 0],
-			"size" : [9.39, 0.08],
+			"size" : [11, 0.08],
 			"color" : [1.0, 0.06, 0.06],
-			"intensity" : 20,
+			"intensity" : 24,
+			"inner_angle" : 40,
+			"outer_angle" : 60,
 		},
 		{
 			"name" : "red light around the corner of the garage",
@@ -128,12 +131,14 @@
 			],
 			"place" : "fixed",
 			"shape" : "rect",
-			"position" : [9.724, 23.061, 3.9],
-			"direction" : [0.084, 0.996, -0.4],
+			"position" : [9.766, 23.559, 3.75],
+			"direction" : [0.084, 0.996, -1],
 			"axis" : [0.996, -0.084, 0],
 			"size" : [6.52, 0.08],
 			"color" : [1.0, 0.06, 0.06],
-			"intensity" : 14,
+			"intensity" : 16,
+			"inner_angle" : 40,
+			"outer_angle" : 60,
 		},
 		{
 			// the game has no lamp for this. it is painted into the environment map that the paint of all cars reflects:
