@@ -51,7 +51,8 @@
 	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not
 	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game.
 	//   for coat, it is how much metal flake is in the paint under the clear coat
-	// roughness: 0 to 1. it is worked out from the material data and texture of the game if this is missing
+	// roughness: 0 to 1. it is worked out from the material data and texture of the game if this is missing. for coat, it is the
+	//   roughness of the metal flakes
 	// coat_roughness: 0 to 1, adds a clear coat with this roughness. roughness and metalness are those of the base under it then
 	// detect_metal: parts of the wheels that look like a metal in the material data of the game become one. they get their
 	//   roughness from there too, and a clear coat, instead of the values of the entry. the game alpha tests the wheels, but not the
@@ -73,7 +74,6 @@
 			"glass_from_blend" : true,
 			"detect_metal" : true, // rims and wheel bolts
 			"metalness" : 0.5,
-			"roughness" : 0.5, // of the metal flakes
 			"coat_roughness" : 0.05,
 		},
 		{

@@ -234,6 +234,7 @@ namespace
 		mtrldb::MaterialConstants mtrl_constants; // only filled in if needs_draw_key_field(MatchField_constants)
 		bool has_mtrl_constants = false;
 		game_material::Metal metal;
+		float highlight_roughness = 0.0f; // from the specular power of the game. 0 if that is unknown
 		XMMATRIX wvp = XMMatrixIdentity();
 
 		pipeline vs = {};
@@ -524,6 +525,12 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	if (material->roughness)
 	{
 		mtrl.roughness = *material->roughness;
+		mtrl.fixed_roughness = true;
+	}
+	else if (material->type == Material_Coat)
+	{
+		// the metal flakes in the paint. the texture has the strength of the reflections in its alpha, not a gloss map
+		mtrl.roughness = frame.highlight_roughness > 0.0f ? frame.highlight_roughness : 0.5f;
 		mtrl.fixed_roughness = true;
 	}
 }
@@ -1476,6 +1483,7 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 		s_frame_state.mtrl = {};
 		s_frame_state.has_mtrl_constants = false;
 		s_frame_state.metal = {};
+		s_frame_state.highlight_roughness = 0.0f;
 		{
 			assert(s_vs_hash_map.contains(s_frame_state.vs.handle));
 			const uint64_t hash = s_vs_hash_map[s_frame_state.vs.handle];
@@ -1557,6 +1565,9 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 					roughness = powf(roughness, 2.0);
 					return roughness;
 				};
+
+				if (mtrlmap.specular_power_offset >= 0)
+					s_frame_state.highlight_roughness = game_material::get_roughness(get_elem_f(mtrlmap.specular_power_offset, 0.0f));
 
 				// only if all of them are known
 				if (mtrlmap.diffuse_offset >= 0 && mtrlmap.diffuse_range_offset >= 0 && mtrlmap.specular_offset >= 0 &&
