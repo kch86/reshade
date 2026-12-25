@@ -194,7 +194,7 @@ bool has_baked_color(RtInstanceAttachments att)
 	return att.col.id != 0x7FFFFFFF && att.norm.id == 0x7FFFFFFF;
 }
 
-// n_dot_v is only needed for paint
+// n_dot_v blends the two colors of car parts
 Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries, float n_dot_v)
 {
 	RtInstanceData data = g_instance_data_buffer[instance_id];
@@ -208,9 +208,9 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	// they seem to use this for baked gi
 
 	float3 diffuse = data.diffuse.rgb;
-	if (data.mtrl == Material_Coat)
+	if (is_opaque)
 	{
-		// the paint has two colors, one where it faces the camera and one at the edges. the game blends them before the
+		// car parts have two colors, one where it faces the camera and one at the edges. the game blends them before the
 		// gamma curve too
 		diffuse = max(diffuse + data.diffuse_range.rgb * n_dot_v, 0.0);
 	}
@@ -239,9 +239,9 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 		combined_base = lerp(combined_base, metal_base, metalness);
 	}
 
-	if (data.mtrl == Material_Coat)
+	if (is_opaque && data.mtrl != Material_Emissive)
 	{
-		// the colors of the paint go up to 2 in the game, because its textures are about 0.5. a brighter one
+		// the colors of car parts go up to 2 in the game, because its textures are about 0.5. a brighter one
 		// can't reflect more light than it gets. this keeps the hue
 		combined_base /= max(1.0, max(combined_base.r, max(combined_base.g, combined_base.b)));
 	}
