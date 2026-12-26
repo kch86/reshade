@@ -173,6 +173,29 @@ struct VisitorShadow
 	}
 };
 
+// goes through all of the rain in front of a surface
+struct VisitorRain
+{
+	static float cone_angle;
+	static float transmittance;
+	static RayHit closest;
+	static RayCandidate visit(RayDesc ray, RayHit hit)
+	{
+		Material mtrl;
+		Surface surface;
+		fetchMaterialAndSurface(ray, hit, cone_angle, mtrl, surface);
+
+		transmittance *= 1.0 - saturate(mtrl.opacity);
+		if (mtrl.opacity > 0.0 && (closest.hitT < 0.0 || hit.hitT < closest.hitT))
+			closest = hit;
+
+		return RayCandidate::init(false, mtrl.opacity);
+	}
+};
+float VisitorRain::cone_angle = 0.0;
+float VisitorRain::transmittance = 1.0;
+RayHit VisitorRain::closest;
+
 #include "SceneLights.h"
 #if RANDOM_LIGHTS
 #include "LightTiles.h"
@@ -975,4 +998,45 @@ void ray_gen(uint3 tid : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint 
 #if RANDOM_LIGHTS
 	end_light_tile(group_id.xy, group_index);
 #endif
+}
+
+// blends the rain over the final image. a drop is only in a pixel for a single frame, so a denoiser can't average it. it would
+// also throw away the history of what is behind each drop
+[numthreads(8, 8, 1)]
+void rain(uint3 tid : SV_DispatchThreadID)
+{
+	uint width, height;
+	g_rtOutput.GetDimensions(width, height);
+	if (tid.x >= width || tid.y >= height)
+		return;
+
+	const float2 size = float2(width, height);
+	const float2 pixel_pos = float2(tid.xy) + 0.5 + g_constants.jitter;
+	const float hit_distance = g_outHitDistance[tid.xy];
+
+	RayDesc ray;
+	ray.TMin = 1e-5;
+	ray.TMax = hit_distance < 0.0 ? g_constants.max_t : hit_distance;
+	ray.Origin = g_constants.viewPos;
+	ray.Direction = get_camera_ray_dir(pixel_pos, size);
+
+	const float cone_angle = length(get_camera_ray_dir(pixel_pos + float2(0.0, 1.0), size) - ray.Direction);
+	VisitorRain::cone_angle = cone_angle;
+	VisitorRain::transmittance = 1.0;
+	VisitorRain::closest = (RayHit)0;
+	VisitorRain::closest.hitT = -1.0;
+	trace_ray_closest_any<VisitorRain>(g_rtScene, ray, InstanceMask_rain);
+	if (VisitorRain::closest.hitT < 0.0)
+		return;
+
+	Rng rng;
+	rng.init(tid.xy, g_constants.frameIndex, RngType::Pcg);
+	rng.set_sample_offset(g_constants.frameIndex * 32);
+
+	// all drops in the pixel get the light of the closest one. there are no bounces, only the light from the sky
+	const ShadeRayResult shade = shade_ray(ray, VisitorRain::closest, cone_angle, 0, rng);
+	const float3 radiance = shade.radiance + shade.shade.diffuse_reflectance * get_sky(ray.Direction) + shade.mtrl.emissive;
+
+	const float3 background = g_rtOutput[tid.xy].rgb;
+	g_rtOutput[tid.xy] = float4(lerp(radiance, background, VisitorRain::transmittance), 1.0);
 }

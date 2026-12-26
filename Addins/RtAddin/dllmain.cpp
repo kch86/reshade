@@ -282,6 +282,7 @@ namespace
 	scopedresourceview s_samples_srv;
 	pipeline_layout s_pipeline_layout;
 	pipeline s_pipeline;
+	pipeline s_rain_pipeline;
 
 	pipeline_layout s_blit_layout;
 	pipeline s_blit_pipeline;
@@ -404,6 +405,7 @@ namespace
 	uint32_t s_rt_timer = 0;
 	uint32_t s_light_triangles_timer = 0;
 	uint32_t s_denoiser_timer = 0;
+	uint32_t s_rain_timer = 0;
 
 	bool s_d3d_debug_enabled = false;
 }
@@ -579,6 +581,26 @@ static void on_init_swapchain(swapchain *swapchain)
 	}
 }
 
+static pipeline load_compute_pipeline(pipeline_layout layout, const char *file_name)
+{
+	std::ifstream file(file_name, std::ios::binary);
+	const std::vector<char> code((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+	shader_desc shader = {
+		.code = code.data(),
+		.code_size = code.size(),
+	};
+	const pipeline_subobject object = {
+		.type = pipeline_subobject_type::compute_shader,
+		.count = 1,
+		.data = &shader,
+	};
+
+	pipeline result;
+	ThrowIfFailed(s_d3d12device->create_pipeline(layout, 1, &object, &result));
+	return result;
+}
+
 static void load_rt_pipeline()
 {
 #if INCLUDE_RT_SHADERS == 0
@@ -631,15 +653,18 @@ static void load_rt_pipeline()
 	pipeline _pipeline;
 	ThrowIfFailed(s_d3d12device->create_pipeline_layout(ARRAYSIZE(params), params, &_layout));
 	ThrowIfFailed(s_d3d12device->create_pipeline(_layout, ARRAYSIZE(objects), objects, &_pipeline));
+	const pipeline rain_pipeline = load_compute_pipeline(_layout, "Shaders/Raytracing_inline_rain.cso");
 
 	if (s_pipeline_layout.handle)
 	{
 		s_d3d12device->destroy_pipeline_layout(s_pipeline_layout);
 		s_d3d12device->destroy_pipeline(s_pipeline);
+		s_d3d12device->destroy_pipeline(s_rain_pipeline);
 	}
 
 	s_pipeline_layout = _layout;
 	s_pipeline = _pipeline;
+	s_rain_pipeline = rain_pipeline;
 
 	for (Denoiser *denoiser : s_denoisers)
 	{
@@ -773,6 +798,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_rt_timer = timing::alloc_timer_handle();
 			s_light_triangles_timer = timing::alloc_timer_handle();
 			s_denoiser_timer = timing::alloc_timer_handle();
+			s_rain_timer = timing::alloc_timer_handle();
 		}
 	}
 }
@@ -2234,11 +2260,21 @@ static Denoiser *get_active_denoiser()
 	return s_ui_show_debug == DebugView_None ? s_denoisers[s_ui_denoiser] : nullptr;
 }
 
+static bool should_draw_rain()
+{
+	const Denoiser *denoiser = get_active_denoiser();
+	return s_bvh_manager.has_rain() && s_ui_show_debug == DebugView_None && !(denoiser && denoiser->shows_debug_view());
+}
+
 // TraceOutputs that have to be written this frame, one bit each
 static uint32_t get_trace_output_mask()
 {
 	const Denoiser *denoiser = get_active_denoiser();
 	uint32_t mask = denoiser ? denoiser->required_outputs() : 0;
+
+	// only the rain in front of the surface is visible
+	if (should_draw_rain())
+		mask |= 1u << TraceOutput_HitDistance;
 
 	if (s_ui_write_all_outputs)
 		mask |= (1u << TraceOutput_Count) - 1;
@@ -2500,30 +2536,42 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		}
 	};
 
-	s_d3d12cmdlist->bind_pipeline_layout(pipeline_stage::compute_shader, s_pipeline_layout);
-	s_d3d12cmdlist->bind_pipeline(pipeline_stage::compute_shader, s_pipeline);
-	uint32_t param_index = 0;
-	for (param_index = 0; param_index < ARRAYSIZE(updates); param_index++)
+	auto dispatch = [&](pipeline pass)
 	{
-		if (((uint64_t *)updates[param_index].descriptors)[0] != 0)
-			s_d3d12cmdlist->push_descriptors(shader_stage::compute, s_pipeline_layout, param_index, updates[param_index]);
-	}
+		s_d3d12cmdlist->bind_pipeline_layout(pipeline_stage::compute_shader, s_pipeline_layout);
+		s_d3d12cmdlist->bind_pipeline(pipeline_stage::compute_shader, pass);
+		uint32_t param_index = 0;
+		for (param_index = 0; param_index < ARRAYSIZE(updates); param_index++)
+		{
+			if (((uint64_t *)updates[param_index].descriptors)[0] != 0)
+				s_d3d12cmdlist->push_descriptors(shader_stage::compute, s_pipeline_layout, param_index, updates[param_index]);
+		}
 
-	s_d3d12cmdlist->push_constants(shader_stage::compute, s_pipeline_layout, param_index, 0, sizeof(RtConstants) / sizeof(int), &cb);
+		s_d3d12cmdlist->push_constants(shader_stage::compute, s_pipeline_layout, param_index, 0, sizeof(RtConstants) / sizeof(int), &cb);
 
-	timing::start_timer(s_d3d12cmdlist, s_rt_timer);
-	{
-
-		// dispatch
 		const uint32_t groupX = (width + 7) / 8;
 		const uint32_t groupY = (height + 7) / 8;
 		s_d3d12cmdlist->dispatch(groupX, groupY, 1);
-	}
+	};
+
+	timing::start_timer(s_d3d12cmdlist, s_rt_timer);
+	dispatch(s_pipeline);
 	timing::stop_timer(s_d3d12cmdlist, s_rt_timer);
 	s_light_tiles.end_frame(s_d3d12cmdlist, get_active_viewproj());
-	s_light_triangles.end_frame(s_d3d12cmdlist);
 
 	run_denoiser(width, height);
+
+	// always time this too
+	timing::start_timer(s_d3d12cmdlist, s_rain_timer);
+	if (should_draw_rain())
+	{
+		const resource written[] = { s_output.handle(), s_trace_outputs[TraceOutput_HitDistance].handle() };
+		const resource_usage uav_state[] = { resource_usage::unordered_access, resource_usage::unordered_access };
+		s_d3d12cmdlist->barrier(ARRAYSIZE(written), written, uav_state, uav_state);
+		dispatch(s_rain_pipeline);
+	}
+	timing::stop_timer(s_d3d12cmdlist, s_rain_timer);
+	s_light_triangles.end_frame(s_d3d12cmdlist);
 
 	s_material_editor.update({
 		.cmd_list = s_d3d12cmdlist,
@@ -2839,6 +2887,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::Text("trace: %.2fms", timer);
 	ImGui::Text("light triangles: %.2fms", timing::get_timer_value(s_light_triangles_timer));
 	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
+	ImGui::Text("rain: %.2fms", timing::get_timer_value(s_rain_timer));
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
 	{

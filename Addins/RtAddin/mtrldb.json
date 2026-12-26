@@ -47,7 +47,7 @@
 	// if several materials match a draw, the most specific one wins. from most to least specific:
 	//   index range, texture, vb, ib, constants, ps, vs
 	//
-	// type: standard, additive, coat, glass, headlight or emissive
+	// type: standard, additive, coat, glass, headlight, emissive or rain
 	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not. those that are a decal in the
 	//   material data of the game stay standard
 	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game.
@@ -206,6 +206,13 @@
 			"type" : "emissive",
 			"emission" : 3,
 			"cast_light" : 60,
+		},
+		{
+			"name" : "rain",
+			"match" : [
+				{ "texture" : 16538218774276591648 }, // the drops that fall around the camera
+			],
+			"type" : "rain",
 		},
 	],
 }
