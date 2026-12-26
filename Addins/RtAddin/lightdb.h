@@ -50,12 +50,7 @@ namespace lightdb
 		float outer_angle = 0.0f;
 		float down_angle = 0.0f;
 
-		// low beam of a car lamp instead of a spot light
-		bool has_beam = false;
-		float beam_side_angle = 0.0f;
-		float beam_peak_angle = 0.0f;
-		float beam_falloff = 0.0f;
-		float beam_above = 0.0f;
+		uint32_t profile = 0; // index into get_profiles() plus 1, instead of a spot light. 0 if there is none
 
 		// how bright the parts behind the glass are
 		float glow = 0.0f;
@@ -89,6 +84,11 @@ namespace lightdb
 
 	// adds the lights that belong to the draw, there can be more than one. valid until the db is loaded again
 	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights);
+
+	// the texels of all light profiles that the lights use, see ies::get_texels
+	const std::vector<std::vector<float>> &get_profiles();
+	// changes each time the db is loaded, starts at 1
+	uint32_t get_version();
 
 	// MatchFields that at least one entry uses. the others don't have to be looked up
 	uint32_t get_used_fields();

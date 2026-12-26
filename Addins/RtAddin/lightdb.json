@@ -20,17 +20,14 @@
 	// intensity: light straight in front of it at a distance of 1 meter. the sun has about 6
 	// inner_angle, outer_angle: optional, makes it a spot light. degrees from its center to where it starts to fade,
 	//   and to where it ends. without them, it shines in all directions in front of it
+	// profile: optional, instead of the angles. a file in the folder LightProfiles that tells how bright the lamp is in each direction.
+	//   it can be made for the lamp, or come from a manufacturer (IES LM-63, type A or C). intensity is the one of its brightest
+	//   direction. low_beam.ies is a headlight for driving on the right: the light ends lower on the left, where the oncoming cars are
 	//
 	// place: how to find the position. all positions and directions are in the space of the mesh
 	//   "car lamps": the draw is the glass of the lamps. they are discs that are about as large as the glass, one for each side:
 	//     end: front or rear, which end of the car they are at
 	//     down_angle: degrees that they point down
-	//     beam: optional, a low beam instead of a spot light. it ends at the direction of the lamp, so down_angle moves that up or down.
-	//       intensity is the one of its brightest part. angles are in degrees:
-	//       peak_angle: how far below the end the brightest part is
-	//       falloff: how fast it gets darker further down, where the road is closer. 0 doesn't
-	//       side_angle: where it fades out to the sides
-	//       above: how bright it is above the end, relative to the brightest part
 	//     glow: brightness of a white part behind the glass next to the bulb
 	//     mirror_glow: brightness of a mirror when looking into the light, so only inside of the angles of a spot light
 	//   "painted car lamps": the same for traffic cars, whose lamps are only in the texture. the draw is the body, and the lamps are
@@ -38,7 +35,8 @@
 	//   "objects": one light for each separate object in the mesh, about as large as the object:
 	//     direction: side of the object that the light is on. discs face exactly this way
 	//   "fixed": placed by hand. the draw only tells that the light is there:
-	//     position, direction, size, and for a rect the axis that its length is along
+	//     position, direction, size, and for a rect the axis that its length is along. with a profile, a disc can have an axis too:
+	//     it is where the horizontal angle of the file is 0, and 90 is at cross(direction, axis)
 	//   "neon tubes": the draws are the quads that the game draws for the glow of the neon tubes under a car. all cars can share
 	//     one light, its position, size and hue come from the quads. shape has to be rect, without a size:
 	//     direction: side of the tube that the light is on, in the space of the world
@@ -62,7 +60,7 @@
 			"color" : [1.0, 0.93, 0.82],
 			// the city is far brighter than the front end, see lightdb_showroom.json
 			"intensity" : 20000,
-			"beam" : { "peak_angle" : 1.5, "falloff" : 1.5, "side_angle" : 28, "above" : 0.03 },
+			"profile" : "low_beam.ies",
 			"glow" : 1,
 			"mirror_glow" : 3,
 		},
@@ -75,7 +73,7 @@
 			"end" : "front",
 			"color" : [1.0, 0.93, 0.82],
 			"intensity" : 20000,
-			"beam" : { "peak_angle" : 1.5, "falloff" : 1.5, "side_angle" : 28, "above" : 0.03 },
+			"profile" : "low_beam.ies",
 			"glow" : 4,
 		},
 		{

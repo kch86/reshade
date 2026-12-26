@@ -176,6 +176,7 @@
     <ClCompile Include="camera.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="hash.cpp" />
+    <ClCompile Include="ies_profile.cpp" />
     <ClCompile Include="game_material_table.cpp" />
     <ClCompile Include="materialdb.cpp" />
     <ClCompile Include="level_detection.cpp" />
@@ -260,6 +261,7 @@
     <ClInclude Include="materialdb.h" />
     <ClInclude Include="db_json.h" />
     <ClInclude Include="light_placement.h" />
+    <ClInclude Include="ies_profile.h" />
     <ClInclude Include="level_detection.h" />
     <ClInclude Include="lightdb.h" />
     <ClInclude Include="light_tiles.h" />
@@ -284,6 +286,7 @@
     <ClInclude Include="Shaders\RtShared.h" />
     <ClInclude Include="Shaders\Sampling.h" />
     <ClInclude Include="Shaders\LightTiles.h" />
+    <ClInclude Include="Shaders\LightShape.h" />
     <ClInclude Include="Shaders\SceneLights.h" />
     <ClInclude Include="Shaders\SceneMaterial.h" />
     <ClInclude Include="Shaders\TemporalShared.h" />
@@ -450,6 +453,11 @@
     </CopyFileToFolders>
     <CopyFileToFolders Include="lightdb_showroom.json">
       <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="LightProfiles\low_beam.ies">
+      <FileType>Document</FileType>
+      <DestinationFolders Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(OutDir)LightProfiles;</DestinationFolders>
+      <DestinationFolders Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)LightProfiles;</DestinationFolders>
     </CopyFileToFolders>
     <None Include="packages.config" />
     <CopyFileToFolders Include="Reshade.ini">
