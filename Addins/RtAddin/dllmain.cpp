@@ -312,7 +312,7 @@ namespace
 		&s_reblur_denoiser,
 		&s_relax_denoiser,
 	};
-	int s_ui_denoiser = 1; // index into s_denoisers
+	int s_ui_denoiser = 3; // index into s_denoisers
 	bool s_denoiser_has_history = false; // false if the selected denoiser didn't run last frame, or has to restart
 	uint32_t s_width = 0, s_height = 0;
 
