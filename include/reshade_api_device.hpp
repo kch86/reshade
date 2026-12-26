@@ -933,6 +933,32 @@ namespace reshade::api
 			(void)post_build_info_count;
 			(void)info_descs;
 		}
+
+		/// <summary>
+		/// Writes information about acceleration structures that were built earlier, one element per source.
+		/// </summary>
+		/// <remarks>
+		/// The destination buffer has to be in the <see cref="resource_usage::unordered_access"/> state.
+		/// The compacted size is only available for acceleration structures built with <see cref="rt_acceleration_structure_build_flags::allow_compaction"/>.
+		/// </remarks>
+		virtual void emit_acceleration_structure_postbuild_info(const rt_acceleration_structure_postbuild_info_desc &desc,
+			uint32_t source_count,
+			const buffer_range *sources)
+		{
+			(void)desc;
+			(void)source_count;
+			(void)sources;
+		}
+
+		/// <summary>
+		/// Copies an acceleration structure. The destination has to be aligned to 256 bytes.
+		/// </summary>
+		virtual void copy_acceleration_structure(const buffer_range &dest, const buffer_range &source, rt_acceleration_structure_copy_mode mode)
+		{
+			(void)dest;
+			(void)source;
+			(void)mode;
+		}
 	};
 
 	/// <summary>
