@@ -291,6 +291,9 @@
     <CopyFileToFolders Include="lightdb.json">
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="lightdb_crib01.json">
+      <Filter>Resource Files</Filter>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="lightdb_showroom.json">
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>

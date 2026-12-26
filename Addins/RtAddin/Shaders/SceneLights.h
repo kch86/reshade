@@ -22,9 +22,22 @@ struct Shade
 	float3 diffuse_reflectance;
 };
 
+// low beam of a car: ends right above dir, and is brightest a bit below it. the road close to the car needs less light
+float get_beam(RtLight light, float3 dir)
+{
+	const float above_edge = 0.01;
+
+	const float side = dot(dir, light.axis);
+	const float down = -dot(dir, cross(light.dir, light.axis));
+	const float height = down < light.beam_peak ? smoothstep(-above_edge, light.beam_peak, down) : pow(light.beam_peak / down, light.beam_falloff);
+	return max(height, light.beam_above) * exp(-pow2(side / light.beam_side));
+}
+
 // 1 inside of the inner angle, 0 outside of the outer angle
 float get_spot_falloff(RtLight light, float3 dir)
 {
+	if (light.beam_side > 0.0)
+		return get_beam(light, dir);
 	return pow2(smoothstep(light.cos_outer, light.cos_inner, dot(dir, light.dir)));
 }
 

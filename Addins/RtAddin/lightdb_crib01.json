@@ -1,0 +1,21 @@
+// lights of the career garage. lightdb.json describes the members
+{
+	"lights" : [
+		{
+			// far weaker than in the city, because the garage is lit much darker
+			"name" : "headlight",
+			"match" : [
+				{ "constants" : 7097865312803593884 }, // glass of the lights, shared by all cars
+			],
+			"place" : "car lamps",
+			"end" : "front",
+			"color" : [1.0, 0.93, 0.82],
+			"intensity" : 100,
+			"inner_angle" : 8,
+			"outer_angle" : 40,
+			"down_angle" : 3,
+			"glow" : 1,
+			"mirror_glow" : 3,
+		},
+	],
+}
