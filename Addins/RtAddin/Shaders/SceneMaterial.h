@@ -112,6 +112,9 @@ float2 fetchUvs(RtInstanceAttachments att, uint3 indices, float2 baries)
 	return uv;
 }
 
+// added to the mip of the camera rays, negative is sharper
+#define CAMERA_MIP_BIAS (-1.0)
+
 // the mip where the pixel covers about the area of one texel. cone_width is the width of the pixel at the distance of the hit.
 // on a tilted surface, the pixel is long and narrow. the mip for its long side would be too blurry, and the jitter of the rays
 // already averages along it
@@ -144,7 +147,7 @@ float get_ray_cone_mip(RtInstanceAttachments att, uint3 indices, float3x3 transf
 	const float texel_area = abs(e0.x * e1.y - e0.y * e1.x);
 	const float area = max(abs(dot(normal, ray_dir)), 1e-12); // as seen by the ray
 
-	return max(0.5 * log2(texel_area * cone_width * cone_width / area), 0.0);
+	return max(0.5 * log2(texel_area * cone_width * cone_width / area) + CAMERA_MIP_BIAS, 0.0);
 }
 
 float4 fetchTexture(RtInstanceAttachments att, float2 uv, float mip)
