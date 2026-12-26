@@ -38,8 +38,7 @@ void resolve(uint3 tid : SV_DispatchThreadID)
 		color = diffuse * pixel.diffuse_factor + specular * pixel.specular_factor;
 	}
 
-	if (!pixel.see_through)
-		color += g_emission[index];
+	color += pixel.see_through ? g_averageEmission[index].rgb : g_emission[index];
 
 	if (g_constants.showValidation)
 	{

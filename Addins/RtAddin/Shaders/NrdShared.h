@@ -6,15 +6,19 @@
 struct NrdConstants
 {
 	float4x4 invViewProj;
+	float4x4 prevViewProj; // of the last frame
 
 	float4 viewPos;
-	float4 viewDir; // the camera looks here
+	float3 viewDir; // the camera looks here
+	float stillDistance; // pixels that moved less than this since the last frame didn't move, it is a rounding error
 
 	float3 hitDistParams; // ReblurHitDistanceParameters
 	uint relax; // use the formats of RELAX instead of REBLUR
 
 	uint showValidation;
-	uint3 pad;
+	uint reset; // there is no history
+	uint maxHistory; // of the emission, in frames
+	uint frameIndex;
 };
 CHECK_CONSTANT_BUFFER(NrdConstants);
 

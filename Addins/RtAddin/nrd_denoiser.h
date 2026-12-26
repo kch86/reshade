@@ -69,7 +69,7 @@ private:
 	void apply_settings(const DenoiserFrame &frame, const Camera &camera, bool reset);
 	void use_texture(Texture &texture, reshade::api::resource_usage usage);
 	void flush_barriers(reshade::api::command_list *cmd_list);
-	void run_own_pass(const DenoiserFrame &frame, const Camera &camera, bool prepare);
+	void run_own_pass(const DenoiserFrame &frame, const Camera &camera, bool reset, bool prepare);
 	void run_nrd_passes(const DenoiserFrame &frame);
 	void start_pass(reshade::api::command_list *cmd_list, const char *pass_name);
 	void stop_pass(reshade::api::command_list *cmd_list);
@@ -89,6 +89,9 @@ private:
 	uint32_t m_width = 0, m_height = 0;
 	uint32_t m_frame_index = 0;
 	Camera m_prev_camera = {};
+	DirectX::XMMATRIX m_prev_viewproj = {};
+	Texture m_average_emission[2]; // of see-through surfaces, for the last and for this frame
+	uint32_t m_average_emission_index = 0; // the one for this frame
 
 	std::vector<Texture> m_user_textures; // inputs and outputs, by nrd::ResourceType
 	std::vector<Texture> m_permanent_textures;

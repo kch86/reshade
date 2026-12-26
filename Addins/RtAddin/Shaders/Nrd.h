@@ -15,6 +15,9 @@ Texture2D<float3> g_emission : register(t4);
 Texture2D<float4> g_motion : register(t5);
 Texture2D<float> g_hitDistance : register(t6);
 
+// average emission of see-through surfaces, a: number of accumulated frames. from the last frame in prepare, from this one in resolve
+Texture2D<float4> g_averageEmission : register(t10);
+
 cbuffer constants : register(b0)
 {
 	NrdConstants g_constants;

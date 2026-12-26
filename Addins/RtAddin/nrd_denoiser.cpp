@@ -24,8 +24,8 @@ static constexpr TraceOutput s_inputs[] = {
 	TraceOutput_HitDistance,
 };
 static constexpr uint32_t s_input_count = ARRAYSIZE(s_inputs);
-static constexpr uint32_t s_own_srv_count = s_input_count + 3; // and the outputs of NRD
-static constexpr uint32_t s_own_uav_count = 6;
+static constexpr uint32_t s_own_srv_count = s_input_count + 4; // and the outputs of NRD, and the average emission
+static constexpr uint32_t s_own_uav_count = 7;
 
 // the most that REBLUR_DIFFUSE_SPECULAR and RELAX_DIFFUSE_SPECULAR use in one pass
 static constexpr uint32_t s_nrd_srv_count = 18;
@@ -254,6 +254,9 @@ void NrdDenoiser::create_instance(uint32_t width, uint32_t height)
 	create_user(nrd::ResourceType::OUT_DIFF_RADIANCE_HITDIST, format::r16g16b16a16_float);
 	create_user(nrd::ResourceType::OUT_SPEC_RADIANCE_HITDIST, format::r16g16b16a16_float);
 
+	for (Texture &texture : m_average_emission)
+		create_texture(texture, format::r16g16b16a16_float, width, height);
+
 	const resource_desc constants_desc(uint64_t(s_constants_copies) * s_constants_copy_size, memory_heap::cpu_to_gpu, resource_usage::constant_buffer);
 	resource constants;
 	ThrowIfFailed(m_device->create_resource(constants_desc, nullptr, resource_usage::cpu_access, &constants));
@@ -273,6 +276,8 @@ void NrdDenoiser::free()
 	m_user_textures.clear();
 	m_permanent_textures.clear();
 	m_transient_textures.clear();
+	for (Texture &texture : m_average_emission)
+		texture = {};
 	m_texture_size = 0;
 	m_constants.free();
 	m_pass_times.clear();
@@ -443,7 +448,7 @@ void NrdDenoiser::stop_pass(command_list *cmd_list)
 }
 
 // prepare writes the inputs of NRD, resolve makes the final image from its outputs
-void NrdDenoiser::run_own_pass(const DenoiserFrame &frame, const Camera &camera, bool prepare)
+void NrdDenoiser::run_own_pass(const DenoiserFrame &frame, const Camera &camera, bool reset, bool prepare)
 {
 	pipeline &pass_pipeline = prepare ? m_prepare_pipeline : m_resolve_pipeline;
 	if (!pass_pipeline.handle)
@@ -453,11 +458,18 @@ void NrdDenoiser::run_own_pass(const DenoiserFrame &frame, const Camera &camera,
 
 	NrdConstants cb = {};
 	cb.invViewProj = XMMatrixInverse(nullptr, frame.viewproj);
+	cb.prevViewProj = m_prev_viewproj;
 	cb.viewPos = frame.view_pos;
-	cb.viewDir = XMLoadFloat3(&camera.dir);
+	cb.viewDir = camera.dir;
+	// slow camera moves have to be followed, or they would add up to a blur too
+	const bool camera_moved = memcmp(&cb.prevViewProj, &frame.viewproj, sizeof(frame.viewproj)) != 0;
+	cb.stillDistance = camera_moved ? 0.005f : 0.05f;
 	cb.hitDistParams = { hit_distance_params.A, hit_distance_params.B, hit_distance_params.C };
 	cb.relax = m_method == Method::Relax;
 	cb.showValidation = m_validation;
+	cb.reset = reset;
+	cb.maxHistory = std::max(m_max_history, 1);
+	cb.frameIndex = m_frame_index;
 
 	auto get_user = [&](nrd::ResourceType type) -> Texture & { return m_user_textures[static_cast<size_t>(type)]; };
 
@@ -475,8 +487,15 @@ void NrdDenoiser::run_own_pass(const DenoiserFrame &frame, const Camera &camera,
 			uavs.push_back(texture.uav.handle());
 		}
 
-		// these belong to resolve, but the whole table has to be set
-		srvs.resize(s_own_srv_count, srvs[0]);
+		Texture &new_emission = m_average_emission[m_average_emission_index];
+		use_texture(new_emission, resource_usage::unordered_access);
+		uavs.push_back(new_emission.uav.handle());
+
+		// the ones in between belong to resolve, but the whole table has to be set
+		Texture &prev_emission = m_average_emission[1 - m_average_emission_index];
+		use_texture(prev_emission, resource_usage::shader_resource);
+		srvs.resize(s_own_srv_count - 1, srvs[0]);
+		srvs.push_back(prev_emission.srv.handle());
 	}
 	else
 	{
@@ -490,7 +509,11 @@ void NrdDenoiser::run_own_pass(const DenoiserFrame &frame, const Camera &camera,
 			srvs.push_back(texture.srv.handle());
 		}
 
-		srvs.resize(s_own_srv_count, srvs[0]);
+		Texture &emission = m_average_emission[m_average_emission_index];
+		use_texture(emission, resource_usage::shader_resource);
+		srvs.resize(s_own_srv_count - 1, srvs[0]);
+		srvs.push_back(emission.srv.handle());
+
 		uavs.resize(s_own_uav_count, frame.target);
 	}
 
@@ -646,10 +669,13 @@ void NrdDenoiser::denoise(const DenoiserFrame &frame)
 	const Camera camera = get_camera(frame);
 	apply_settings(frame, camera, reset);
 	m_prev_camera = camera;
+	m_average_emission_index = 1 - m_average_emission_index;
 
-	run_own_pass(frame, camera, true);
+	run_own_pass(frame, camera, reset, true);
 	run_nrd_passes(frame);
-	run_own_pass(frame, camera, false);
+	run_own_pass(frame, camera, reset, false);
+
+	m_prev_viewproj = frame.viewproj;
 }
 
 void NrdDenoiser::draw_ui()
