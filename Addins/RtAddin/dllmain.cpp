@@ -38,6 +38,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "light_triangles.h"
 #include "hash.h"
 #include "camera.h"
+#include "camera_keyframes.h"
 #include "shader_constants.h"
 #include "game_material.h"
 #include "game_material_table.h"
@@ -401,6 +402,7 @@ namespace
 	LightTriangles s_light_triangles;
 	GameCamera s_game_camera;
 	FpsCamera s_camera;
+	CameraKeyframes s_keyframes;
 	uint32_t s_frame_id = 0;
 	uint32_t s_rt_timer = 0;
 	uint32_t s_light_triangles_timer = 0;
@@ -1679,6 +1681,25 @@ static void on_push_descriptors(command_list *cmd_list, shader_stage stages, pip
 	}
 }
 
+// the game's camera isn't used in a replay either
+static bool use_game_camera()
+{
+	return s_ui_use_game_camera && !s_keyframes.is_replaying();
+}
+
+// from the world to the screen, for the camera that replaces the one of the game
+static XMMATRIX get_debug_viewproj()
+{
+	const CameraKeyframes::View *view = s_keyframes.get_view();
+	return view ? XMLoadFloat4x4(&view->viewproj) : s_camera.get_viewproj();
+}
+
+static XMVECTOR get_debug_pos()
+{
+	const CameraKeyframes::View *view = s_keyframes.get_view();
+	return view ? XMLoadFloat3(&view->pos) : s_camera.get_pos();
+}
+
 // this doesn't call on_push_constants, so the path tracer only ever sees the camera of the game
 static void set_vs_constants(command_list *cmd_list, uint32_t first, uint32_t count, const void *values)
 {
@@ -1698,7 +1719,7 @@ static void restore_game_camera(command_list *cmd_list)
 // draws the scene of the game from the debug camera
 static void apply_debug_camera(command_list *cmd_list)
 {
-	if (s_ui_use_game_camera || s_frame_state.ui_has_started)
+	if (use_game_camera() || s_frame_state.ui_has_started)
 		return;
 
 	// the floor reads its reflection at the screen position, so the reflection texture has to use the same camera
@@ -1720,7 +1741,7 @@ static void apply_debug_camera(command_list *cmd_list)
 	XMMATRIX wvp = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&s_vs_constants[registers.wvp]));
 	const XMVECTOR game_depth = wvp.r[3];
 	XMMATRIX world;
-	if (!change_camera(s_game_camera.get_viewproj(), s_camera.get_viewproj(), !is_scene, wvp, world))
+	if (!change_camera(s_game_camera.get_viewproj(), get_debug_viewproj(), !is_scene, wvp, world))
 		return;
 	change_constants(registers.wvp, 4, &wvp);
 
@@ -1728,7 +1749,7 @@ static void apply_debug_camera(command_list *cmd_list)
 	{
 		// the car. it uses WorldView to look up its reflections in a cube map that still has the camera of the game,
 		// so only the eye moves
-		const XMVECTOR eye_pos = XMVector3Transform(s_camera.get_pos(), XMMatrixTranspose(XMMatrixInverse(nullptr, world)));
+		const XMVECTOR eye_pos = XMVector3Transform(get_debug_pos(), XMMatrixTranspose(XMMatrixInverse(nullptr, world)));
 		change_constants(registers.eye_pos, 1, &eye_pos);
 	}
 	else if (registers.world_view != shader_constants::NotFound)
@@ -2024,6 +2045,7 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 }
 
 static void updateCamera(effect_runtime *runtime);
+static void update_keyframes(effect_runtime *runtime);
 
 static void on_present(effect_runtime *runtime)
 {
@@ -2043,6 +2065,7 @@ static void on_present(effect_runtime *runtime)
 	if (!s_ui_pause)
 		s_lights.clear();
 	lightdb::set_level(level_detection::get_level());
+	update_keyframes(runtime);
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one
 	if (s_ui_enable && (s_ui_show_rt || !s_ui_use_game_camera))
@@ -2152,17 +2175,55 @@ static void updateCamera(effect_runtime *runtime)
 // from the world to the screen, for the camera that the path tracer uses
 XMMATRIX get_active_viewproj()
 {
-	return s_ui_use_game_camera ? s_game_camera.get_viewproj() : s_camera.get_viewproj();
+	return use_game_camera() ? s_game_camera.get_viewproj() : get_debug_viewproj();
 }
 
 XMVECTOR getViewPos()
 {
-	if (s_ui_use_game_camera)
+	return use_game_camera() ? s_game_camera.get_pos() : get_debug_pos();
+}
+
+// F8 saves the current view, F9 starts or stops the replay
+static void update_keyframes(effect_runtime *runtime)
+{
+	s_keyframes.set_level(lightdb::get_level());
+
+	const uint32_t instance_count = static_cast<uint32_t>(s_bvh_manager.get_instances().size());
+	const bool was_replaying = s_keyframes.is_replaying();
+
+	CameraKeyframes::Stats stats;
+	stats.instance_count = instance_count;
+	if (s_ui_enable && s_ui_show_rt)
 	{
-		return s_game_camera.get_pos();
+		stats.trace_ms = timing::get_timer_value(s_rt_timer);
+		stats.light_triangles_ms = timing::get_timer_value(s_light_triangles_timer);
+		stats.denoise_ms = timing::get_timer_value(s_denoiser_timer);
+	}
+	bool view_changed = s_keyframes.update(runtime, stats);
+
+	// not while a name is typed in the material editor
+	if (!s_material_editor.is_typing())
+	{
+		if (runtime->is_key_pressed(VK_F8))
+		{
+			CameraKeyframes::Keyframe keyframe;
+			XMStoreFloat4x4(&keyframe.view.viewproj, get_active_viewproj());
+			XMStoreFloat3(&keyframe.view.pos, getViewPos());
+			keyframe.instance_count = instance_count;
+			s_keyframes.add(keyframe);
+		}
+		if (runtime->is_key_pressed(VK_F9))
+		{
+			if (s_keyframes.is_replaying())
+				s_keyframes.stop_replay();
+			else
+				s_keyframes.start_replay();
+		}
 	}
 
-	return s_camera.get_pos();
+	view_changed |= was_replaying != s_keyframes.is_replaying();
+	if (view_changed)
+		s_denoiser_has_history = false;
 }
 
 // from the screen to the world, relative to the camera
@@ -2692,6 +2753,19 @@ static void draw_ui(reshade::api::effect_runtime *)
 	bool use_game_camera = s_ui_use_game_camera;
 	ImGui::Checkbox("UseGameCamera", &s_ui_use_game_camera);
 	ImGui::Checkbox("Show Rt result", &s_ui_show_rt);
+
+	if (s_keyframes.is_replaying())
+	{
+		ImGui::Text("replay: keyframe %u of %u, F9 stops", uint32_t(s_keyframes.get_replay_index() + 1), uint32_t(s_keyframes.get_count()));
+	}
+	else
+	{
+		ImGui::Text("%u keyframes, F8 adds one, F9 replays them", uint32_t(s_keyframes.get_count()));
+		ImGui::SameLine();
+		if (ImGui::Button("Remove Last"))
+			s_keyframes.remove_last();
+	}
+
 	ImGui::Checkbox("Render Before UI", &s_ui_render_before_ui);
 
 	ImGui::SliderInt("DrawCallBegin: ", &s_ui_drawCallBegin, 0, s_frame_state.draw_count);

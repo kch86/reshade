@@ -180,6 +180,7 @@
     <ClCompile Include="game_view.cpp" />
     <ClCompile Include="materialdb.cpp" />
     <ClCompile Include="level_detection.cpp" />
+    <ClCompile Include="camera_keyframes.cpp" />
     <ClCompile Include="lightdb.cpp" />
     <ClCompile Include="light_tiles.cpp" />
     <ClCompile Include="light_triangles.cpp" />
@@ -263,6 +264,7 @@
     <ClInclude Include="db_json.h" />
     <ClInclude Include="light_placement.h" />
     <ClInclude Include="level_detection.h" />
+    <ClInclude Include="camera_keyframes.h" />
     <ClInclude Include="lightdb.h" />
     <ClInclude Include="light_tiles.h" />
     <ClInclude Include="light_triangles.h" />
