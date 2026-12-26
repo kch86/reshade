@@ -36,6 +36,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "scene_lights.h"
 #include "light_tiles.h"
 #include "light_triangles.h"
+#include "light_fog.h"
 #include "hash.h"
 #include "camera.h"
 #include "shader_constants.h"
@@ -351,6 +352,8 @@ namespace
 	bool s_ui_random_lights = true;
 	bool s_ui_light_ranges = true; // only for random lights
 	bool s_ui_light_tiles = true; // same
+	bool s_ui_fog = true; // in the cones of the lights
+	float s_ui_fog_strength = 1.0f;
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	float s_ui_unseen_light_weight = 0.03f; // only for light tiles
 	int s_ui_light_candidates = 4;
@@ -398,12 +401,14 @@ namespace
 	SceneLights s_lights;
 	LightTiles s_light_tiles;
 	LightTriangles s_light_triangles;
+	LightFog s_light_fog;
 	GameCamera s_game_camera;
 	FpsCamera s_camera;
 	uint32_t s_frame_id = 0;
 	uint32_t s_rt_timer = 0;
 	uint32_t s_light_triangles_timer = 0;
 	uint32_t s_denoiser_timer = 0;
+	uint32_t s_fog_timer = 0;
 
 	bool s_d3d_debug_enabled = false;
 }
@@ -534,6 +539,7 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	mtrl.coat_roughness = material->coat_roughness;
 	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
 	mtrl.cast_light = material->cast_light;
+	mtrl.is_fake_fog = material->is_fake_fog;
 	if (material->roughness)
 	{
 		mtrl.roughness = *material->roughness;
@@ -649,6 +655,7 @@ static void load_rt_pipeline()
 
 	s_material_editor.load(s_d3d12device);
 	s_light_triangles.load(s_d3d12device);
+	s_light_fog.load(s_d3d12device);
 }
 static void init_pipeline()
 {
@@ -773,6 +780,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_rt_timer = timing::alloc_timer_handle();
 			s_light_triangles_timer = timing::alloc_timer_handle();
 			s_denoiser_timer = timing::alloc_timer_handle();
+			s_fog_timer = timing::alloc_timer_handle();
 		}
 	}
 }
@@ -2086,11 +2094,14 @@ static void on_execute_cmd_list(command_queue* cmd_queue, command_list *cmd_list
 	//PROFILE_END();
 }
 
+static bool should_draw_fog();
+
 static void update_rt()
 {
 	s_tlas.free();
 
 	s_bvh_manager.enable_mesh_lights(s_ui_local_lights && s_ui_local_light_brightness > 0.0f);
+	s_bvh_manager.hide_fake_fog(should_draw_fog());
 	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
@@ -2234,11 +2245,23 @@ static Denoiser *get_active_denoiser()
 	return s_ui_show_debug == DebugView_None ? s_denoisers[s_ui_denoiser] : nullptr;
 }
 
+// the fog cones of the lights are part of this frame
+static bool should_draw_fog()
+{
+	const Denoiser *denoiser = get_active_denoiser();
+	return s_ui_fog && s_ui_local_lights && s_ui_local_light_brightness > 0.0f && !s_ui_furnace &&
+		s_ui_show_debug == DebugView_None && !(denoiser && denoiser->shows_debug_view());
+}
+
 // TraceOutputs that have to be written this frame, one bit each
 static uint32_t get_trace_output_mask()
 {
 	const Denoiser *denoiser = get_active_denoiser();
 	uint32_t mask = denoiser ? denoiser->required_outputs() : 0;
+
+	// only the fog in front of the surface is visible
+	if (should_draw_fog())
+		mask |= 1u << TraceOutput_HitDistance;
 
 	if (s_ui_write_all_outputs)
 		mask |= (1u << TraceOutput_Count) - 1;
@@ -2347,6 +2370,38 @@ static void run_denoiser(uint32_t width, uint32_t height)
 	timing::stop_timer(s_d3d12cmdlist, s_denoiser_timer);
 
 	s_denoiser_has_history = denoiser != nullptr;
+}
+
+static void draw_fog(uint32_t width, uint32_t height, resource_view tlas)
+{
+	const uint32_t cone_count = static_cast<uint32_t>(s_lights.get_fog_cones().size());
+
+	// always time this, same as the denoiser
+	timing::start_timer(s_d3d12cmdlist, s_fog_timer);
+	if (should_draw_fog() && cone_count > 0)
+	{
+		s_light_fog.draw({
+			.cmd_list = s_d3d12cmdlist,
+			.width = width,
+			.height = height,
+			.tlas = tlas,
+			.cones = s_lights.upload_fog_cones(s_d3d12device),
+			.cone_count = cone_count,
+			.hit_distance = s_trace_outputs[TraceOutput_HitDistance].handle(),
+			.hit_distance_srv = s_trace_output_srvs[TraceOutput_HitDistance].handle(),
+			.target = s_output.handle(),
+			.target_uav = s_output_uav.handle(),
+			.viewproj = get_active_viewproj(),
+			.view_pos = getViewPos(),
+			.jitter = get_jitter(),
+			.strength = s_ui_fog_strength,
+		});
+	}
+	else
+	{
+		s_light_fog.reset();
+	}
+	timing::stop_timer(s_d3d12cmdlist, s_fog_timer);
 }
 
 static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
@@ -2524,6 +2579,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	s_light_triangles.end_frame(s_d3d12cmdlist);
 
 	run_denoiser(width, height);
+	draw_fog(width, height, tlas_srv);
 
 	s_material_editor.update({
 		.cmd_list = s_d3d12cmdlist,
@@ -2811,8 +2867,13 @@ static void draw_ui(reshade::api::effect_runtime *)
 	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
 	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
 	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+	// this also shows or hides the fog of the game, which is in the history of the denoiser
+	lights_changed |= ImGui::Checkbox("Fog Cones", &s_ui_fog);
+	if (s_ui_fog && ImGui::SliderFloat("Fog Strength", &s_ui_fog_strength, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic))
+		s_light_fog.reset();
 	if (lights_changed)
 	{
+		s_light_fog.reset();
 		// the old light would take seconds to fade out of the history
 		s_denoiser_has_history = false;
 	}
@@ -2839,6 +2900,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::Text("trace: %.2fms", timer);
 	ImGui::Text("light triangles: %.2fms", timing::get_timer_value(s_light_triangles_timer));
 	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
+	ImGui::Text("fog: %.2fms", timing::get_timer_value(s_fog_timer));
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
 	{
@@ -2883,6 +2945,7 @@ static void do_shutdown()
 	s_tlas.free();
 	s_light_tiles.free();
 	s_light_triangles.free();
+	s_light_fog.free();
 	s_output.free();
 
 	s_output_uav.free();

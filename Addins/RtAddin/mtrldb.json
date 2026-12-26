@@ -64,6 +64,7 @@
 	// emission: brightness of emissive and additive materials. the texture is used as it is if this is missing
 	// cast_light: how much brighter the light of an emissive material is on other surfaces than it looks. 1 is realistic, but
 	//   the lamps of the game look far darker than real ones. it only glows if this is missing
+	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog cones of lightdb.json are on
 	"materials" : [
 		{
 			// the body paint has its own constants on every car. most other parts share theirs between all cars and have
@@ -171,6 +172,7 @@
 			],
 			"type" : "additive",
 			"emission" : 6,
+			"fake_fog" : true,
 		},
 		{
 			"name" : "garage strip glow",

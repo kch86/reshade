@@ -20,6 +20,9 @@
 	// intensity: light straight in front of it at a distance of 1 meter. the sun has about 6
 	// inner_angle, outer_angle: optional, makes it a spot light. degrees from its center to where it starts to fade,
 	//   and to where it ends. without them, it shines in all directions in front of it
+	// fog: optional, for discs with an outer_angle. fills the cone of the light with fog. this is how much of the light the fog
+	//   scatters per meter. thick fog in the real world has about 0.05, but the lamps of the game are far too dim for that
+	// fog_length: meters from the light to where the fog ends. it gets thinner on the way there
 	//
 	// place: how to find the position. all positions and directions are in the space of the mesh
 	//   "car lamps": the draw is the glass of the lamps. they are discs that are about as large as the glass, one for each side:
@@ -58,6 +61,8 @@
 			"down_angle" : 3,
 			"glow" : 1,
 			"mirror_glow" : 3,
+			"fog" : 0.003,
+			"fog_length" : 5,
 		},
 		{
 			"name" : "neon under the car",

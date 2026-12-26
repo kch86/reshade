@@ -171,7 +171,8 @@ namespace lightdb
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection" });
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection",
+				"fog", "fog_length" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -204,6 +205,13 @@ namespace lightdb
 				if (light.inner_angle >= light.outer_angle)
 					throw std::runtime_error("\"inner_angle\" has to be smaller than \"outer_angle\"");
 			}
+
+			light.fog = get_float(json, "fog", 0.0f, 0.0f, 1e3f);
+			light.fog_length = get_float(json, "fog_length", 0.0f, 0.0f, 1e4f);
+			if ((light.fog > 0.0f) != (light.fog_length > 0.0f))
+				throw std::runtime_error("\"fog\" and \"fog_length\" need each other");
+			if (light.fog > 0.0f && (light.shape != Shape::Disc || !light.is_spot || light.outer_angle > 80.0f * deg_to_rad))
+				throw std::runtime_error("only discs with an \"outer_angle\" of up to 80 can have \"fog\"");
 
 			for (const Json &match : get_array(json, "match").GetArray())
 			{

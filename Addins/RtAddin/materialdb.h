@@ -88,6 +88,8 @@ namespace mtrldb
 		// for emissive and additive materials
 		float emission = 1.0f; // scale of the texture
 		float cast_light = 0.0f; // brightness of the light on other surfaces, relative to how bright it looks
+		// the game draws fog with it that lightdb.json has a real version of. it's hidden while the fog cones are on
+		bool is_fake_fog = false;
 		std::vector<Match> matches;
 	};
 
