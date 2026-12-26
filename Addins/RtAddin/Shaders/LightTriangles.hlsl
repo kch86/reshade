@@ -9,6 +9,8 @@ StructuredBuffer<RtMeshLight> g_mesh_lights : register(t2);
 
 RWBuffer<float4> g_triangles : register(u0); // RtLightTriangles
 
+sampler g_texture_sampler : register(s0);
+
 cbuffer constants : register(b0)
 {
 	LightTrianglesConstants g_constants;
@@ -46,7 +48,7 @@ void light_triangles(uint3 tid : SV_DispatchThreadID)
 		const float2 random = frac(0.5 + (i + 1) * float2(0.7548777, 0.5698403));
 		const float root = sqrt(random.x);
 		const float2 baries = float2(root * (1.0 - random.y), root * random.y);
-		emission += fetchMaterial(mesh.instance_id, fetchUvs(att, indices, baries), indices, baries, 1.0).emissive;
+		emission += fetchMaterial(mesh.instance_id, fetchUvs(att, indices, baries), 1.0, indices, baries, 1.0).emissive;
 	}
 	emission /= EMISSION_SAMPLES;
 

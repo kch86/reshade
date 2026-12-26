@@ -5,6 +5,7 @@
 // the shader that includes this has to declare these before:
 //   g_attachments_buffer, g_instance_data_buffer: data of all instances
 //   g_constants: RtConstants
+//   g_texture_sampler: trilinear, wraps
 
 #include "RtShared.h"
 #include "Color.h"
@@ -111,7 +112,42 @@ float2 fetchUvs(RtInstanceAttachments att, uint3 indices, float2 baries)
 	return uv;
 }
 
-float4 fetchTexture(RtInstanceAttachments att, float2 uv)
+// the mip that has one texel per pixel where the ray of a pixel hits. cone_width is the width of the pixel at that distance
+// Akenine-Moller et al., Texture Level of Detail Strategies for Real-Time Ray Tracing, in Ray Tracing Gems
+float get_ray_cone_mip(RtInstanceAttachments att, uint3 indices, float3x3 transform, float3 ray_dir, float cone_width)
+{
+	if (att.tex0.id == 0x7FFFFFFF || att.uv.id == 0x7FFFFFFF)
+	{
+		return 0.0;
+	}
+
+	ByteAddressBuffer vb = ResourceDescriptorHeap[NonUniformResourceIndex(att.vb.id)];
+	const float3 v0 = vb.Load<float3>(indices.x * att.vb.stride + att.vb.offset);
+	const float3 v1 = vb.Load<float3>(indices.y * att.vb.stride + att.vb.offset);
+	const float3 v2 = vb.Load<float3>(indices.z * att.vb.stride + att.vb.offset);
+	const float3 normal = cross(mul(transform, v1 - v0), mul(transform, v2 - v0));
+
+	ByteAddressBuffer uvb = ResourceDescriptorHeap[NonUniformResourceIndex(att.uv.id)];
+	const float2 u0 = uvb.Load<float2>(indices.x * att.uv.stride + att.uv.offset);
+	const float2 u1 = uvb.Load<float2>(indices.y * att.uv.stride + att.uv.offset);
+	const float2 u2 = uvb.Load<float2>(indices.z * att.uv.stride + att.uv.offset);
+
+	Texture2D<float4> tex0 = ResourceDescriptorHeap[NonUniformResourceIndex(att.tex0.id)];
+	float width, height;
+	tex0.GetDimensions(width, height);
+
+	// both are twice the area of the triangle
+	const float2 e0 = (u1 - u0) * float2(width, height);
+	const float2 e1 = (u2 - u0) * float2(width, height);
+	const float texel_area = abs(e0.x * e1.y - e0.y * e1.x);
+	const float area = length(normal);
+
+	// the pixel covers more of the surface the more it is tilted
+	const float n_dot_d = max(abs(dot(normal, ray_dir)) / area, 1e-3);
+	return max(0.5 * log2(texel_area / area) + log2(cone_width / n_dot_d), 0.0);
+}
+
+float4 fetchTexture(RtInstanceAttachments att, float2 uv, float mip)
 {
 	if (att.tex0.id == 0x7FFFFFFF)
 	{
@@ -120,16 +156,8 @@ float4 fetchTexture(RtInstanceAttachments att, float2 uv)
 
 	Texture2D<float4> tex0 = ResourceDescriptorHeap[NonUniformResourceIndex(att.tex0.id)];
 
-	uint width, height;
-	tex0.GetDimensions(width, height);
-
-	// uv is in [0, 1], clamp since uv == 1 would read past the last texel
-	uint2 index = min(uint2(uv * float2(width, height)), uint2(width, height) - 1);
-
-	float4 texcolor = tex0[index];
-	texcolor.rgb = to_linear_from_srgb(texcolor.rgb);
-
-	return texcolor;
+	// the view is srgb, so the color is linear before it gets filtered. the mip is limited to the ones that the texture has
+	return tex0.SampleLevel(g_texture_sampler, uv, mip);
 }
 
 float4 fetchVertexColor(RtInstanceAttachments att, uint3 indices, float2 baries)
@@ -195,14 +223,14 @@ bool has_baked_color(RtInstanceAttachments att)
 }
 
 // n_dot_v blends the two colors of car parts
-Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries, float n_dot_v)
+Material fetchMaterial(uint instance_id, float2 uv, float mip, uint3 indices, float2 baries, float n_dot_v)
 {
 	RtInstanceData data = g_instance_data_buffer[instance_id];
 	RtInstanceAttachments att = g_attachments_buffer[instance_id];
 
 	const bool is_opaque = instance_is_opaque(data);
 
-	float4 textureAlbedo = fetchTexture(att, uv);
+	float4 textureAlbedo = fetchTexture(att, uv, mip);
 
 	// not sure what to do with this yet
 	// they seem to use this for baked gi
@@ -344,7 +372,8 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	return mtrl;
 }
 
-void fetchMaterialAndSurface(RayDesc ray, RayHit hit, out Material mtrl, out Surface surface)
+// cone_angle is the angle between two pixels for the rays of the camera, and 0 for all others. those just use mip 1
+void fetchMaterialAndSurface(RayDesc ray, RayHit hit, float cone_angle, out Material mtrl, out Surface surface)
 {
 	const uint instanceId = hit.instanceId;
 	const uint primitiveIndex = hit.primitiveId;
@@ -357,7 +386,11 @@ void fetchMaterialAndSurface(RayDesc ray, RayHit hit, out Material mtrl, out Sur
 	const float3 geomNormal = fetchGeometryNormal(att, indices, transform);
 	const float3 shadingNormal = fetchShadingNormal(att, indices, baries, transform, geomNormal);
 
-	mtrl = fetchMaterial(instanceId, uvs, indices, baries, abs(dot(shadingNormal, ray.Direction)));
+	float mip = 1.0;
+	if (cone_angle > 0.0)
+		mip = get_ray_cone_mip(att, indices, transform, ray.Direction, cone_angle * hit.hitT);
+
+	mtrl = fetchMaterial(instanceId, uvs, mip, indices, baries, abs(dot(shadingNormal, ray.Direction)));
 
 	surface.pos = get_ray_hitpoint(ray, hit);
 
