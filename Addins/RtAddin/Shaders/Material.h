@@ -20,6 +20,7 @@ struct Material
 	float3 emissive;
 	float metalness;
 	float roughness;
+	float3 specular_tint; // color of the reflections, on top of the fresnel term. 1 for real materials. what it takes away is lost
 	float base_metalness; // of the base under a clear coat, 0 if there is no clear coat. the other values are those of the coat then
 	float base_roughness;
 	float transmission_roughness; // of the light that goes through, 0 is clear
@@ -256,7 +257,7 @@ float3 ambient_brdf(Material mtrl, float3 N, float3 V, bool approximate = false)
 		Fenv = enironment_term_ross(f0, NoV, mtrl.roughness);
 	}
 
-	float3 ambBRDF = albedo * (1.0 - Fenv) + Fenv;
+	float3 ambBRDF = albedo * (1.0 - Fenv) + Fenv * mtrl.specular_tint;
 
 	return ambBRDF;
 }
@@ -277,7 +278,7 @@ float estimate_specular_probability_ross(Material mtrl, float3 normal, float3 V)
 
 	float3 f_env = enironment_term_ross(f0, n_dot_v, mtrl.roughness);
 
-	float lumSpec = get_luminance(f_env);
+	float lumSpec = get_luminance(f_env * mtrl.specular_tint);
 	float lumDiff = get_luminance(albedo * (1.0 - f_env));
 
 	float diffSpec = lumSpec / (lumDiff + lumSpec + 1e-6);
@@ -378,7 +379,7 @@ SpecularRay get_specular_ray_vndf_ggx(
 
 	SpecularRay ray;
 	ray.dir = RotateVectorInverse(basis, local_ray);
-	ray.weight = f * g;
+	ray.weight = f * g * mtrl.specular_tint;
 
 	return ray;
 }
@@ -389,6 +390,7 @@ SpecularRay get_base_metal_ray(float2 rnd, Material mtrl, float3 normal, float3 
 	mtrl.roughness = mtrl.base_roughness;
 	mtrl.base_color = 1.0;
 	mtrl.metalness = 1.0;
+	mtrl.specular_tint = 1.0;
 	return get_specular_ray_vndf_ggx(rnd, mtrl, normal, V);
 }
 

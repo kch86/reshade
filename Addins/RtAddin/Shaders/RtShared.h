@@ -138,6 +138,8 @@ struct RtInstanceData
 	float4 emissive; // a: scale of the texture for emissive materials
 	float4 diffuse_range; // rgb: added to the diffuse color of opaque car parts where they face the camera.
 							// a: roughness of the clear coat, 0 if there is none
+	float coat_tint; // how much the reflections of the clear coat get the hue of the paint, 0 to 1
+	float3 pad;
 	row_major float3x4 toWorldPrevT;
 	float roughness;
 	MaterialType mtrl;

@@ -194,6 +194,17 @@ bool has_baked_color(RtInstanceAttachments att)
 	return att.col.id != 0x7FFFFFFF && att.norm.id == 0x7FFFFFFF;
 }
 
+// the color for the reflections of the clear coat of paint
+float3 get_coat_tint(RtInstanceData data, float3 texture_color)
+{
+	// the color of the paint where it faces the camera. many paints are nearly black at the edges, where the coat reflects the most
+	const float3 color = texture_color * to_linear_from_srgb(max(data.diffuse.rgb + data.diffuse_range.rgb, 0.0));
+	const float brightest = max(color.r, max(color.g, color.b));
+	// the hue of black is only noise, so black paint and vinyls keep a neutral coat
+	const float strength = data.coat_tint * smoothstep(0.005, 0.03, brightest);
+	return lerp(1.0, color / max(brightest, 1e-4), strength);
+}
+
 // n_dot_v blends the two colors of car parts
 Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries, float n_dot_v)
 {
@@ -284,6 +295,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	mtrl.metalness = data.metalness;
 	mtrl.base_metalness = 0.0;
 	mtrl.base_roughness = 0.0;
+	mtrl.specular_tint = 1.0;
 	mtrl.opacity = opacity;
 	mtrl.opaque = instance_is_opaque(data);
 	mtrl.type = data.mtrl;
@@ -323,6 +335,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 		mtrl.base_roughness = mtrl.roughness;
 		mtrl.metalness = 0.0;
 		mtrl.roughness = clamp(coat_roughness, 0.05, 0.95);
+		mtrl.specular_tint = get_coat_tint(data, textureAlbedo.rgb);
 	}
 
 	// the glass of the lights is black, with its pattern in alpha: clear parts are at 119, frosted lines go up to 255
@@ -338,6 +351,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	{
 		mtrl.tint = 1.0;
 		mtrl.base_color = 1.0;
+		mtrl.specular_tint = 1.0;
 		mtrl.emissive = 0.0;
 	}
 

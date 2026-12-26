@@ -57,6 +57,8 @@
 	// paint_coat_roughness: 0 to 1, clear coat of the glossiest regular paint of the game (REGPAINTORANGE). parts that are a paint
 	//   in the game get this instead of coat_roughness, rougher if they reflect less in the game, and the roughness of their metal
 	//   flakes comes from the game too. parts that aren't a paint keep roughness and coat_roughness
+	// paint_coat_tint: 0 to 1, only with paint_coat_roughness. how much the reflections of the clear coat get the hue of the paint.
+	//   a real clear coat has none
 	// detect_metal: parts of the wheels that look like a metal in the material data of the game become one. they get their
 	//   roughness from there too, and a clear coat, instead of the values of the entry. the game alpha tests the wheels, but not the
 	//   body, so other parts are left alone. if metalness is 1, this is for all opaque parts, whether they are alpha tested or not
@@ -81,6 +83,7 @@
 			"roughness" : 0.5,
 			"coat_roughness" : 0.05,
 			"paint_coat_roughness" : 0.07,
+			"paint_coat_tint" : 0.5,
 		},
 		{
 			// decals are blended too, but they have other constants

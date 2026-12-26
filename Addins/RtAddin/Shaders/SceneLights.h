@@ -269,13 +269,13 @@ Shade shadeSurface(Surface surface, Material mtrl, float3 V, Light light)
 	float diffuse = diffuse_brdf_burley(brdf);
 	if (mtrl.base_metalness > 0.0)
 		diffuse = lerp(diffuse, base_metal_brdf(brdf, mtrl.base_roughness), mtrl.base_metalness);
-	const float3 specular = specular_brdf_ggx(brdf);
+	const float3 specular = specular_brdf_ggx(brdf) * mtrl.specular_tint;
 
 	const float3 light_intensity = saturate(dot(brdf.N, light.sample_dir)) * light.color;
 
 	Shade shade;
 	shade.diffuse_reflectance = brdf.diffuse_reflectance;
-	shade.specular_reflectance = brdf.F;
+	shade.specular_reflectance = brdf.F * mtrl.specular_tint;
 	shade.diffuse_radiance = light_intensity * diffuse * shade.diffuse_reflectance;
 	shade.specular_radiance = light_intensity * specular;
 
@@ -465,7 +465,7 @@ struct LightReservoir
 void add_estimated_lights(inout LightReservoir reservoir, float2 light_random, float pick_random, Material mtrl, Surface surface, float3 V, uint candidate_count)
 {
 	const float2 reflectances = float2(
-		get_luminance(diffuse_reflectance(mtrl.base_color, mtrl.metalness)), get_luminance(specular_f0(mtrl.base_color, mtrl.metalness)));
+		get_luminance(diffuse_reflectance(mtrl.base_color, mtrl.metalness)), get_luminance(specular_f0(mtrl.base_color, mtrl.metalness) * mtrl.specular_tint));
 
 	// evenly spaced random numbers, so the candidates are less likely to be the same light
 	float randoms[MAX_LIGHT_CANDIDATES];
@@ -662,7 +662,7 @@ float3 get_lamp_glow(Material mtrl, Surface surface, float3 V)
 		// the reflection of the bulb is blurred a lot, or it would be tiny. the rest of it shows the shape of the reflector
 		const float3 reflected = reflect(-V, surface.shading_normal);
 		const float bulb_reflection = lerp(0.1, 1.0, pow2(pow2(saturate(dot(reflected, to_bulb / max(distance, 1e-4))))));
-		const float3 mirror = specular_f0(mtrl.base_color, mtrl.metalness) * get_spot_falloff(local, V) * bulb_reflection * local.mirror_glow;
+		const float3 mirror = specular_f0(mtrl.base_color, mtrl.metalness) * mtrl.specular_tint * get_spot_falloff(local, V) * bulb_reflection * local.mirror_glow;
 		radiance += local.glow * falloff * (diffuse + mirror);
 	}
 	return radiance;

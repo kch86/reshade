@@ -196,7 +196,7 @@ ShadeRayResult shade_ray_unshadowed(RayDesc ray, RayHit hit, Material mtrl, Surf
 	const float n_dot_v = saturate(dot(surface.shading_normal, to_view));
 	const float3 f0 = specular_f0(mtrl.base_color, mtrl.metalness);
 	shade.diffuse_reflectance = diffuse_reflectance(mtrl.base_color, mtrl.metalness) * diffuse_transmission(mtrl, surface.shading_normal, to_view);
-	shade.specular_reflectance = f_schlick(f0, specular_f90(f0), n_dot_v);
+	shade.specular_reflectance = f_schlick(f0, specular_f90(f0), n_dot_v) * mtrl.specular_tint;
 
 	ShadeRayResult result;
 	result.radiance = shade.diffuse_radiance + shade.specular_radiance;
