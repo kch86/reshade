@@ -41,6 +41,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "shader_constants.h"
 #include "game_material.h"
 #include "game_material_table.h"
+#include "game_view.h"
 #include "timing.h"
 #include "sample_gen.h"
 #include "profiling.h"
@@ -1475,13 +1476,19 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 
 	if (s_frame_state.static_geo_shader_is_bound && !s_frame_state.got_viewproj)
 	{
-		//extract our viewproj matrix. it is the 1st value in the array
 		s_frame_state.got_viewproj = true;
 
-		XMMATRIX *matrices = (XMMATRIX *)values;
-		XMFLOAT3X4 viewAffine = *((XMFLOAT3X4 *)&matrices[1]);
+		XMMATRIX view, viewproj;
+		if (!game_view::get_camera(view, viewproj))
+		{
+			// the constants start with both matrices. they are only right if the object has no transform, like in the menu
+			viewproj = ((const XMMATRIX *)values)[0];
+			view = ((const XMMATRIX *)values)[1];
+		}
+		XMFLOAT3X4 viewAffine;
+		memcpy(&viewAffine, &view, sizeof(viewAffine));
 		s_game_camera.set_view(viewAffine);
-		s_game_camera.set_viewproj(matrices[0]);
+		s_game_camera.set_viewproj(viewproj);
 	}
 
 	if (s_frame_state.vs.handle != 0 && (stages & shader_stage::vertex) != 0)
@@ -2817,6 +2824,8 @@ static void draw_ui(reshade::api::effect_runtime *)
 		s_denoiser_has_history = false;
 	}
 	ImGui::Text("level: %s", lightdb::get_level().c_str());
+	const XMVECTOR view_pos = getViewPos();
+	ImGui::Text("camera at %.2f %.2f %.2f", XMVectorGetX(view_pos), XMVectorGetY(view_pos), XMVectorGetZ(view_pos));
 	for (const RtLight &light : s_lights.get_lights())
 	{
 		if (light.type == Light_Disc)
