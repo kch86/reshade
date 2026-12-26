@@ -171,7 +171,7 @@ namespace lightdb
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection" });
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection", "keep" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -194,6 +194,10 @@ namespace lightdb
 				if (light.color[i] < 0.0f || light.color_end[i] < 0.0f)
 					throw std::runtime_error("\"color\" can't be negative");
 			}
+
+			light.keep = get_bool(json, "keep", false);
+			if (light.keep && light.place != Place::Fixed && light.place != Place::Objects)
+				throw std::runtime_error("only fixed lights and lights of objects can have \"keep\"");
 
 			light.intensity = get_float(json, "intensity", 0.0f, 0.0f, 1e6f);
 			light.is_spot = find_member(json, "inner_angle") || find_member(json, "outer_angle");
@@ -273,13 +277,14 @@ namespace lightdb
 		}
 	}
 
-	void set_level(const std::string &name)
+	bool set_level(const std::string &name)
 	{
 		if (name == s_level)
-			return;
+			return false;
 		s_level = name;
 		reshade::log_message(3, ("light db: level " + name).c_str());
 		reload_db();
+		return true;
 	}
 
 	const std::string &get_level()

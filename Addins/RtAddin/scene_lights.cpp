@@ -175,10 +175,29 @@ void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radi
 	m_lights.push_back(light);
 }
 
-void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
+void SceneLights::keep_light(const RtLight &light)
 {
-	if (m_draws.empty())
-		return;
+	// the position is worked out from the matrices of the draw, so it's not exactly the same in every frame
+	const float max_distance = 0.2f;
+	for (RtLight &kept : m_kept_lights)
+	{
+		const XMVECTOR delta = XMVectorSubtract(XMLoadFloat3(&kept.pos), XMLoadFloat3(&light.pos));
+		if (XMVectorGetX(XMVector3LengthSq(delta)) < max_distance * max_distance)
+		{
+			kept = light;
+			return;
+		}
+	}
+	m_kept_lights.push_back(light);
+}
+
+void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &camera_pos, float brightness)
+{
+	// the lamps that are still drawn are added again below
+	const float keep_distance = 100.0f;
+	std::erase_if(m_kept_lights, [&](const RtLight &light) {
+		return XMVectorGetX(XMVector3Length(XMVectorSubtract(XMLoadFloat3(&light.pos), camera_pos))) > keep_distance;
+	});
 
 	const XMMATRIX inv_viewproj = XMMatrixInverse(nullptr, viewproj);
 	for (const Draw &draw : m_draws)
@@ -242,6 +261,12 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 				light.color = { def.color[0] * scale, def.color[1] * scale, def.color[2] * scale };
 			}
 
+			if (def.keep)
+			{
+				keep_light(light);
+				continue;
+			}
+
 			// the game can draw the same mesh more than once
 			bool exists = false;
 			for (const RtLight &other : m_lights)
@@ -254,6 +279,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 				m_lights.push_back(light);
 		}
 	}
+	m_lights.insert(m_lights.end(), m_kept_lights.begin(), m_kept_lights.end());
 }
 
 SceneLights::MeshBounds SceneLights::find_bounds(device *device, const BlasBuildDesc &geometry)
@@ -338,12 +364,14 @@ void SceneLights::clear()
 void SceneLights::reload()
 {
 	lightdb::reload_db();
+	clear_kept_lights();
 }
 
 void SceneLights::free()
 {
 	m_draws.clear();
 	m_lights.clear();
+	m_kept_lights.clear();
 	m_placements.clear();
 	m_mesh_bounds.clear();
 	m_mesh_lights.clear();

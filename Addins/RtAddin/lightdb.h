@@ -51,6 +51,8 @@ namespace lightdb
 		float glow = 0.0f;
 		float mirror_glow = 0.0f;
 
+		bool keep = false; // stays when the game doesn't draw its object anymore, see SceneLights::keep_light
+
 		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
 
 		std::vector<mtrldb::Match> matches;
@@ -70,8 +72,9 @@ namespace lightdb
 	// loads the same files again
 	bool reload_db();
 
-	// loads the db again with the lights of this level, if it's another one than before. a level doesn't need a file
-	void set_level(const std::string &name);
+	// loads the db again with the lights of this level, if it's another one than before. a level doesn't need a file.
+	// returns true if it is another one
+	bool set_level(const std::string &name);
 	const std::string &get_level();
 
 	// the overlay changes it directly, until the db is loaded again

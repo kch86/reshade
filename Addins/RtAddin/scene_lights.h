@@ -47,7 +47,7 @@ public:
 	}
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
 	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them
-	void add_local_lights(const DirectX::XMMATRIX &viewproj, float brightness);
+	void add_local_lights(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, float brightness);
 	// adds the emissive meshes
 	void add_mesh_lights(reshade::api::device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness);
 	// removes all lights, but keeps the draws
@@ -55,6 +55,8 @@ public:
 	// call this at the start of a frame
 	void clear();
 	void reload();
+	// call this when the game loads another level
+	void clear_kept_lights() { m_kept_lights.clear(); }
 	void free();
 
 	// null if there are no lights
@@ -98,6 +100,10 @@ private:
 		float radius = 0.0f;
 		float area = 0.0f;
 	};
+	// the game doesn't draw lamps that are out of view, but they still light what is in view. adds a light that stays until the
+	// camera is far away
+	void keep_light(const RtLight &light);
+
 	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 
 	static Placements find_placements(const lightdb::LightDef &light, const Mesh &mesh);
@@ -105,6 +111,7 @@ private:
 	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw
 	std::vector<Draw> m_draws;
 	std::vector<RtLight> m_lights;
+	std::vector<RtLight> m_kept_lights;
 	std::unordered_map<uint64_t, Placements> m_placements; // by the contents of the mesh and how to place the lights
 	std::vector<RtMeshLight> m_mesh_lights;
 	std::unordered_map<uint64_t, MeshBounds> m_mesh_bounds; // by the buffers of the mesh

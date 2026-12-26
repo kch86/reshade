@@ -47,6 +47,16 @@ namespace dbjson
 		return value->GetInt();
 	}
 
+	inline bool get_bool(const Json &obj, const char *name, bool default_value)
+	{
+		const Json *value = find_member(obj, name);
+		if (!value)
+			return default_value;
+		if (!value->IsBool())
+			throw std::runtime_error(std::string("\"") + name + "\" has to be true or false");
+		return value->GetBool();
+	}
+
 	inline uint64_t get_hash(const Json &obj, const char *name)
 	{
 		const Json *value = find_member(obj, name);
