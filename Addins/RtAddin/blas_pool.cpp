@@ -5,7 +5,7 @@
 
 using namespace reshade::api;
 
-constexpr uint64_t BufferSize = 2 * 1024 * 1024;
+constexpr uint64_t BufferSize = 4 * 1024 * 1024;
 constexpr uint64_t BlasAlignment = 256; // D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT
 
 buffer_range BlasPool::allocate(device *d, uint64_t size)
@@ -36,11 +36,10 @@ buffer_range BlasPool::allocate(device *d, uint64_t size)
 	return allocate(d, size);
 }
 
-bool BlasPool::free(const buffer_range &range)
+void BlasPool::free(const buffer_range &range)
 {
 	const auto buffer = std::find_if(m_buffers.begin(), m_buffers.end(), [&](const auto &b) { return b->res.handle() == range.buffer; });
-	if (buffer == m_buffers.end())
-		return false;
+	assert(buffer != m_buffers.end());
 
 	auto &free_ranges = (*buffer)->free_ranges;
 	auto it = free_ranges.emplace(range.offset, range.size).first;
@@ -62,5 +61,4 @@ bool BlasPool::free(const buffer_range &range)
 	// the buffer itself is only destroyed once the gpu is done with it
 	if (it->second == (*buffer)->size)
 		m_buffers.erase(buffer);
-	return true;
 }

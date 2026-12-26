@@ -159,7 +159,6 @@ public:
 
 	using Attachment = AttachmentT<reshade::api::resource_view>;
 
-	void free_blas(const reshade::api::buffer_range &blas);
 	// moves BLASes of static meshes to memory of the right size. only call this in frames that are sent to the gpu
 	void compact_blases(reshade::api::command_list *cmd_list);
 	void prune_stale_geo();
@@ -171,10 +170,8 @@ public:
 
 	std::vector<GeometryState> m_geo_state;
 	std::vector<BlasBuildDesc> m_geometry;
-	std::vector<reshade::api::buffer_range> m_bvhs; // in one of the pools
-	// separate, so the buffers of the builds are empty and can go once everything is compacted
-	BlasPool m_build_pool;
-	BlasPool m_compacted_pool;
+	std::vector<reshade::api::buffer_range> m_bvhs; // in m_blas_pool
+	BlasPool m_blas_pool;
 
 	// the compacted size is only known after the gpu has built the BLAS
 	struct SizeRequest

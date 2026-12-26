@@ -103,7 +103,7 @@ void bvh_manager::destroy()
 	m_geometry.clear();
 	m_geo_state.clear();
 	for (const buffer_range &bvh : m_bvhs)
-		free_blas(bvh);
+		m_blas_pool.free(bvh);
 	m_bvhs.clear();
 	m_instances.clear();
 	m_attachments.clear();
@@ -128,12 +128,6 @@ void bvh_manager::update_vbs(std::span<const resource> buffers)
 	PROFILE_SCOPE("vh_manager::update_vbs");
 	//TODO: do i want to hash the bound buffer handles or the contents?
 	m_current_draw_stream_hash = XXH3_64bits(buffers.data(), buffers.size_bytes());
-}
-
-void bvh_manager::free_blas(const buffer_range &blas)
-{
-	if (!m_build_pool.free(blas))
-		m_compacted_pool.free(blas);
 }
 
 void bvh_manager::compact_blases(command_list *cmd_list)
@@ -187,7 +181,7 @@ void bvh_manager::compact_blases(command_list *cmd_list)
 			if (!blas)
 				continue;
 
-			const buffer_range compacted = m_compacted_pool.allocate(d, sizes[i]);
+			const buffer_range compacted = m_blas_pool.allocate(d, sizes[i]);
 			// the last frame can still be tracing against a BLAS that used this memory before
 			cmd_list->barrier(compacted.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
 			cmd_list->copy_acceleration_structure(compacted, *blas, rt_acceleration_structure_copy_mode::compact);
@@ -198,7 +192,7 @@ void bvh_manager::compact_blases(command_list *cmd_list)
 		}
 		// this frame still traces against them, so none of the copies above can use their memory
 		for (const buffer_range &blas : old_blases)
-			free_blas(blas);
+			m_blas_pool.free(blas);
 		request = {};
 	}
 	m_next_size_request = (m_next_size_request + 1) % CompactionDelay;
@@ -268,7 +262,7 @@ void bvh_manager::prune_stale_geo()
 		{
 			m_geometry[i] = m_geometry[count - 1];
 
-			free_blas(m_bvhs[i]);
+			m_blas_pool.free(m_bvhs[i]);
 			m_bvhs[i] = m_bvhs[count - 1];
 
 			m_instances[i] = m_instances[count - 1];
@@ -375,7 +369,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 	if (result == m_geometry.end())
 	{
 		PROFILE_SCOPE("new_geo");
-		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, true, m_build_pool));
+		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, true, m_blas_pool));
 
 		//keep track of instance visible as well. drawing non-visible instances can result in artifacts
 		assert(instanceIndex == 0);
@@ -424,8 +418,8 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 
 		if (geostate.needs_rebuild)
 		{
-			free_blas(m_bvhs[index]);
-			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, m_build_pool);
+			m_blas_pool.free(m_bvhs[index]);
+			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, m_blas_pool);
 			geostate.compaction_id = 0; // it changes, so it isn't static
 			geostate.needs_rebuild = false;
 			geostate.last_rebuild = m_frame_id;
