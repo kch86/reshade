@@ -33,6 +33,15 @@ float3 tone_map_neutral(float3 color)
 	return lerp(color, new_peak, g);
 }
 
+// the same curve for each channel. below the start nothing changes either, but bright colors shift like on film: orange turns
+// yellow and then white, because its red stops getting brighter first
+float3 tone_map_per_channel(float3 color)
+{
+	const float start = 0.8;
+	const float d = 1.0 - start;
+	return select(color < start, color, 1.0 - d * d / (max(color, start) + d - start));
+}
+
 float get_luminance(float3 c)
 {
 	return dot(float3(0.2126, 0.7152, 0.0722), c);

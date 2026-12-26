@@ -356,7 +356,7 @@ namespace
 	float s_ui_dim_light = 0.02f; // on the screen, where 1 is white
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
-	bool s_ui_tone_map = true;
+	int s_ui_tone_map = ToneMap_Neutral;
 
 	uint32_t s_mouse_x = 0;
 	uint32_t s_mouse_y = 0;
@@ -2557,7 +2557,7 @@ void blit(uint32_t width, uint32_t height, resource_desc target_desc, resource t
 	const bool show_raw = s_ui_show_debug != DebugView_None || s_ui_furnace || (denoiser && denoiser->shows_debug_view());
 	BlitConstants cb = {};
 	cb.exposure = show_raw ? 1.0f : exp2f(s_ui_exposure);
-	cb.toneMap = !show_raw && s_ui_tone_map;
+	cb.toneMap = show_raw ? uint32_t(ToneMap_None) : uint32_t(s_ui_tone_map);
 	s_d3d12cmdlist->push_constants(shader_stage::pixel, s_blit_layout, 1, 0, sizeof(cb) / sizeof(int), &cb);
 
 	const viewport viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
@@ -2754,7 +2754,9 @@ static void draw_ui(reshade::api::effect_runtime *)
 	}
 
 	ImGui::SliderFloat("Exposure", &s_ui_exposure, -5.0f, 5.0f);
-	ImGui::Checkbox("Tone Mapping", &s_ui_tone_map);
+	const char *tone_maps[] = { "None", "Neutral", "Per Channel" };
+	static_assert(ARRAYSIZE(tone_maps) == ToneMap_Count);
+	ImGui::Combo("Tone Mapping", &s_ui_tone_map, tone_maps, ARRAYSIZE(tone_maps));
 
 	ImGui::Checkbox("Write All Denoiser Outputs", &s_ui_write_all_outputs);
 	ImGui::Checkbox("Enable Transparent", &s_ui_transparent_enable);

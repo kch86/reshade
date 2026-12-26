@@ -287,10 +287,18 @@ struct RtConstants
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 
+enum ToneMap
+{
+	ToneMap_None,
+	ToneMap_Neutral, // keeps the hue of bright colors
+	ToneMap_PerChannel, // lets bright colors shift
+	ToneMap_Count,
+};
+
 struct BlitConstants
 {
 	float exposure; // scale, 1 leaves the image as it is
-	uint toneMap;
+	uint toneMap; // ToneMap
 	float2 pad;
 };
 CHECK_CONSTANT_BUFFER(BlitConstants);
