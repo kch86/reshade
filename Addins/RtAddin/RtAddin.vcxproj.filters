@@ -120,6 +120,9 @@
     <ClCompile Include="light_triangles.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="sky.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="scene_lights.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -233,6 +236,12 @@
     <ClInclude Include="Shaders\LightTrianglesShared.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\SkyShared.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="Shaders\Sky.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="game_material_table.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -258,6 +267,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="light_triangles.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="sky.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="scene_lights.h">
@@ -312,6 +324,9 @@
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\LightTriangles.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Sky.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\Raytracing_inline.hlsl">

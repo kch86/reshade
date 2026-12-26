@@ -36,6 +36,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "scene_lights.h"
 #include "light_tiles.h"
 #include "light_triangles.h"
+#include "sky.h"
 #include "hash.h"
 #include "camera.h"
 #include "shader_constants.h"
@@ -399,6 +400,7 @@ namespace
 	SceneLights s_lights;
 	LightTiles s_light_tiles;
 	LightTriangles s_light_triangles;
+	Sky s_sky;
 	GameCamera s_game_camera;
 	FpsCamera s_camera;
 	uint32_t s_frame_id = 0;
@@ -500,6 +502,39 @@ static bool is_sky(const XMMATRIX &wvp)
 	// 2d draws have no perspective, so w doesn't depend on the position
 	const bool has_perspective = XMVectorGetX(XMVector3Length(wvp.r[3])) > 0.5f;
 	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.01f;
+}
+
+static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::AttachmentDesc> attachments, uint32_t index_count, uint64_t texture)
+{
+	Sky::Dome dome;
+
+	// both have the same order
+	RtInstanceAttachElem elems[sizeof(RtInstanceAttachments) / sizeof(RtInstanceAttachElem)];
+	assert(attachments.size() == ARRAYSIZE(elems));
+	const bvh_manager::Attachment attachment = s_bvh_manager.build_attachment(cmd_list, attachments);
+	for (size_t i = 0; i < ARRAYSIZE(elems); i++)
+	{
+		const auto &elem = attachment.data[i];
+		elems[i] = {
+			.id = elem.srv.handle != 0 ? s_d3d12device->get_resource_view_descriptor_index(elem.srv) : 0x7FFFFFFF,
+			.offset = elem.offset,
+			.stride = elem.stride,
+			.format = elem.fmt,
+		};
+	}
+	memcpy(&dome.data.attachments, elems, sizeof(elems));
+
+	dome.data.triangleCount = index_count / 3;
+	if (s_frame_state.blend_enable)
+		dome.data.blend = s_frame_state.dst_blend == blend_factor::one ? SkyBlend_Additive : SkyBlend_Alpha;
+
+	const uint64_t hashes[] = {
+		find_content_hash(texture),
+		find_content_hash(s_frame_state.stream_data.pos.res.handle),
+		find_content_hash(s_frame_state.stream_data.index.res.handle),
+	};
+	dome.content_hash = hash::hash(hashes, sizeof(hashes));
+	return dome;
 }
 
 // sets everything that comes from the material db
@@ -633,7 +668,7 @@ static void load_rt_pipeline()
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 8, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 9, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
@@ -660,6 +695,7 @@ static void load_rt_pipeline()
 
 	s_material_editor.load(s_d3d12device);
 	s_light_triangles.load(s_d3d12device);
+	s_sky.load(s_d3d12device);
 }
 static void init_pipeline()
 {
@@ -1958,11 +1994,17 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 		},
 	};
 
+	// the rays that miss everything look it up in a texture, so it doesn't have to be in the bvh
+	if (is_sky(s_frame_state.wvp))
+	{
+		if (!s_ui_pause)
+			s_sky.add_dome(get_sky_dome(cmd_list, attachments, index_count, texhandle));
+		return false;
+	}
+
 	Material mtrl = s_frame_state.mtrl;
 	const mtrldb::DrawKey draw_key = get_draw_key(s_frame_state, texhandle, index_count, first_index);
 	apply_material_db(s_frame_state, draw_key, mtrl);
-	if (is_sky(s_frame_state.wvp))
-		mtrl.type = Material_Sky;
 
 	uint32_t draw_id = MaterialEditor::NoDraw;
 	if (s_material_editor.is_open())
@@ -2047,7 +2089,10 @@ static void on_present(effect_runtime *runtime)
 	s_bvh_manager.update();
 	s_frame_state.reset();
 	if (!s_ui_pause)
+	{
 		s_lights.clear();
+		s_sky.clear();
+	}
 	lightdb::set_level(level_detection::get_level());
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one
@@ -2419,6 +2464,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	timing::stop_timer(s_d3d12cmdlist, s_light_triangles_timer);
 	resource_view light_triangles_srv = s_light_triangles.get_srv();
 
+	s_sky.update(s_d3d12cmdlist, s_texture_sampler);
+	resource_view sky_srv = s_sky.get_srv();
+
 	s_light_tiles.begin_frame(s_d3d12device, s_d3d12cmdlist, width, height);
 
 	RtConstants cb = {};
@@ -2436,7 +2484,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.skyColor = { s_ui_sky_color[0], s_ui_sky_color[1], s_ui_sky_color[2] };
 	cb.bounceBoost = s_ui_bounce_boost;
 	cb.skyBrightness = s_ui_sky_brightness;
-	cb.hasSky = s_bvh_manager.has_sky();
+	cb.hasSky = s_sky.is_visible();
 	cb.max_t = s_ui_max_t;
 	cb.furnace = s_ui_furnace;
 	cb.outputMask = output_mask;
@@ -2478,6 +2526,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv2(mesh_lights_srv),
 		s_light_tiles.get_prev_srv(),
 		get_srv2(light_triangles_srv),
+		get_srv2(sky_srv),
 	};
 
 	resource_view uavs[2 + TraceOutput_Count] = {
@@ -2899,6 +2948,7 @@ static void do_shutdown()
 	s_tlas.free();
 	s_light_tiles.free();
 	s_light_triangles.free();
+	s_sky.free();
 	s_output.free();
 
 	s_output_uav.free();

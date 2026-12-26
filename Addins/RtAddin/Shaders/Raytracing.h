@@ -1,8 +1,6 @@
 #ifndef RAYTRACING_HLSL
 #define RAYTRACING_HLSL
 
-#include "RtShared.h"
-
 struct RayHit
 {
 	float hitT;
@@ -18,7 +16,7 @@ RayHit trace_ray_closest_opaque(RaytracingAccelerationStructure tlas, RayDesc ra
 	RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
 
 	const uint ray_flags = 0;
-	const uint ray_instance_mask = InstanceMask_all;
+	const uint ray_instance_mask = 0xffffffff;
 	query.TraceRayInline(tlas, ray_flags, ray_instance_mask, ray);
 	query.Proceed();
 

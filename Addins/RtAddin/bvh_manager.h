@@ -100,8 +100,6 @@ public:
 		float scale;
 	};
 	const std::vector<MeshLight> &get_mesh_lights() const { return m_mesh_lights; }
-	// the last tlas has a sky
-	bool has_sky() const { return m_has_sky; }
 	// without them, the emissive instances are only visible
 	void enable_mesh_lights(bool enable) { m_enable_mesh_lights = enable; }
 	// marks the instances of a draw in the next tlas, 0 for none
@@ -202,7 +200,6 @@ public:
 	std::vector<uint32_t> m_instance_draws_flat;
 	std::vector<MeshLight> m_mesh_lights;
 	bool m_enable_mesh_lights = true;
-	bool m_has_sky = false;
 	uint32_t m_highlighted_draw = 0;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;
 
