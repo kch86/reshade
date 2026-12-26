@@ -88,7 +88,7 @@ enum InstanceMask : uint
 	InstanceMask_opaque = 1 << 0,
 	InstanceMask_transparent = 1 << 1,
 	InstanceMask_alphatest = 1 << 2,
-	InstanceMask_rain = 1 << 3, // only the rain pass sees it, so it isn't part of all
+	InstanceMask_rain = 1 << 4, // only the rain pass sees it, so it isn't part of all
 
 	InstanceMask_opaque_alphatest = (InstanceMask_opaque | InstanceMask_alphatest),
 	InstanceMask_all = (InstanceMask_opaque | InstanceMask_transparent | InstanceMask_alphatest),
