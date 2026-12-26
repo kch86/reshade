@@ -122,6 +122,7 @@ reshade::api::buffer_range buildBlas(reshade::api::device* d3d9On12Device,
 				   reshade::api::command_list *cmdlist,
 				   reshade::api::command_queue* cmdqueue,
 				   const BlasBuildDesc& desc,
+				   bool allow_compaction,
 				   BlasPool &pool);
 
 scopedresource buildTlas(reshade::api::command_list* cmdlist,

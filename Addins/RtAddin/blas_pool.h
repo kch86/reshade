@@ -12,7 +12,8 @@ public:
 	// the memory of a freed range can be handed out again right away. the gpu may still trace against the old BLAS at that
 	// point, so there has to be a barrier before the memory is written
 	reshade::api::buffer_range allocate(reshade::api::device *d, uint64_t size);
-	void free(const reshade::api::buffer_range &range);
+	// returns false if the range is from another pool
+	bool free(const reshade::api::buffer_range &range);
 
 private:
 	struct Buffer

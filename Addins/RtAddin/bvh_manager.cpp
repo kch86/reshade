@@ -103,7 +103,7 @@ void bvh_manager::destroy()
 	m_geometry.clear();
 	m_geo_state.clear();
 	for (const buffer_range &bvh : m_bvhs)
-		m_blas_pool.free(bvh);
+		free_blas(bvh);
 	m_bvhs.clear();
 	m_instances.clear();
 	m_attachments.clear();
@@ -114,6 +114,12 @@ void bvh_manager::destroy()
 	m_instance_data_buffer.free();
 	m_attachment_data_buffer.free();
 
+	m_compaction_queue.clear();
+	for (std::vector<uint32_t> &ids : m_compaction_ids)
+		ids.clear();
+	m_compacted_sizes.free();
+	m_compacted_sizes_readback.free();
+
 	init();
 }
 
@@ -122,6 +128,98 @@ void bvh_manager::update_vbs(std::span<const resource> buffers)
 	PROFILE_SCOPE("vh_manager::update_vbs");
 	//TODO: do i want to hash the bound buffer handles or the contents?
 	m_current_draw_stream_hash = XXH3_64bits(buffers.data(), buffers.size_bytes());
+}
+
+void bvh_manager::free_blas(const buffer_range &blas)
+{
+	if (!m_build_pool.free(blas))
+		m_compacted_pool.free(blas);
+}
+
+void bvh_manager::compact_blases(command_list *cmd_list)
+{
+	PROFILE_SCOPE("bvh_manager::compact_blases");
+
+	device *const d = cmd_list->get_device();
+	constexpr uint64_t SizesPerFrame = MaxCompactions * sizeof(uint64_t);
+
+	if (m_compacted_sizes.handle() == 0)
+	{
+		resource res;
+		ThrowIfFailed(d->create_resource(
+			resource_desc(SizesPerFrame, memory_heap::gpu_only, resource_usage::unordered_access | resource_usage::copy_source),
+			nullptr, resource_usage::unordered_access, &res));
+		m_compacted_sizes = scopedresource(d, res);
+
+		ThrowIfFailed(d->create_resource(
+			resource_desc(CompactionDelay * SizesPerFrame, memory_heap::gpu_to_cpu, resource_usage::copy_dest),
+			nullptr, resource_usage::copy_dest, &res));
+		m_compacted_sizes_readback = scopedresource(d, res);
+	}
+
+	// returns nothing if the mesh is gone or has changed
+	auto find_blas = [this](uint32_t id) -> buffer_range * {
+		const auto state = std::find_if(m_geo_state.begin(), m_geo_state.end(), [id](const GeometryState &s) { return s.compaction_id == id; });
+		return state != m_geo_state.end() && !state->needs_rebuild ? &m_bvhs[state - m_geo_state.begin()] : nullptr;
+	};
+
+	const uint32_t frame = m_compaction_frame++ % CompactionDelay;
+	const uint64_t readback_offset = frame * SizesPerFrame;
+	std::vector<uint32_t> &ids = m_compaction_ids[frame];
+
+	// copy the BLASes that asked for their size 4 frames ago
+	if (!ids.empty())
+	{
+		void *ptr;
+		ThrowIfFailed(d->map_buffer_region(m_compacted_sizes_readback.handle(), readback_offset, SizesPerFrame, map_access::read_only, &ptr));
+		uint64_t sizes[MaxCompactions];
+		memcpy(sizes, ptr, sizeof(sizes));
+		d->unmap_buffer_region(m_compacted_sizes_readback.handle());
+
+		std::vector<buffer_range> old_blases;
+		for (size_t i = 0; i < ids.size(); i++)
+		{
+			buffer_range *const blas = find_blas(ids[i]);
+			if (!blas)
+				continue;
+
+			const buffer_range compacted = m_compacted_pool.allocate(d, sizes[i]);
+			// the last frame can still be tracing against a BLAS that used this memory before
+			cmd_list->barrier(compacted.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
+			cmd_list->copy_acceleration_structure(compacted, *blas, rt_acceleration_structure_copy_mode::compact);
+			cmd_list->barrier(compacted.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
+
+			old_blases.push_back(*blas);
+			*blas = compacted;
+		}
+		// this frame still traces against them, so none of the copies above can use their memory
+		for (const buffer_range &blas : old_blases)
+			free_blas(blas);
+		ids.clear();
+	}
+
+	// ask for the sizes of the next ones
+	std::vector<buffer_range> blases;
+	while (!m_compaction_queue.empty() && blases.size() < MaxCompactions)
+	{
+		const uint32_t id = m_compaction_queue.front();
+		m_compaction_queue.pop_front();
+		if (const buffer_range *const blas = find_blas(id))
+		{
+			ids.push_back(id);
+			blases.push_back(*blas);
+		}
+	}
+	if (!blases.empty())
+	{
+		const resource sizes = m_compacted_sizes.handle();
+		cmd_list->emit_acceleration_structure_postbuild_info(
+			{ .dest_buffer = { .buffer = sizes }, .info_type = rt_acceleration_structure_postbuild_info_type::compacted_size },
+			uint32_t(blases.size()), blases.data());
+		cmd_list->barrier(sizes, resource_usage::unordered_access, resource_usage::copy_source);
+		cmd_list->copy_buffer_region(sizes, 0, m_compacted_sizes_readback.handle(), readback_offset, blases.size() * sizeof(uint64_t));
+		cmd_list->barrier(sizes, resource_usage::copy_source, resource_usage::unordered_access);
+	}
 }
 
 void bvh_manager::prune_stale_geo()
@@ -148,7 +246,7 @@ void bvh_manager::prune_stale_geo()
 		{
 			m_geometry[i] = m_geometry[count - 1];
 
-			m_blas_pool.free(m_bvhs[i]);
+			free_blas(m_bvhs[i]);
 			m_bvhs[i] = m_bvhs[count - 1];
 
 			m_instances[i] = m_instances[count - 1];
@@ -255,7 +353,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 	if (result == m_geometry.end())
 	{
 		PROFILE_SCOPE("new_geo");
-		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, m_blas_pool));
+		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, true, m_build_pool));
 
 		//keep track of instance visible as well. drawing non-visible instances can result in artifacts
 		assert(instanceIndex == 0);
@@ -273,8 +371,10 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			.last_visible = m_frame_id,
 			.last_rebuild = m_frame_id,
 			.needs_rebuild = false,
-			.dynamic = !desc.is_static
+			.dynamic = !desc.is_static,
+			.compaction_id = m_next_compaction_id
 		});
+		m_compaction_queue.push_back(m_next_compaction_id++);
 
 		//TODO: add attachments to instance data
 		Attachment gpuattach = build_attachment(desc.cmd_list, desc.attachments);
@@ -302,8 +402,9 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 
 		if (geostate.needs_rebuild)
 		{
-			m_blas_pool.free(m_bvhs[index]);
-			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, m_blas_pool);
+			free_blas(m_bvhs[index]);
+			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, m_build_pool);
+			geostate.compaction_id = 0; // it changes, so it isn't static
 			geostate.needs_rebuild = false;
 			geostate.last_rebuild = m_frame_id;
 		}
@@ -596,7 +697,11 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		TlasBuildDesc desc = {
 			.instances = {m_instances_flat.data(), m_instances_flat.size() }
 		};
-		return buildTlas(cmd_list, cmd_queue, desc);
+		scopedresource tlas = buildTlas(cmd_list, cmd_queue, desc);
+
+		// the new tlas still uses the old BLASes, the next one uses the compacted ones
+		compact_blases(cmd_list);
+		return tlas;
 	}
 
 	return {};

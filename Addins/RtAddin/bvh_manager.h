@@ -1,5 +1,6 @@
 #pragma once
 
+#include <deque>
 #include <span>
 #include <vector>
 #include <unordered_map>
@@ -151,10 +152,14 @@ public:
 		uint32_t last_rebuild;
 		bool needs_rebuild;
 		bool dynamic;
+		uint32_t compaction_id; // 0 if the BLAS won't be compacted
 	};
 
 	using Attachment = AttachmentT<reshade::api::resource_view>;
 
+	void free_blas(const reshade::api::buffer_range &blas);
+	// moves BLASes of static meshes to memory of the right size. only call this in frames that are sent to the gpu
+	void compact_blases(reshade::api::command_list *cmd_list);
 	void prune_stale_geo();
 	// finds last frame's world matrix for each instance of a mesh. m_prev_worlds is indexed like instances,
 	// and holds null for instances that are not visible or that are new
@@ -164,8 +169,21 @@ public:
 
 	std::vector<GeometryState> m_geo_state;
 	std::vector<BlasBuildDesc> m_geometry;
-	std::vector<reshade::api::buffer_range> m_bvhs; // in m_blas_pool
-	BlasPool m_blas_pool;
+	std::vector<reshade::api::buffer_range> m_bvhs; // in one of the pools
+	// separate, so the buffers of the builds are empty and can go once everything is compacted
+	BlasPool m_build_pool;
+	BlasPool m_compacted_pool;
+
+	// the compacted size is only known after the gpu has built the BLAS. sending a command list waits until the one from
+	// 4 before is done (NUM_COMMAND_FRAMES in command_list_immediate_impl), so the sizes can be read 4 frames later
+	static constexpr uint32_t CompactionDelay = 4;
+	static constexpr uint32_t MaxCompactions = 10; // per frame
+	std::deque<uint32_t> m_compaction_queue; // compaction_id of new BLASes
+	std::vector<uint32_t> m_compaction_ids[CompactionDelay]; // the ones that wait for their size
+	scopedresource m_compacted_sizes; // written by the gpu, then copied to m_compacted_sizes_readback
+	scopedresource m_compacted_sizes_readback; // MaxCompactions for each frame of the delay
+	uint32_t m_compaction_frame = 0;
+	uint32_t m_next_compaction_id = 1;
 	std::vector<std::vector<RtInstance>> m_instances;
 	std::vector<Attachment> m_attachments;
 

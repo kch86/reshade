@@ -285,6 +285,7 @@ buffer_range buildBlas(device* device9,
 				   command_list *cmdlist,
 				   command_queue *cmdqueue,
 				   const BlasBuildDesc &desc,
+				   bool allow_compaction,
 				   BlasPool &pool)
 {
 	PROFILE_SCOPE("buildBlas");
@@ -320,6 +321,8 @@ buffer_range buildBlas(device* device9,
 	rt_build_acceleration_structure_inputs inputs = {};
 	inputs.descs_layout = rt_elements_layout::array;
 	inputs.flags = rt_acceleration_structure_build_flags::prefer_fast_trace;
+	if (allow_compaction)
+		inputs.flags |= rt_acceleration_structure_build_flags::allow_compaction;
 	inputs.desc_count = 1;
 	inputs.geometry_desc_array = &geomDesc;
 	inputs.type = rt_acceleration_structure_type::bottom_level;

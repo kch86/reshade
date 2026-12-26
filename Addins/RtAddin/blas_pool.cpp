@@ -36,10 +36,11 @@ buffer_range BlasPool::allocate(device *d, uint64_t size)
 	return allocate(d, size);
 }
 
-void BlasPool::free(const buffer_range &range)
+bool BlasPool::free(const buffer_range &range)
 {
 	const auto buffer = std::find_if(m_buffers.begin(), m_buffers.end(), [&](const auto &b) { return b->res.handle() == range.buffer; });
-	assert(buffer != m_buffers.end());
+	if (buffer == m_buffers.end())
+		return false;
 
 	auto &free_ranges = (*buffer)->free_ranges;
 	auto it = free_ranges.emplace(range.offset, range.size).first;
@@ -61,4 +62,5 @@ void BlasPool::free(const buffer_range &range)
 	// the buffer itself is only destroyed once the gpu is done with it
 	if (it->second == (*buffer)->size)
 		m_buffers.erase(buffer);
+	return true;
 }
