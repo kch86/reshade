@@ -90,6 +90,9 @@
     <ClCompile Include="game_material_table.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="game_view.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="materialdb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -237,6 +240,9 @@
       <Filter>Shaders</Filter>
     </ClInclude>
     <ClInclude Include="game_material_table.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="game_view.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="game_material.h">

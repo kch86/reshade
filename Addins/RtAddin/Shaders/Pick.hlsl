@@ -20,7 +20,7 @@ void pick(uint3 tid : SV_DispatchThreadID)
 
 	RayDesc ray;
 	ray.Origin = g_constants.viewPos.xyz;
-	ray.Direction = normalize(far_pos.xyz / far_pos.w - ray.Origin);
+	ray.Direction = normalize(far_pos.xyz / far_pos.w);
 	ray.TMin = 1e-5;
 	ray.TMax = 1e5;
 

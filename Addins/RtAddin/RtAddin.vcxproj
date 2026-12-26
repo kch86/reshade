@@ -177,6 +177,7 @@
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="hash.cpp" />
     <ClCompile Include="game_material_table.cpp" />
+    <ClCompile Include="game_view.cpp" />
     <ClCompile Include="materialdb.cpp" />
     <ClCompile Include="level_detection.cpp" />
     <ClCompile Include="camera_keyframes.cpp" />
@@ -258,6 +259,7 @@
     <ClInclude Include="instance_matching.h" />
     <ClInclude Include="game_material.h" />
     <ClInclude Include="game_material_table.h" />
+    <ClInclude Include="game_view.h" />
     <ClInclude Include="materialdb.h" />
     <ClInclude Include="db_json.h" />
     <ClInclude Include="light_placement.h" />
@@ -530,6 +532,16 @@
       <Output TaskParameter="ExitCode" PropertyName="GameDiscExitCode" />
     </Exec>
     <Exec Condition="'$(GameDiscMounted)'!='true' and '$(GameDiscExitCode)'!='0'" Command="%DTOOLS%\DTCommandLine.exe --mount_to -l &quot;$(GameDiscLetter)&quot; --ro -p &quot;$(GameDiscImage)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true" Timeout="30000">
+      <Output TaskParameter="ExitCode" PropertyName="GameDiscExitCode" />
+    </Exec>
+    <!-- After sleep, Daemon Tools can keep the image on a drive that Windows has lost, and then both fail. Unmounting frees it. Never done while the drive exists. -->
+    <PropertyGroup>
+      <GameDiscLost>false</GameDiscLost>
+      <GameDiscLost Condition="'$(GameDiscMounted)'!='true' and '$(GameDiscExitCode)'!='0' and !Exists('$(GameDiscLetter):\')">true</GameDiscLost>
+    </PropertyGroup>
+    <Message Importance="high" Condition="'$(GameDiscLost)'=='true'" Text="Mounting speed2: $(GameDiscLetter): is still missing, unmounting it and trying again" />
+    <Exec Condition="'$(GameDiscLost)'=='true'" Command="%DTOOLS%\DTCommandLine.exe --unmount -l &quot;$(GameDiscLetter)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true" Timeout="30000" />
+    <Exec Condition="'$(GameDiscLost)'=='true'" Command="%DTOOLS%\DTCommandLine.exe --mount -l &quot;$(GameDiscLetter)&quot; --ro -p &quot;$(GameDiscImage)&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="true" Timeout="30000">
       <Output TaskParameter="ExitCode" PropertyName="GameDiscExitCode" />
     </Exec>
     <Warning Condition="'$(GameDiscMounted)'!='true' and '$(GameDiscExitCode)'!='0'" Text="Could not mount the game disc on $(GameDiscLetter): (DTCommandLine.exe exit code $(GameDiscExitCode)). See the Daemon Tools output above, and check that it is running and that DTOOLS is set." />
