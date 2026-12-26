@@ -6,6 +6,7 @@
 #include <shared_mutex>
 #include <DirectXMath.h>
 #include "raytracing.h"
+#include "blas_pool.h"
 #include "instance_matching.h"
 #include "Shaders/RtShared.h"
 
@@ -85,7 +86,6 @@ public:
 	reshade::api::resource_view build_attachments(reshade::api::command_list *cmd_list);
 	reshade::api::resource_view build_instance_data(reshade::api::command_list *cmd_list);
 
-	std::span<scopedresource> get_bvhs() { return m_bvhs; }
 	std::span<reshade::api::rt_instance_desc> get_instances() { return m_instances_flat; }
 	// DrawDesc::draw_id of every instance in the last tlas
 	const std::vector<uint32_t> &get_instance_draws() const { return m_instance_draws_flat; }
@@ -164,7 +164,8 @@ public:
 
 	std::vector<GeometryState> m_geo_state;
 	std::vector<BlasBuildDesc> m_geometry;
-	std::vector<scopedresource> m_bvhs;
+	std::vector<reshade::api::buffer_range> m_bvhs; // in m_blas_pool
+	BlasPool m_blas_pool;
 	std::vector<std::vector<RtInstance>> m_instances;
 	std::vector<Attachment> m_attachments;
 

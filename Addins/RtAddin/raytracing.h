@@ -3,6 +3,7 @@
 #include "addon.hpp"
 #include "dxhelpers.h"
 #include <reshade_api_resource.hpp>
+#include <reshade_api_pipeline.hpp>
 #include <span>
 
 namespace reshade::api
@@ -116,10 +117,12 @@ struct TlasBuildDesc
 	std::span<reshade::api::rt_instance_desc> instances;
 };
 
-scopedresource buildBlas(reshade::api::device* d3d9On12Device,
+class BlasPool;
+reshade::api::buffer_range buildBlas(reshade::api::device* d3d9On12Device,
 				   reshade::api::command_list *cmdlist,
 				   reshade::api::command_queue* cmdqueue,
-				   const BlasBuildDesc& desc);
+				   const BlasBuildDesc& desc,
+				   BlasPool &pool);
 
 scopedresource buildTlas(reshade::api::command_list* cmdlist,
 	reshade::api::command_queue *cmdqueue,

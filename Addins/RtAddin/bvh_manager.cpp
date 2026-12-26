@@ -102,6 +102,8 @@ void bvh_manager::destroy()
 {
 	m_geometry.clear();
 	m_geo_state.clear();
+	for (const buffer_range &bvh : m_bvhs)
+		m_blas_pool.free(bvh);
 	m_bvhs.clear();
 	m_instances.clear();
 	m_attachments.clear();
@@ -146,8 +148,8 @@ void bvh_manager::prune_stale_geo()
 		{
 			m_geometry[i] = m_geometry[count - 1];
 
-			m_bvhs[i].free();
-			m_bvhs[i] = std::move(m_bvhs[count - 1]);
+			m_blas_pool.free(m_bvhs[i]);
+			m_bvhs[i] = m_bvhs[count - 1];
 
 			m_instances[i] = m_instances[count - 1];
 
@@ -253,8 +255,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 	if (result == m_geometry.end())
 	{
 		PROFILE_SCOPE("new_geo");
-		scopedresource bvh = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc);
-		m_bvhs.push_back(std::move(bvh));
+		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, m_blas_pool));
 
 		//keep track of instance visible as well. drawing non-visible instances can result in artifacts
 		assert(instanceIndex == 0);
@@ -301,8 +302,8 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 
 		if (geostate.needs_rebuild)
 		{
-			m_bvhs[index].free();
-			m_bvhs[index] = std::move(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc));
+			m_blas_pool.free(m_bvhs[index]);
+			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, m_blas_pool);
 			geostate.needs_rebuild = false;
 			geostate.last_rebuild = m_frame_id;
 		}
@@ -460,7 +461,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
 		{
-			assert(m_bvhs[i].handle().handle != 0);
+			assert(m_bvhs[i].buffer.handle != 0);
 
 			const GeometryState &geostate = m_geo_state[i];
 			if (geostate.needs_rebuild || (geostate.dynamic && geostate.last_visible != m_frame_id))
@@ -488,7 +489,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 			const BlasBuildDesc &blas_desc = m_geometry[i];
 
 			rt_instance_desc instance{};
-			instance.acceleration_structure = { .buffer = m_bvhs[i].handle() };
+			instance.acceleration_structure = m_bvhs[i];
 			instance.instance_mask = get_instance_mask(blas_desc);
 			instance.flags = rt_instance_flags::none;
 
