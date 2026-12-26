@@ -42,6 +42,8 @@
 	//     cross(direction, axis)
 	//   reflection: for a rect, how bright it is in sharp reflections. 1 is its real brightness, 0 hides it there. use 0 if the
 	//     game has geometry that shows the lamp
+	//   keep: true for lamps that never move. the game stops drawing them once they are out of view, but their light stays until the
+	//     camera is 100 m away. only for "fixed" and "objects"
 	//   offset: moves the light along its direction in meters, so that its own object doesn't block it
 	"lights" : [
 		{
@@ -58,6 +60,82 @@
 			"down_angle" : 3,
 			"glow" : 1,
 			"mirror_glow" : 3,
+		},
+		// street lamps. all levels use the same meshes, each with its own transform, so the light is placed relative to the lamp.
+		// the color is the one that the game has in the vertex colors of the ground below them
+		{
+			"name" : "highway lamp",
+			"match" : [
+				{ "texture" : 11843144277846519433 }, // only the bulb, near and far versions of the lamp
+			],
+			"place" : "objects",
+			"direction" : [0, 0, -1],
+			"offset" : 0.12,
+			"size" : 0.4,
+			"color" : [1.0, 0.82, 0.55],
+			"intensity" : 185,
+			"inner_angle" : 40,
+			"outer_angle" : 75,
+			"keep" : true,
+		},
+		{
+			"name" : "small street lamp",
+			"match" : [
+				{ "texture" : 2624826491235820410 },
+			],
+			"place" : "objects",
+			"direction" : [0, 0, -1],
+			"offset" : 0.1,
+			"size" : 0.3,
+			"color" : [1.0, 0.82, 0.55],
+			"intensity" : 80,
+			"inner_angle" : 40,
+			"outer_angle" : 75,
+			"keep" : true,
+		},
+		{
+			"name" : "park lamp",
+			"match" : [
+				{ "vb" : 8009007096385810657, "ib" : 14879892752747528140, "index_offset" : 0, "index_count" : 156 },
+			],
+			"place" : "fixed",
+			"position" : [0, 0, 4.25], // just below the globe
+			"direction" : [0, 0, -1],
+			"size" : 0.4,
+			"color" : [1.0, 0.82, 0.55],
+			"intensity" : 10,
+			"keep" : true,
+		},
+		{
+			"name" : "floodlight",
+			"match" : [
+				{ "vb" : 11882835158987360917, "ib" : 14212437688246540090, "index_offset" : 0, "index_count" : 228 },
+				{ "vb" : 10365923289345042390, "ib" : 8372659396196996647, "index_offset" : 0, "index_count" : 78 }, // far away
+			],
+			"place" : "fixed",
+			"position" : [0, -0.2, 0.6], // in front of its glass
+			"direction" : [0, 0, 1],
+			"size" : 0.3,
+			"color" : [1.0, 0.82, 0.55],
+			"intensity" : 100,
+			"inner_angle" : 35,
+			"outer_angle" : 60,
+			"keep" : true,
+		},
+		{
+			"name" : "wall lamp",
+			"match" : [
+				{ "vb" : 11128597729199418655, "ib" : 116919118893212751, "index_offset" : 0, "index_count" : 12 },
+			],
+			"place" : "fixed",
+			"position" : [0, 0.25, -0.1], // y points away from the wall
+			"direction" : [0, 0, -1],
+			"size" : 0.3,
+			"color" : [1.0, 0.82, 0.55],
+			"intensity" : 30,
+			"inner_angle" : 40,
+			"outer_angle" : 80,
+			"keep" : true,
 		},
 		{
 			"name" : "neon under the car",

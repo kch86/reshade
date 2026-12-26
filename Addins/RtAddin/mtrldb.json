@@ -168,8 +168,21 @@
 			"name" : "street lamp glow",
 			"match" : [
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
+				{ "texture" : 5787560210838247504 }, // in the city
 			],
 			"type" : "additive",
+			"emission" : 6,
+		},
+		{
+			// these only glow. their light comes from the light db
+			"name" : "street lamp bulb",
+			"match" : [
+				{ "texture" : 11843144277846519433 }, // highway lamp
+				{ "texture" : 2624826491235820410 }, // small street lamp
+				{ "texture" : 18142850717167152868 }, // park lamp, the globe and its dark pole
+				{ "texture" : 10215778290706313663 }, // floodlight and its dark housing
+			],
+			"type" : "emissive",
 			"emission" : 6,
 		},
 		{
