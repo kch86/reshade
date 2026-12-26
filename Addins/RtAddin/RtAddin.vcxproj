@@ -178,6 +178,7 @@
     <ClCompile Include="hash.cpp" />
     <ClCompile Include="game_material_table.cpp" />
     <ClCompile Include="materialdb.cpp" />
+    <ClCompile Include="level_detection.cpp" />
     <ClCompile Include="lightdb.cpp" />
     <ClCompile Include="light_tiles.cpp" />
     <ClCompile Include="light_triangles.cpp" />
@@ -190,6 +191,11 @@
     <ClCompile Include="state_tracking.cpp" />
     <ClCompile Include="temporal_denoiser.cpp" />
     <ClCompile Include="timing.cpp" />
+    <ClCompile Include="..\..\deps\minhook\src\buffer.c" />
+    <ClCompile Include="..\..\deps\minhook\src\hde\hde32.c" />
+    <ClCompile Include="..\..\deps\minhook\src\hde\hde64.c" />
+    <ClCompile Include="..\..\deps\minhook\src\hook.c" />
+    <ClCompile Include="..\..\deps\minhook\src\trampoline.c" />
   </ItemGroup>
   <!-- NVIDIA Real-time Denoisers, built from source without its CMake project. nrd\Shaders\NRDConfig.hlsli has its options. -->
   <ItemGroup>
@@ -254,6 +260,7 @@
     <ClInclude Include="materialdb.h" />
     <ClInclude Include="db_json.h" />
     <ClInclude Include="light_placement.h" />
+    <ClInclude Include="level_detection.h" />
     <ClInclude Include="lightdb.h" />
     <ClInclude Include="light_tiles.h" />
     <ClInclude Include="light_triangles.h" />

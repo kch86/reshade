@@ -31,6 +31,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "bvh_manager.h"
 #include "Shaders/RtShared.h"
 #include "content_hash.h"
+#include "level_detection.h"
 #include "lightdb.h"
 #include "scene_lights.h"
 #include "light_tiles.h"
@@ -2945,9 +2946,11 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 		reshade::register_overlay("Material Editor", draw_material_editor);
 
 		do_init();
+		level_detection::init();
 		register_state_tracking();
 		break;
     case DLL_PROCESS_DETACH:
+		level_detection::shutdown();
 		do_shutdown();
 		unregister_state_tracking();
 
