@@ -497,7 +497,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			break;
 
 		Visitor::rng = rng;
-		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
+		// only the rays of the camera skip the rain, see the rain pass
+		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask() | InstanceMask_rain);
 		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
 
 		if (vertex == 1)
@@ -1033,9 +1034,10 @@ void rain(uint3 tid : SV_DispatchThreadID)
 	rng.init(tid.xy, g_constants.frameIndex, RngType::Pcg);
 	rng.set_sample_offset(g_constants.frameIndex * 32);
 
-	// all drops in the pixel get the light of the closest one. there are no bounces, only the light from the sky
+	// all drops in the pixel get the light of the closest one
 	const ShadeRayResult shade = shade_ray(ray, VisitorRain::closest, cone_angle, 0, rng);
-	const float3 radiance = shade.radiance + shade.shade.diffuse_reflectance * get_sky(ray.Direction) + shade.mtrl.emissive;
+	const PathResult path = path_trace(ray, shade, rng);
+	const float3 radiance = max(0.0, path.diffuse + path.specular) + shade.mtrl.emissive;
 
 	const float3 background = g_rtOutput[tid.xy].rgb;
 	g_rtOutput[tid.xy] = float4(lerp(radiance, background, VisitorRain::transmittance), 1.0);
