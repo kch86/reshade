@@ -281,12 +281,32 @@ AccelerationStructureBuffers build_bvh_native(ID3D12Device5* pDevice, ID3D12Grap
 	return buffers;
 }
 
+resource ScratchBuffer::get(device *d, uint64_t size)
+{
+	if (size > m_size)
+	{
+		// round up, so it only grows a few times. the old buffer is destroyed once the gpu is done with it
+		constexpr uint64_t Granularity = 1024 * 1024;
+		m_size = (size + Granularity - 1) / Granularity * Granularity;
+		m_buffer.free();
+		m_buffer = allocateUAVBuffer(d, m_size, resource_usage::unordered_access);
+	}
+	return m_buffer.handle();
+}
+
+void ScratchBuffer::free()
+{
+	m_buffer.free();
+	m_size = 0;
+}
+
 buffer_range buildBlas(device* device9,
 				   command_list *cmdlist,
 				   command_queue *cmdqueue,
 				   const BlasBuildDesc &desc,
 				   bool allow_compaction,
-				   BlasPool &pool)
+				   BlasPool &pool,
+				   ScratchBuffer &scratch_buffer)
 {
 	PROFILE_SCOPE("buildBlas");
 	Direct3DDevice9On12 *d3d9on12 = ((Direct3DDevice9 *)device9)->_d3d9on12_device;
@@ -331,14 +351,14 @@ buffer_range buildBlas(device* device9,
 	device12->get_rt_acceleration_structure_prebuild_info(&inputs, &info);
 
 	// Create the buffers. They need to support UAV, and since we are going to immediately use them, we create them with an unordered-access state
-	scopedresource scratch = allocateUAVBuffer(device12, info.scratch_data_size_in_bytes, resource_usage::unordered_access);
+	const resource scratch = scratch_buffer.get(device12, info.scratch_data_size_in_bytes);
 	const buffer_range bvh = pool.allocate(device12, info.result_data_max_size_in_bytes);
 
 	// Create the bottom-level AS
 	rt_build_acceleration_structure_desc asDesc = {};
 	asDesc.inputs = inputs;
 	asDesc.dest_data = bvh;
-	asDesc.scratch_data = { .buffer = scratch.handle()};
+	asDesc.scratch_data = { .buffer = scratch };
 
 	// the last frame can still be tracing against a BLAS that used this memory before
 	cmdlist->barrier(bvh.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
@@ -347,11 +367,12 @@ buffer_range buildBlas(device* device9,
 
 	// We need to insert a UAV barrier before using the acceleration structures in a raytracing operation
 	cmdlist->barrier(bvh.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
+	cmdlist->barrier(scratch, resource_usage::unordered_access, resource_usage::unordered_access);
 
 	return bvh;
 }
 
-scopedresource buildTlas(reshade::api::command_list *cmdlist, reshade::api::command_queue *cmdqueue, const TlasBuildDesc &desc)
+scopedresource buildTlas(reshade::api::command_list *cmdlist, reshade::api::command_queue *cmdqueue, const TlasBuildDesc &desc, ScratchBuffer &scratch_buffer)
 {
 	PROFILE_SCOPE("buildTlas");
 	device *device12 = cmdlist->get_device();
@@ -366,7 +387,7 @@ scopedresource buildTlas(reshade::api::command_list *cmdlist, reshade::api::comm
 	device12->get_rt_acceleration_structure_prebuild_info(&inputs, &info);
 
 	// Create the buffers. They need to support UAV, and since we are going to immediately use them, we create them with an unordered-access state
-	scopedresource scratch = allocateUAVBuffer(device12, info.scratch_data_size_in_bytes, resource_usage::unordered_access);
+	const resource scratch = scratch_buffer.get(device12, info.scratch_data_size_in_bytes);
 	scopedresource bvh = allocateUAVBuffer(device12, info.result_data_max_size_in_bytes, resource_usage::acceleration_structure);
 
 	const uint32_t instancesSizeBytes = sizeof(rt_instance_desc) * desc.instances.size();
@@ -383,12 +404,13 @@ scopedresource buildTlas(reshade::api::command_list *cmdlist, reshade::api::comm
 	asDesc.inputs.instances.instance_descs = desc.instances.data();
 	asDesc.inputs.instances.instances_buffer = { .buffer = instances };
 	asDesc.dest_data = { .buffer = bvh.handle()};
-	asDesc.scratch_data = { .buffer = scratch.handle()};
+	asDesc.scratch_data = { .buffer = scratch };
 
 	cmdlist->build_acceleration_structure(&asDesc, 0, nullptr);
 
 	// We need to insert a UAV barrier before using the acceleration structures in a raytracing operation
 	cmdlist->barrier(bvh.handle(), resource_usage::unordered_access, resource_usage::unordered_access);
+	cmdlist->barrier(scratch, resource_usage::unordered_access, resource_usage::unordered_access);
 
 	return bvh;
 }

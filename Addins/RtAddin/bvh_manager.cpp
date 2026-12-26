@@ -119,6 +119,7 @@ void bvh_manager::destroy()
 		request = {};
 	m_compacted_sizes.free();
 	m_compacted_sizes_readback.free();
+	m_scratch_buffer.free();
 
 	init();
 }
@@ -369,7 +370,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 	if (result == m_geometry.end())
 	{
 		PROFILE_SCOPE("new_geo");
-		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, true, m_blas_pool));
+		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, true, m_blas_pool, m_scratch_buffer));
 
 		//keep track of instance visible as well. drawing non-visible instances can result in artifacts
 		assert(instanceIndex == 0);
@@ -419,7 +420,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 		if (geostate.needs_rebuild)
 		{
 			m_blas_pool.free(m_bvhs[index]);
-			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, m_blas_pool);
+			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, m_blas_pool, m_scratch_buffer);
 			geostate.compaction_id = 0; // it changes, so it isn't static
 			geostate.needs_rebuild = false;
 			geostate.last_rebuild = m_frame_id;
@@ -713,7 +714,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		TlasBuildDesc desc = {
 			.instances = {m_instances_flat.data(), m_instances_flat.size() }
 		};
-		scopedresource tlas = buildTlas(cmd_list, cmd_queue, desc);
+		scopedresource tlas = buildTlas(cmd_list, cmd_queue, desc, m_scratch_buffer);
 
 		// the new tlas still uses the old BLASes, the next one uses the compacted ones
 		compact_blases(cmd_list);

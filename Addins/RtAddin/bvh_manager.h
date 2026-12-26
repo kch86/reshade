@@ -172,6 +172,7 @@ public:
 	std::vector<BlasBuildDesc> m_geometry;
 	std::vector<reshade::api::buffer_range> m_bvhs; // in m_blas_pool
 	BlasPool m_blas_pool;
+	ScratchBuffer m_scratch_buffer;
 
 	// the compacted size is only known after the gpu has built the BLAS
 	struct SizeRequest
