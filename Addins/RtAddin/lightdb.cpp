@@ -51,6 +51,8 @@ namespace lightdb
 			const std::string str = get_string(json, "place");
 			if (str == "car lamps")
 				return Place::CarLamps;
+			if (str == "painted car lamps")
+				return Place::PaintedCarLamps;
 			if (str == "objects")
 				return Place::Objects;
 			if (str == "fixed")
@@ -106,7 +108,7 @@ namespace lightdb
 					throw std::runtime_error("\"size\" has to be larger than 0");
 			}
 
-			if (light.place == Place::CarLamps)
+			if (is_car_lamp(light.place))
 			{
 				if (light.shape != Shape::Disc)
 					throw std::runtime_error("car lamps have to be discs");

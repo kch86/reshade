@@ -45,9 +45,12 @@ SceneLights::Placements SceneLights::find_placements(const lightdb::LightDef &li
 	};
 
 	Placements placements;
-	if (light.place == lightdb::Place::CarLamps)
+	if (lightdb::is_car_lamp(light.place))
 	{
-		for (const light_placement::Lamp &lamp : light_placement::find_lamps(indices.data(), indices.size(), light.end, get_vertex))
+		const std::vector<light_placement::Lamp> lamps = light.place == lightdb::Place::CarLamps ?
+			light_placement::find_lamps(indices.data(), indices.size(), light.end, get_vertex) :
+			light_placement::find_painted_lamps(indices.data(), indices.size(), light.end, get_vertex);
+		for (const light_placement::Lamp &lamp : lamps)
 		{
 			placements.push_back({
 				.pos = lamp.outside,
@@ -200,7 +203,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 			const Placement &placement = placements[i];
 
 			light_placement::Vec3 dir = placement.dir;
-			if (def.place == lightdb::Place::CarLamps)
+			if (lightdb::is_car_lamp(def.place))
 			{
 				// the car always stands on its wheels, so down is -z in its own space too
 				dir = { placement.dir.x * cosf(def.down_angle), 0.0f, -sinf(def.down_angle) };

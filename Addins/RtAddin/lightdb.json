@@ -33,6 +33,8 @@
 	//       above: how bright it is above the end, relative to the brightest part
 	//     glow: brightness of a white part behind the glass next to the bulb
 	//     mirror_glow: brightness of a mirror when looking into the light, so only inside of the angles of a spot light
+	//   "painted car lamps": the same for traffic cars, whose lamps are only in the texture. the draw is the body, and the lamps are
+	//     placed by its size. the glow lights up the paint around them
 	//   "objects": one light for each separate object in the mesh, about as large as the object:
 	//     direction: side of the object that the light is on. discs face exactly this way
 	//   "fixed": placed by hand. the draw only tells that the light is there:
@@ -41,7 +43,7 @@
 	//     one light, its position, size and hue come from the quads. shape has to be rect, without a size:
 	//     direction: side of the tube that the light is on, in the space of the world
 	//
-	// for all but "car lamps":
+	// for all but both kinds of car lamps:
 	//   shape: disc or rect. disc if it is missing
 	//   size: diameter of a disc, or [length, width] of a rect in meters. optional for "objects"
 	//   color_end: optional, for a rect. its color changes from color on one long side to this on the other one, which is at
@@ -63,6 +65,29 @@
 			"beam" : { "peak_angle" : 1.5, "falloff" : 1.5, "side_angle" : 28, "above" : 0.03 },
 			"glow" : 1,
 			"mirror_glow" : 3,
+		},
+		{
+			"name" : "headlight of a traffic car",
+			"match" : [
+				{ "constants" : 11755582801762299741 }, // body, shared by all traffic cars
+			],
+			"place" : "painted car lamps",
+			"end" : "front",
+			"color" : [1.0, 0.93, 0.82],
+			"intensity" : 20000,
+			"beam" : { "peak_angle" : 1.5, "falloff" : 1.5, "side_angle" : 28, "above" : 0.03 },
+			"glow" : 4,
+		},
+		{
+			"name" : "tail light of a traffic car",
+			"match" : [
+				{ "constants" : 11755582801762299741 },
+			],
+			"place" : "painted car lamps",
+			"end" : "rear",
+			"color" : [1.0, 0.03, 0.02],
+			"intensity" : 6,
+			"glow" : 4,
 		},
 		{
 			"name" : "neon under the car",
