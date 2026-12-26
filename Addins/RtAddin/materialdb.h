@@ -83,6 +83,8 @@ namespace mtrldb
 		// clear coat of the glossiest regular paint of the game. parts that are a paint in the game get their coat and the
 		// roughness of their metal flakes from there instead, see game_material_table.h. 0 if they don't
 		float paint_coat_roughness = 0.0f;
+		// how much of the hue of the game's highlight the metal flakes get on those parts, 0 to 1
+		float paint_highlight_tint = 0.0f;
 		// parts that look like a metal in the constants of the game get values from there instead, see game_material.h
 		bool detect_metal = false;
 		// for emissive and additive materials

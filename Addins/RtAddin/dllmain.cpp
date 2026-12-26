@@ -536,6 +536,10 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 			mtrl.roughness = game_material->roughness;
 			mtrl.fixed_roughness = true;
 			mtrl.coat_roughness = std::min(material->paint_coat_roughness * game_material->coat_scale, 1.0f);
+			mtrl.highlight_min = XMFLOAT3(game_material->highlight_min);
+			mtrl.highlight_max = XMFLOAT3(game_material->highlight_max);
+			mtrl.highlight_power = game_material->highlight_power;
+			mtrl.highlight_tint = material->paint_highlight_tint;
 		}
 	}
 }
