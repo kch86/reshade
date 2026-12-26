@@ -1,4 +1,5 @@
 #include "scene_lights.h"
+#include "camera.h"
 #include "dxhelpers.h"
 #include "hash.h"
 
@@ -180,11 +181,11 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 	if (m_draws.empty())
 		return;
 
-	const XMMATRIX inv_viewproj = XMMatrixInverse(nullptr, viewproj);
+	const XMMATRIX inv_viewproj = XMMatrixInverse(nullptr, remove_depth(viewproj));
 	for (const Draw &draw : m_draws)
 	{
 		// column vectors, so the translation is in the last column. see bvh_manager::build_tlas
-		const XMMATRIX world = draw.is_world ? XMMatrixIdentity() : inv_viewproj * draw.wvp;
+		const XMMATRIX world = draw.is_world ? XMMatrixIdentity() : inv_viewproj * remove_depth(draw.wvp);
 		auto transform = [&](const light_placement::Vec3 &v, float w) {
 			const XMVECTOR vec = XMVectorSet(v.x, v.y, v.z, w);
 			return XMVectorSet(

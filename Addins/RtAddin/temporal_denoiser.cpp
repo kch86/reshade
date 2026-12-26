@@ -1,5 +1,6 @@
 #include <imgui/imgui.h> // has to come before reshade.hpp
 #include "temporal_denoiser.h"
+#include "camera.h"
 
 #include <algorithm>
 #include <cstring>
@@ -130,7 +131,7 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 	m_current = 1 - m_current;
 
 	TemporalConstants cb = {};
-	cb.invViewProj = XMMatrixInverse(nullptr, frame.viewproj);
+	cb.invViewProj = get_inverse_viewproj_at_camera(frame.viewproj, frame.view_pos);
 	cb.prevViewProj = reset ? frame.viewproj : m_prev_viewproj;
 	cb.viewPos = frame.view_pos;
 	cb.prevViewPos = reset ? frame.view_pos : m_prev_view_pos;
