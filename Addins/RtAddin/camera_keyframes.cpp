@@ -1,9 +1,11 @@
+// for sprintf in stb_image_write.h. it has to be set before the first header of the c runtime
+#define _CRT_SECURE_NO_WARNINGS
+
 #include "camera_keyframes.h"
 #include "db_json.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
-#define STBI_MSC_SECURE_CRT
 #include <stb/stb_image_write.h>
 
 #include <sstream>
