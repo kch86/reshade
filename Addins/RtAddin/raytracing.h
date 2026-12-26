@@ -117,17 +117,32 @@ struct TlasBuildDesc
 	std::span<reshade::api::rt_instance_desc> instances;
 };
 
+// one buffer for the scratch memory of all builds. they already run one after the other, because of the barriers for their
+// results, so they can use the same memory. each build needs a barrier for this buffer after it
+class ScratchBuffer
+{
+public:
+	reshade::api::resource get(reshade::api::device *d, uint64_t size);
+	void free();
+
+private:
+	scopedresource m_buffer;
+	uint64_t m_size = 0;
+};
+
 class BlasPool;
 reshade::api::buffer_range buildBlas(reshade::api::device* d3d9On12Device,
 				   reshade::api::command_list *cmdlist,
 				   reshade::api::command_queue* cmdqueue,
 				   const BlasBuildDesc& desc,
 				   bool allow_compaction,
-				   BlasPool &pool);
+				   BlasPool &pool,
+				   ScratchBuffer &scratch_buffer);
 
 scopedresource buildTlas(reshade::api::command_list* cmdlist,
 	reshade::api::command_queue *cmdqueue,
-	const TlasBuildDesc &desc);
+	const TlasBuildDesc &desc,
+	ScratchBuffer &scratch_buffer);
 
 inline const DXGI_FORMAT to_native_d3d12(reshade::api::format value)
 {
