@@ -44,3 +44,9 @@
 [submodule "deps/D3D12MemoryAllocator"]
 	path = deps/D3D12MemoryAllocator
 	url = https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator.git
+[submodule "deps/nrd"]
+	path = deps/nrd
+	url = https://github.com/NVIDIA-RTX/NRD.git
+[submodule "deps/mathlib"]
+	path = deps/mathlib
+	url = https://github.com/NVIDIA-RTX/MathLib.git

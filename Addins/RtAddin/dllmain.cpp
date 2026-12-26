@@ -46,6 +46,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "materialdb.h"
 #include "material_editor.h"
 #include "temporal_denoiser.h"
+#include "nrd_denoiser.h"
 
 #define INCLUDE_RT_SHADERS 0
 #if INCLUDE_RT_SHADERS
@@ -303,11 +304,15 @@ namespace
 	scopedresourceview s_trace_output_srvs[TraceOutput_Count];
 
 	TemporalDenoiser s_temporal_denoiser;
+	NrdDenoiser s_reblur_denoiser(NrdDenoiser::Method::Reblur);
+	NrdDenoiser s_relax_denoiser(NrdDenoiser::Method::Relax);
 	Denoiser *const s_denoisers[] = {
 		nullptr, // shows the noisy image
 		&s_temporal_denoiser,
+		&s_reblur_denoiser,
+		&s_relax_denoiser,
 	};
-	int s_ui_denoiser = 1; // index into s_denoisers
+	int s_ui_denoiser = 3; // index into s_denoisers
 	bool s_denoiser_has_history = false; // false if the selected denoiser didn't run last frame, or has to restart
 	uint32_t s_width = 0, s_height = 0;
 
