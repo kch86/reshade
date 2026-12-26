@@ -85,6 +85,8 @@ namespace mtrldb
 		float paint_coat_roughness = 0.0f;
 		// how much the reflections of the clear coat get the hue of the paint on those parts, 0 to 1
 		float paint_coat_tint = 0.0f;
+		// how much the metal flakes reflect as much as the other metals on those parts, 0 to 1
+		float paint_bright_flakes = 0.0f;
 		// parts that look like a metal in the constants of the game get values from there instead, see game_material.h
 		bool detect_metal = false;
 		// for emissive and additive materials

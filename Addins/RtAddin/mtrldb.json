@@ -59,6 +59,8 @@
 	//   flakes comes from the game too. parts that aren't a paint keep roughness and coat_roughness
 	// paint_coat_tint: 0 to 1, only with paint_coat_roughness. how much the reflections of the clear coat get the hue of the paint.
 	//   a real clear coat has none
+	// paint_bright_flakes: 0 to 1, only with paint_coat_roughness. 0 gives the metal flakes the linear color of the paint, 1 takes
+	//   the value of its color as their reflectance, like for the rims and other metals
 	// detect_metal: parts of the wheels that look like a metal in the material data of the game become one. they get their
 	//   roughness from there too, and a clear coat, instead of the values of the entry. the game alpha tests the wheels, but not the
 	//   body, so other parts are left alone. if metalness is 1, this is for all opaque parts, whether they are alpha tested or not
@@ -84,6 +86,7 @@
 			"coat_roughness" : 0.05,
 			"paint_coat_roughness" : 0.07,
 			"paint_coat_tint" : 0.5,
+			"paint_bright_flakes" : 0,
 		},
 		{
 			// decals are blended too, but they have other constants

@@ -552,6 +552,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				rt_instance_data.diffuse = instanceData.mtrl.diffuse;
 				rt_instance_data.diffuse_range = DirectX::XMVectorSetW(instanceData.mtrl.diffuse_range, instanceData.mtrl.coat_roughness);
 				rt_instance_data.coat_tint = instanceData.mtrl.coat_tint;
+				rt_instance_data.bright_flakes = instanceData.mtrl.bright_flakes;
 				rt_instance_data.pad = {};
 				rt_instance_data.specular = instanceData.mtrl.specular;
 				rt_instance_data.emissive = instanceData.mtrl.emissive;

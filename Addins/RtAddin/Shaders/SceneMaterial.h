@@ -296,6 +296,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 	mtrl.base_metalness = 0.0;
 	mtrl.base_roughness = 0.0;
 	mtrl.specular_tint = 1.0;
+	mtrl.base_metal_tint = 1.0;
 	mtrl.opacity = opacity;
 	mtrl.opaque = instance_is_opaque(data);
 	mtrl.type = data.mtrl;
@@ -336,6 +337,11 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 		mtrl.metalness = 0.0;
 		mtrl.roughness = clamp(coat_roughness, 0.05, 0.95);
 		mtrl.specular_tint = get_coat_tint(data, textureAlbedo.rgb);
+
+		// linear colors of paint are far darker than metal, see above
+		const float3 flake_color = lerp(combined_base, to_srgb_from_linear(saturate(combined_base)), data.bright_flakes);
+		mtrl.base_color = lerp(combined_base, flake_color, mtrl.base_metalness);
+		mtrl.base_metal_tint = flake_color / max(mtrl.base_color, 1e-4);
 	}
 
 	// the glass of the lights is black, with its pattern in alpha: clear parts are at 119, frosted lines go up to 255
@@ -352,6 +358,7 @@ Material fetchMaterial(uint instance_id, float2 uv, uint3 indices, float2 baries
 		mtrl.tint = 1.0;
 		mtrl.base_color = 1.0;
 		mtrl.specular_tint = 1.0;
+		mtrl.base_metal_tint = 1.0;
 		mtrl.emissive = 0.0;
 	}
 

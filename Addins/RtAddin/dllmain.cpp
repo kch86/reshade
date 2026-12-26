@@ -542,6 +542,7 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 			mtrl.fixed_roughness = true;
 			mtrl.coat_roughness = std::min(material->paint_coat_roughness * game_material->coat_scale, 1.0f);
 			mtrl.coat_tint = material->paint_coat_tint;
+			mtrl.bright_flakes = material->paint_bright_flakes;
 		}
 	}
 }

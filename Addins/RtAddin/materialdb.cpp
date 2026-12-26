@@ -120,7 +120,7 @@ namespace mtrldb
 
 		void add_material(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "paint_coat_roughness", "paint_coat_tint", "detect_metal", "emission", "cast_light" });
+			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "paint_coat_roughness", "paint_coat_tint", "paint_bright_flakes", "detect_metal", "emission", "cast_light" });
 
 			MaterialDef material;
 			material.name = get_string(json, "name");
@@ -150,6 +150,7 @@ namespace mtrldb
 			material.coat_roughness = get_fraction("coat_roughness").value_or(0.0f);
 			material.paint_coat_roughness = get_fraction("paint_coat_roughness").value_or(0.0f);
 			material.paint_coat_tint = get_fraction("paint_coat_tint").value_or(0.0f);
+			material.paint_bright_flakes = get_fraction("paint_bright_flakes").value_or(0.0f);
 			material.emission = get_float(json, "emission", 1.0f, 0.0f, 1e6f);
 			material.cast_light = get_float(json, "cast_light", 0.0f, 0.0f, 1e6f);
 
@@ -321,6 +322,8 @@ namespace mtrldb
 				add_number("paint_coat_roughness", material.paint_coat_roughness);
 			if (material.paint_coat_tint != 0.0f)
 				add_number("paint_coat_tint", material.paint_coat_tint);
+			if (material.paint_bright_flakes != 0.0f)
+				add_number("paint_bright_flakes", material.paint_bright_flakes);
 			if (material.emission != 1.0f)
 				add_number("emission", material.emission);
 			if (material.cast_light != 0.0f)

@@ -23,6 +23,7 @@ struct Material
 	float3 specular_tint; // color of the reflections, on top of the fresnel term. 1 for real materials. what it takes away is lost
 	float base_metalness; // of the base under a clear coat, 0 if there is no clear coat. the other values are those of the coat then
 	float base_roughness;
+	float3 base_metal_tint; // color of that metal, relative to base_color, which is the average of the whole base
 	float transmission_roughness; // of the light that goes through, 0 is clear
 	float opacity;
 	MaterialType type;
@@ -80,6 +81,12 @@ float pow2(float x)
 float pow5(float x)
 {
 	return x * x * x * x * x;
+}
+
+// color of the part of the base that isn't metal, relative to base_color
+float3 get_base_diffuse_tint(Material mtrl)
+{
+	return max(1.0 - mtrl.base_metalness * mtrl.base_metal_tint, 0.0) / max(1.0 - mtrl.base_metalness, 1e-3);
 }
 
 float3 diffuse_reflectance(float3 base_color, float metalness)
