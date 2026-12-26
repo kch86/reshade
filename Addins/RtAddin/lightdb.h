@@ -53,6 +53,10 @@ namespace lightdb
 
 		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
 
+		// fog that only this light shines on, inside of the outer angle
+		float fog = 0.0f; // part of the light that it scatters per meter, 0 if there is none
+		float fog_length = 0.0f; // from the light to where the fog ends
+
 		std::vector<mtrldb::Match> matches;
 	};
 

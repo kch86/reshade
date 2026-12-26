@@ -635,6 +635,8 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				const RtInstance &instanceData = instanceDatas[slot];
 				if (instanceData.last_visible != m_frame_id)
 					continue;
+				if (m_hide_fake_fog && instanceData.mtrl.is_fake_fog)
+					continue;
 
 				XMFLOAT3X4 toPrevWorldTransform;
 				XMMATRIX toPrevWorldTransform4x4 = XMMatrixIdentity();

@@ -16,6 +16,8 @@
 			"intensity" : 5.5,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
+			"fog" : 0.12,
+			"fog_length" : 2.5,
 		},
 		{
 			"name" : "lamp at the end of the garage strip",
@@ -30,6 +32,8 @@
 			"intensity" : 3,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
+			"fog" : 0.12,
+			"fog_length" : 2.5,
 		},
 		{
 			// the white part of the strip, shines away from the building

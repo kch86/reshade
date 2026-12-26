@@ -120,7 +120,7 @@ namespace mtrldb
 
 		void add_material(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "paint_coat_roughness", "detect_metal", "emission", "cast_light" });
+			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "paint_coat_roughness", "detect_metal", "emission", "cast_light", "fake_fog" });
 
 			MaterialDef material;
 			material.name = get_string(json, "name");
@@ -136,6 +136,12 @@ namespace mtrldb
 				if (!value->IsBool())
 					throw std::runtime_error("\"detect_metal\" has to be true or false");
 				material.detect_metal = value->GetBool();
+			}
+			if (const Json *value = find_member(json, "fake_fog"))
+			{
+				if (!value->IsBool())
+					throw std::runtime_error("\"fake_fog\" has to be true or false");
+				material.is_fake_fog = value->GetBool();
 			}
 			auto get_fraction = [&json](const char *name) -> std::optional<float> {
 				const Json *value = find_member(json, name);
@@ -322,6 +328,8 @@ namespace mtrldb
 				add_number("emission", material.emission);
 			if (material.cast_light != 0.0f)
 				add_number("cast_light", material.cast_light);
+			if (material.is_fake_fog)
+				text += line + "\"fake_fog\" : true,";
 			return text + newline + "\t\t}";
 		}
 	}
