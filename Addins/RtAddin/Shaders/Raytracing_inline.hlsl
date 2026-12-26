@@ -642,6 +642,7 @@ struct PixelOutput
 	float4 motion;
 	float hit_distance;
 	bool see_through;
+	bool glass;
 };
 
 bool needs_output(TraceOutput output)
@@ -656,7 +657,7 @@ void write_pixel_output(uint2 index, PixelOutput pixel)
 	if (needs_output(TraceOutput_Specular))
 		g_outSpecular[index] = pixel.specular;
 	if (needs_output(TraceOutput_NormalRoughness))
-		g_outNormalRoughness[index] = float4(encode_normal(pixel.normal), pixel.roughness, pixel.see_through ? 1.0 : 0.0);
+		g_outNormalRoughness[index] = float4(encode_normal(pixel.normal), pixel.roughness, pixel.see_through ? 1.0 : pixel.glass ? 1.0 / 3.0 : 0.0);
 	if (needs_output(TraceOutput_BaseColorMetalness))
 		g_outBaseColorMetalness[index] = float4(sqrt(saturate(pixel.base_color)), pixel.metalness);
 	if (needs_output(TraceOutput_Emission))
@@ -808,6 +809,7 @@ void trace_pixel(uint2 tid)
 
 			// glass is always hit, everything else that is not opaque rolls the dice in the visitor
 			const bool is_glass = shade.mtrl.type == Material_Glass || shade.mtrl.type == Material_Headlight;
+			pixel.glass = is_glass;
 			pixel.see_through = (!shade.mtrl.opaque && !is_glass) || hit.minT < hit.hitT;
 
 			pixel.motion = float4(hitpos - prev_hitpos, instance_has_prev(data) ? 1.0 : 0.0);

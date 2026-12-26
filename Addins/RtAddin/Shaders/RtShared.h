@@ -63,13 +63,25 @@ enum TraceOutput : uint
 	TraceOutput_Diffuse = 0,		// rgb: radiance, a: distance to the next hit, 0 if this lobe was not sampled
 	TraceOutput_Specular,			// same as diffuse. also holds light that is seen through glass
 	TraceOutput_NormalRoughness,	// xy: octahedral world space shading normal, z: linear roughness, see encode_normal.
-									// a: 1 if a see-through surface such as smoke was hit or passed at random, so the surface can change every frame
+									// a: 1 if a see-through surface such as smoke was hit or passed at random, so the surface can change every frame.
+									// 1/3 for glass, where specular also holds the light behind it. see is_see_through and is_glass
 	TraceOutput_BaseColorMetalness,	// rgb: square root of the base color, a: metalness. gives the diffuse and specular color
 	TraceOutput_Emission,			// rgb: light emitted by the surface, not noisy
 	TraceOutput_Motion,				// xyz: world space movement since last frame, a: 1 if it is valid
 	TraceOutput_HitDistance,		// distance from the camera, negative if nothing was hit
 	TraceOutput_Count,
 };
+
+// a of TraceOutput_NormalRoughness, which only has 2 bits
+inline bool is_see_through(float a)
+{
+	return a > 0.8f;
+}
+
+inline bool is_glass(float a)
+{
+	return a > 0.2f && a < 0.5f;
+}
 
 enum InstanceMask : uint
 {
