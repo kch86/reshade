@@ -332,6 +332,7 @@ namespace
 	float s_ui_fov = 60.0f;
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
+	float s_ui_sky_brightness = 1.0f; // of the sky that the game draws, the color is for levels without one
 	float s_ui_max_t = 4000.0f;
 	int s_ui_drawCallBegin = 0;
 	int s_ui_drawCallEnd = 4095;
@@ -489,6 +490,16 @@ static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_tex
 		.index_offset = index_offset,
 		.index_count = index_count,
 	};
+}
+
+// the game draws the sky as domes around its camera. nothing else has its origin exactly there
+static bool is_sky(const XMMATRIX &wvp)
+{
+	// z is the near plane
+	const XMVECTOR origin = XMVectorSet(XMVectorGetW(wvp.r[0]), XMVectorGetW(wvp.r[1]), XMVectorGetW(wvp.r[3]), 0.0f);
+	// 2d draws have no perspective, so w doesn't depend on the position
+	const bool has_perspective = XMVectorGetX(XMVector3Length(wvp.r[3])) > 0.5f;
+	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.01f;
 }
 
 // sets everything that comes from the material db
@@ -1950,6 +1961,8 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	Material mtrl = s_frame_state.mtrl;
 	const mtrldb::DrawKey draw_key = get_draw_key(s_frame_state, texhandle, index_count, first_index);
 	apply_material_db(s_frame_state, draw_key, mtrl);
+	if (is_sky(s_frame_state.wvp))
+		mtrl.type = Material_Sky;
 
 	uint32_t draw_id = MaterialEditor::NoDraw;
 	if (s_material_editor.is_open())
@@ -2422,6 +2435,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.frameIndex = s_frame_id;
 	cb.skyColor = { s_ui_sky_color[0], s_ui_sky_color[1], s_ui_sky_color[2] };
 	cb.bounceBoost = s_ui_bounce_boost;
+	cb.skyBrightness = s_ui_sky_brightness;
+	cb.hasSky = s_bvh_manager.has_sky();
 	cb.max_t = s_ui_max_t;
 	cb.furnace = s_ui_furnace;
 	cb.outputMask = output_mask;
@@ -2792,6 +2807,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
 
 	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
+	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
 	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them

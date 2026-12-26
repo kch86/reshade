@@ -575,6 +575,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 
 		m_instance_draws_flat.clear();
 		m_mesh_lights.clear();
+		m_has_sky = false;
 
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
@@ -608,7 +609,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 
 			rt_instance_desc instance{};
 			instance.acceleration_structure = m_bvhs[i];
-			instance.instance_mask = get_instance_mask(blas_desc);
+			const uint32_t instance_mask = get_instance_mask(blas_desc);
 			instance.flags = rt_instance_flags::none;
 
 			auto &instanceDatas = m_instances[i];
@@ -658,6 +659,15 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				}
 				memcpy(&toPrevWorldTransform, &toPrevWorldTransform4x4, sizeof(XMFLOAT3X4));
 
+				instance.instance_mask = instance_mask;
+				if (instanceData.mtrl.type == Material_Sky)
+				{
+					// the game moves it with its camera. keep it around the origin instead, where the shader can find it
+					instance.instance_mask = InstanceMask_sky;
+					instance.transform[0][3] = instance.transform[1][3] = instance.transform[2][3] = 0.0f;
+					m_has_sky = true;
+				}
+
 				instance.instance_id = totalInstanceCount;
 				totalInstanceCount++;
 
@@ -676,7 +686,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				rt_instance_data.metalness = instanceData.mtrl.metalness;
 				rt_instance_data.toWorldPrevT = toPrevWorldTransform;
 				rt_instance_data.flags = 0;
-				if ((instance.instance_mask & InstanceMask_opaque_alphatest) != 0)
+				if ((instance_mask & InstanceMask_opaque_alphatest) != 0)
 					rt_instance_data.flags |= InstanceFlag_opaque;
 				if (prev_world)
 					rt_instance_data.flags |= InstanceFlag_has_prev;

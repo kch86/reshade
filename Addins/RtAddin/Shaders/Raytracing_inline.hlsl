@@ -237,12 +237,56 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, float cone_angle, uint4 likely
 	return shade_ray(ray, hit, mtrl, surface, MAX_LIGHT_CANDIDATES, likely_lights, 1.0, rng);
 }
 
+// each RayQuery needs memory for its stack, even if it is never used at the same time as another one. two of them here would
+// lower the number of threads that fit on the gpu, so all calls of get_sky share this one
+static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> g_sky_query;
+
 float3 get_sky(float3 dir)
 {
 	if (g_constants.furnace)
 		return 1.0;
+	if (!g_constants.hasSky)
+		return g_constants.skyColor;
 
-	return g_constants.skyColor;
+	// the sky is around the origin, see build_tlas, so it looks the same from everywhere
+	RayDesc ray;
+	ray.Origin = 0.0;
+	// the domes end at the horizon. rays go below it where the game didn't draw the ground, for example behind the camera
+	ray.Direction = float3(dir.xy, max(dir.z, 0.01));
+	ray.TMin = 0.0;
+	ray.TMax = 1e6;
+
+	// the game draws the sky first and then blends the clouds over it, without a depth test. the domes intersect, so ignore
+	// the distance here too
+	float3 sky = 0.0;
+	float3 clouds = 0.0;
+	float cloud_opacity = 0.0;
+
+	g_sky_query.TraceRayInline(g_rtScene, RAY_FLAG_NONE, InstanceMask_sky, ray);
+	while (g_sky_query.Proceed())
+	{
+		const uint instance_id = g_sky_query.CandidateInstanceID();
+		const float2 baries = g_sky_query.CandidateTriangleBarycentrics();
+		const RtInstanceAttachments att = g_attachments_buffer[instance_id];
+		const uint3 indices = fetchIndices(att, g_sky_query.CandidatePrimitiveIndex());
+
+		const float4 color = fetchTexture(att, fetchUvs(att, indices, baries), 0.0);
+		// the game doubles the vertex colors
+		const float4 vertex_color = 2.0 * fetchVertexColor(att, indices, baries);
+		const float3 radiance = color.rgb * pow(vertex_color.rgb, 2.2);
+
+		if (instance_is_opaque(g_instance_data_buffer[instance_id]))
+		{
+			sky = radiance;
+		}
+		else
+		{
+			cloud_opacity = color.a * saturate(vertex_color.a);
+			clouds = radiance;
+		}
+	}
+
+	return lerp(sky, clouds, cloud_opacity) * g_constants.skyBrightness;
 }
 
 // highest roughness that a rough bounce can force onto the surfaces that follow it
@@ -385,6 +429,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	float3 light_radiance = 0.0;
 	RayDesc light_ray = ray;
 
+	bool sees_sky = false;
+
 	for (uint vertex = 1; ; vertex++)
 	{
 		const bool is_last = vertex >= path_count;
@@ -491,8 +537,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		if (hit.hitT < 0.0)
 		{
-			//TODO: sample a skybox
-			total_radiance += throughput * get_sky(ray.Direction);
+			sees_sky = true;
 			break;
 		}
 
@@ -529,6 +574,10 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			throughput *= rcp(max(kill, 1e-6));
 		}
 	}
+
+	// after the loop, because it traces a ray too, and the surface doesn't have to be kept in registers for it here
+	if (sees_sky)
+		total_radiance += throughput * get_sky(ray.Direction);
 
 	if (result.is_specular)
 		result.specular += total_radiance;
@@ -829,9 +878,6 @@ void trace_pixel(uint2 tid)
 		else
 		{
 			pixel.emission = get_sky(ray.Direction);
-
-			//sample sky?
-			//radiance = g_spec_cube.SampleLevel(g_texture_sampler, ray.Direction, 0);
 		}
 
 		write_pixel_output(tid.xy, pixel);

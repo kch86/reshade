@@ -88,6 +88,7 @@ enum InstanceMask : uint
 	InstanceMask_opaque = 1 << 0,
 	InstanceMask_transparent = 1 << 1,
 	InstanceMask_alphatest = 1 << 2,
+	InstanceMask_sky = 1 << 3, // only for get_sky, all other rays go through it
 
 	InstanceMask_opaque_alphatest = (InstanceMask_opaque | InstanceMask_alphatest),
 	InstanceMask_all = (InstanceMask_opaque | InstanceMask_transparent | InstanceMask_alphatest),
@@ -101,6 +102,7 @@ enum MaterialType : uint
 	Material_Glass,				// non-headlight glass
 	Material_Headlight,			// headlight only
 	Material_Emissive,			// interprets albedo as emissive
+	Material_Sky,				// dome around the camera with the sky or clouds, only has a color
 };
 
 enum InstanceFlag : uint
@@ -272,14 +274,16 @@ struct RtConstants
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
 	uint lightSampling; // LightSampling flags
 
-	float3 skyColor; // radiance of rays that don't hit anything
+	float3 skyColor; // radiance of rays that don't hit anything, if there is no sky
 	uint lightCandidates; // lights that the first surface chooses from
 
 	float4x4 prevViewProj; // of the last frame, for the light tiles
 
 	float unseenLightWeight; // how often lights that didn't reach the tile in the last frame get picked, compared to those
 							 // that did. it must not be 0, or new lights would never be found
-	float3 pad; // the last space in the root signature, use this for new constants
+	float skyBrightness; // scale of the sky's textures
+	uint hasSky; // there is geometry with Material_Sky
+	float pad; // the last space in the root signature, use this for new constants
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 
