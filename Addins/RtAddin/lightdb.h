@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// lightdb.json describes the schema
+// lightdb.json describes the schema. it has the lights that all levels share, and a level can add more in lightdb_<level>.json
 namespace lightdb
 {
 	enum class Shape
@@ -67,8 +67,12 @@ namespace lightdb
 
 	// replaces the current db. keeps it if the file has errors, they are written to the log
 	bool load_db(const std::string &file);
-	// loads the same file again
+	// loads the same files again
 	bool reload_db();
+
+	// loads the db again with the lights of this level, if it's another one than before. a level doesn't need a file
+	void set_level(const std::string &name);
+	const std::string &get_level();
 
 	// the overlay changes it directly, until the db is loaded again
 	Sun &get_sun();

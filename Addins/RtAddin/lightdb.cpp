@@ -3,6 +3,8 @@
 
 #include <reshade.hpp>
 
+#include <filesystem>
+
 namespace lightdb
 {
 	namespace
@@ -18,6 +20,7 @@ namespace lightdb
 
 		Database s_db;
 		std::string s_path;
+		std::string s_level;
 
 		constexpr float deg_to_rad = 3.14159265f / 180.0f;
 
@@ -210,6 +213,34 @@ namespace lightdb
 
 			db.lights.push_back(std::move(light));
 		}
+
+		void add_file(Database &db, const std::string &path)
+		{
+			try
+			{
+				std::string text;
+				if (!read_file(path, text))
+					throw std::runtime_error("can't open the file");
+
+				const rapidjson::Document json = parse(text);
+				check_members(json, { "sun", "lights" });
+				if (const Json *sun = find_member(json, "sun"))
+					db.sun = read_sun(*sun);
+				add_all(db, get_array(json, "lights"), "light", add_light);
+			}
+			catch (const std::exception &e)
+			{
+				throw std::runtime_error(path + ": " + e.what());
+			}
+		}
+
+		// lightdb.json -> lightdb_<level>.json
+		std::string get_level_path()
+		{
+			std::filesystem::path path = s_path;
+			path.replace_filename(path.stem().string() + "_" + s_level + path.extension().string());
+			return path.string();
+		}
 	}
 
 	Sun &get_sun()
@@ -227,25 +258,33 @@ namespace lightdb
 	{
 		try
 		{
-			std::string text;
-			if (!read_file(s_path, text))
-				throw std::runtime_error("can't open the file");
-
-			const rapidjson::Document json = parse(text);
-			check_members(json, { "sun", "lights" });
-
 			Database db;
-			if (const Json *sun = find_member(json, "sun"))
-				db.sun = read_sun(*sun);
-			add_all(db, get_array(json, "lights"), "light", add_light);
+			add_file(db, s_path);
+			// most levels don't have a file
+			if (!s_level.empty() && std::filesystem::exists(get_level_path()))
+				add_file(db, get_level_path());
 			s_db = std::move(db);
 			return true;
 		}
 		catch (const std::exception &e)
 		{
-			reshade::log_message(1, ("light db " + s_path + ": " + e.what()).c_str());
+			reshade::log_message(1, (std::string("light db ") + e.what()).c_str());
 			return false;
 		}
+	}
+
+	void set_level(const std::string &name)
+	{
+		if (name == s_level)
+			return;
+		s_level = name;
+		reshade::log_message(3, ("light db: level " + name).c_str());
+		reload_db();
+	}
+
+	const std::string &get_level()
+	{
+		return s_level;
 	}
 
 	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights)

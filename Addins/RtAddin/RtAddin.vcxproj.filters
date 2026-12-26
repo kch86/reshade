@@ -96,6 +96,24 @@
     <ClCompile Include="lightdb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="level_detection.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\minhook\src\buffer.c">
+      <Filter>Deps</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\minhook\src\hde\hde32.c">
+      <Filter>Deps</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\minhook\src\hde\hde64.c">
+      <Filter>Deps</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\minhook\src\hook.c">
+      <Filter>Deps</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\minhook\src\trampoline.c">
+      <Filter>Deps</Filter>
+    </ClCompile>
     <ClCompile Include="light_tiles.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -233,6 +251,9 @@
     <ClInclude Include="lightdb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="level_detection.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="light_tiles.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -268,6 +289,9 @@
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
     <CopyFileToFolders Include="lightdb.json">
+      <Filter>Resource Files</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="lightdb_showroom.json">
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
   </ItemGroup>

@@ -1,4 +1,6 @@
-// the sun, and lights that belong to geometry of the game. F11 loads this file again.
+// the sun, and lights that belong to geometry of the game and can be in any level. F11 loads this file again.
+// lights that only one level has are in lightdb_<level>.json. it's loaded together with the level, whose name is in the overlay.
+// it has the same members as this file. a sun in it replaces this one
 // all hashes are of the contents, so they are the same in every run
 {
 	// the overlay starts with these values. changes there are not saved
@@ -56,120 +58,6 @@
 			"down_angle" : 3,
 			"glow" : 1,
 			"mirror_glow" : 3,
-		},
-		// the garage. its geometry is in the space of the world, so the positions are too. the draws of the lamps and the strip
-		// also have large glow quads in them, so they can't be used to find the size of the light
-		{
-			"name" : "street lamp",
-			"match" : [
-				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
-			],
-			"place" : "fixed",
-			"position" : [-3.61, 12.48, 3.33],
-			"direction" : [0, 0, -1],
-			"size" : 0.15,
-			"color" : [0.85, 0.9, 1.0],
-			"intensity" : 5.5,
-			"inner_angle" : 35,
-			"outer_angle" : 65,
-		},
-		{
-			"name" : "lamp at the end of the garage strip",
-			"match" : [
-				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
-			],
-			"place" : "fixed",
-			"position" : [2.55, 32.64, 4.48],
-			"direction" : [0, 0, -1],
-			"size" : 0.15,
-			"color" : [0.85, 0.9, 1.0],
-			"intensity" : 3,
-			"inner_angle" : 35,
-			"outer_angle" : 65,
-		},
-		{
-			// the white part of the strip, shines away from the building
-			"name" : "garage strip above the door",
-			"match" : [
-				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
-			],
-			"place" : "fixed",
-			"shape" : "rect",
-			"position" : [4.525, 29.2, 3.95],
-			"direction" : [-0.905, -0.425, -1],
-			"axis" : [-0.425, 0.905, 0],
-			"size" : [9.39, 0.08],
-			"color" : [1.0, 0.8, 0.8],
-			"intensity" : 8,
-		},
-		{
-			"name" : "garage strip around the corner",
-			"match" : [
-				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
-			],
-			"place" : "fixed",
-			"shape" : "rect",
-			"position" : [9.85, 24.555, 3.95],
-			"direction" : [-0.084, -0.996, -1],
-			"axis" : [0.996, -0.084, 0],
-			"size" : [6.52, 0.08],
-			"color" : [1.0, 0.8, 0.8],
-			"intensity" : 6,
-		},
-		{
-			// the red on the walls is baked into their vertex colors in the game. there is no red lamp that it comes from.
-			// it is 1 m in front of the wall, so the light reaches the bottom of the door too. the angles keep it off the wall
-			// above the strip, which is dark
-			"name" : "red light on the garage door",
-			"match" : [
-				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
-			],
-			"place" : "fixed",
-			"shape" : "rect",
-			"position" : [3.28, 29.499, 3.75],
-			"direction" : [0.905, 0.425, -1],
-			"axis" : [-0.425, 0.905, 0],
-			"size" : [11, 0.08],
-			"color" : [1.0, 0.04, 0.04],
-			"intensity" : 16,
-			"inner_angle" : 40,
-			"outer_angle" : 60,
-		},
-		{
-			"name" : "red light around the corner of the garage",
-			"match" : [
-				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
-			],
-			"place" : "fixed",
-			"shape" : "rect",
-			"position" : [9.766, 23.559, 3.75],
-			"direction" : [0.084, 0.996, -1],
-			"axis" : [0.996, -0.084, 0],
-			"size" : [6.52, 0.08],
-			"color" : [1.0, 0.04, 0.04],
-			"intensity" : 11,
-			"inner_angle" : 40,
-			"outer_angle" : 60,
-		},
-		{
-			// the game has no lamp for this. it is painted into the environment map that the paint of all cars reflects:
-			// a rect above the car that is 2.4 x 1.54 at a distance of 1, white on the left and pink on the right.
-			// the paint looks blue-white there, because the game adds it on top of the paint without gamma correction
-			// the garage only tells that the light is there
-			"name" : "light above the car",
-			"match" : [
-				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },
-			],
-			"place" : "fixed",
-			"shape" : "rect",
-			"position" : [0.3, 5.3, 3.6],
-			"direction" : [0, 0, -1],
-			"axis" : [0, 1, 0],
-			"size" : [6.5, 4.2],
-			"color" : [0.78, 0.86, 1.0],
-			"color_end" : [0.92, 0.74, 0.95],
-			"intensity" : 160,
-			"reflection" : 1,
 		},
 		{
 			"name" : "neon under the car",

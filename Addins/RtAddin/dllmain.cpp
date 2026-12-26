@@ -31,6 +31,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "bvh_manager.h"
 #include "Shaders/RtShared.h"
 #include "content_hash.h"
+#include "level_detection.h"
 #include "lightdb.h"
 #include "scene_lights.h"
 #include "light_tiles.h"
@@ -2017,6 +2018,7 @@ static void on_present(effect_runtime *runtime)
 	s_frame_state.reset();
 	if (!s_ui_pause)
 		s_lights.clear();
+	lightdb::set_level(level_detection::get_level());
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one
 	if (s_ui_enable && (s_ui_show_rt || !s_ui_use_game_camera))
@@ -2797,6 +2799,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 		// the old light would take seconds to fade out of the history
 		s_denoiser_has_history = false;
 	}
+	ImGui::Text("level: %s", lightdb::get_level().c_str());
 	for (const RtLight &light : s_lights.get_lights())
 	{
 		if (light.type == Light_Disc)
@@ -2945,9 +2948,11 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 		reshade::register_overlay("Material Editor", draw_material_editor);
 
 		do_init();
+		level_detection::init();
 		register_state_tracking();
 		break;
     case DLL_PROCESS_DETACH:
+		level_detection::shutdown();
 		do_shutdown();
 		unregister_state_tracking();
 
