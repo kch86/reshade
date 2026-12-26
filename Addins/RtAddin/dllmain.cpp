@@ -506,7 +506,13 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	// otherwise I'll need to tag every piece of headlight geo
 	if (material->glass_from_blend && frame.blend_enable)
 	{
-		mtrl.type = frame.dst_blend == blend_factor::one ? Material_Headlight : Material_Glass;
+		const game_material_table::Material *game_material = frame.has_mtrl_constants ? game_material_table::find_material(frame.mtrl_constants) : nullptr;
+		if (frame.dst_blend == blend_factor::one)
+			mtrl.type = Material_Headlight;
+		else if (game_material && game_material->is_decal)
+			mtrl.type = Material_Standard; // glass has a surface wherever its opacity isn't 0, which would fill in lettering
+		else
+			mtrl.type = Material_Glass;
 		return;
 	}
 
