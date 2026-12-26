@@ -184,12 +184,60 @@
     <ClCompile Include="light_triangles.cpp" />
     <ClCompile Include="scene_lights.cpp" />
     <ClCompile Include="material_editor.cpp" />
+    <ClCompile Include="nrd_denoiser.cpp" />
     <ClCompile Include="profiling.cpp" />
     <ClCompile Include="raytracing.cpp" />
     <ClCompile Include="sample_gen.cpp" />
     <ClCompile Include="state_tracking.cpp" />
     <ClCompile Include="temporal_denoiser.cpp" />
     <ClCompile Include="timing.cpp" />
+  </ItemGroup>
+  <!-- NVIDIA Real-time Denoisers, built from source without its CMake project. nrd\Shaders\NRDConfig.hlsli has its options. -->
+  <ItemGroup>
+    <ClCompile Include="..\..\deps\nrd\Source\InstanceImpl.cpp">
+      <AdditionalIncludeDirectories>nrd;nrd\Shaders;..\..\deps\nrd\Include;..\..\deps\nrd\Shaders;..\..\deps\mathlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ForcedIncludeFiles>nrd_build.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <ObjectFileName>$(IntDir)nrd\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Reblur.cpp">
+      <AdditionalIncludeDirectories>nrd;nrd\Shaders;..\..\deps\nrd\Include;..\..\deps\nrd\Shaders;..\..\deps\mathlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ForcedIncludeFiles>nrd_build.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <ObjectFileName>$(IntDir)nrd\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Reference.cpp">
+      <AdditionalIncludeDirectories>nrd;nrd\Shaders;..\..\deps\nrd\Include;..\..\deps\nrd\Shaders;..\..\deps\mathlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ForcedIncludeFiles>nrd_build.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <ObjectFileName>$(IntDir)nrd\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Relax.cpp">
+      <AdditionalIncludeDirectories>nrd;nrd\Shaders;..\..\deps\nrd\Include;..\..\deps\nrd\Shaders;..\..\deps\mathlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ForcedIncludeFiles>nrd_build.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <ObjectFileName>$(IntDir)nrd\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Sigma.cpp">
+      <AdditionalIncludeDirectories>nrd;nrd\Shaders;..\..\deps\nrd\Include;..\..\deps\nrd\Shaders;..\..\deps\mathlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ForcedIncludeFiles>nrd_build.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <ObjectFileName>$(IntDir)nrd\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Timer.cpp">
+      <AdditionalIncludeDirectories>nrd;nrd\Shaders;..\..\deps\nrd\Include;..\..\deps\nrd\Shaders;..\..\deps\mathlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ForcedIncludeFiles>nrd_build.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <ObjectFileName>$(IntDir)nrd\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\deps\nrd\Source\Wrapper.cpp">
+      <AdditionalIncludeDirectories>nrd;nrd\Shaders;..\..\deps\nrd\Include;..\..\deps\nrd\Shaders;..\..\deps\mathlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ForcedIncludeFiles>nrd_build.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+      <!-- NRD.h declares two functions without the __stdcall that this file defines them with, an error in 32 bit -->
+      <CallingConvention>StdCall</CallingConvention>
+      <ObjectFileName>$(IntDir)nrd\</ObjectFileName>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="blas_pool.h" />
@@ -214,6 +262,9 @@
     <ClInclude Include="light_triangles.h" />
     <ClInclude Include="scene_lights.h" />
     <ClInclude Include="material_editor.h" />
+    <ClInclude Include="nrd\nrd_build.h" />
+    <ClInclude Include="nrd\ShaderMake\ShaderBlob.h" />
+    <ClInclude Include="nrd_denoiser.h" />
     <ClInclude Include="profiling.h" />
     <ClInclude Include="raytracing.h" />
     <ClInclude Include="sample_gen.h" />
@@ -221,6 +272,8 @@
     <ClInclude Include="Shaders\Math.h" />
     <ClInclude Include="Shaders\HlslCompat.h" />
     <ClInclude Include="Shaders\Material.h" />
+    <ClInclude Include="Shaders\Nrd.h" />
+    <ClInclude Include="Shaders\NrdShared.h" />
     <ClInclude Include="Shaders\PickShared.h" />
     <ClInclude Include="Shaders\LightTrianglesShared.h" />
     <ClInclude Include="Shaders\RayTracingHlslCompat.h" />
@@ -283,6 +336,36 @@
       <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E temporal -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
       <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Nrd_prepare.hlsl">
+      <FileType>Document</FileType>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">dxc -E prepare -I $(ProjectDir)nrd\Shaders -I $(ProjectDir)..\..\deps\nrd\Shaders -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compiling %(Filename).hlsl: dxc -E prepare -I $(ProjectDir)nrd\Shaders -I $(ProjectDir)..\..\deps\nrd\Shaders -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)Shaders\*.h;$(ProjectDir)nrd\Shaders\NRDConfig.hlsli;$(ProjectDir)..\..\deps\nrd\Shaders\NRD.hlsli;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</TreatOutputAsContent>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">dxc -E prepare -I $(ProjectDir)nrd\Shaders -I $(ProjectDir)..\..\deps\nrd\Shaders -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E prepare -I $(ProjectDir)nrd\Shaders -I $(ProjectDir)..\..\deps\nrd\Shaders -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;$(ProjectDir)nrd\Shaders\NRDConfig.hlsli;$(ProjectDir)..\..\deps\nrd\Shaders\NRD.hlsli;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Nrd_resolve.hlsl">
+      <FileType>Document</FileType>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">dxc -E resolve -I $(ProjectDir)nrd\Shaders -I $(ProjectDir)..\..\deps\nrd\Shaders -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compiling %(Filename).hlsl: dxc -E resolve -I $(ProjectDir)nrd\Shaders -I $(ProjectDir)..\..\deps\nrd\Shaders -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)Shaders\*.h;$(ProjectDir)nrd\Shaders\NRDConfig.hlsli;$(ProjectDir)..\..\deps\nrd\Shaders\NRD.hlsli;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</TreatOutputAsContent>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">dxc -E resolve -I $(ProjectDir)nrd\Shaders -I $(ProjectDir)..\..\deps\nrd\Shaders -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E resolve -I $(ProjectDir)nrd\Shaders -I $(ProjectDir)..\..\deps\nrd\Shaders -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;$(ProjectDir)nrd\Shaders\NRDConfig.hlsli;$(ProjectDir)..\..\deps\nrd\Shaders\NRD.hlsli;%(AdditionalInputs)</AdditionalInputs>
       <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
       <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
     </CustomBuild>
@@ -378,6 +461,50 @@
     <Error Condition="!Exists('..\..\packages\Microsoft.Direct3D.D3D12.1.608.2\build\native\Microsoft.Direct3D.D3D12.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Direct3D.D3D12.1.608.2\build\native\Microsoft.Direct3D.D3D12.targets'))" />
     <Error Condition="!Exists('..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.props')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.props'))" />
     <Error Condition="!Exists('..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.targets'))" />
+  </Target>
+  <!-- The shaders of NRD that nrd_denoiser.cpp uses, once for each set of defines. get_shader_file there has to match the file names. -->
+  <ItemGroup>
+    <NrdShader Include="Clear_FLOAT_0"><File>Clear</File><Defines>-D FLOAT=0</Defines></NrdShader>
+    <NrdShader Include="Clear_FLOAT_1"><File>Clear</File><Defines>-D FLOAT=1</Defines></NrdShader>
+    <NrdShader Include="REBLUR_ClassifyTiles"><File>REBLUR_ClassifyTiles</File><Defines></Defines></NrdShader>
+    <NrdShader Include="REBLUR_HitDistReconstruction_MODE_5X5_0"><File>REBLUR_HitDistReconstruction</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE -D MODE_5X5=0</Defines></NrdShader>
+    <NrdShader Include="REBLUR_HitDistReconstruction_MODE_5X5_1"><File>REBLUR_HitDistReconstruction</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE -D MODE_5X5=1</Defines></NrdShader>
+    <NrdShader Include="REBLUR_PrePass"><File>REBLUR_PrePass</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="REBLUR_TemporalAccumulation"><File>REBLUR_TemporalAccumulation</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="REBLUR_HistoryFix"><File>REBLUR_HistoryFix</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="REBLUR_Blur"><File>REBLUR_Blur</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="REBLUR_PostBlur_TEMPORAL_STABILIZATION_0"><File>REBLUR_PostBlur</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE -D TEMPORAL_STABILIZATION=0</Defines></NrdShader>
+    <NrdShader Include="REBLUR_PostBlur_TEMPORAL_STABILIZATION_1"><File>REBLUR_PostBlur</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE -D TEMPORAL_STABILIZATION=1</Defines></NrdShader>
+    <NrdShader Include="REBLUR_TemporalStabilization"><File>REBLUR_TemporalStabilization</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="REBLUR_SplitScreen"><File>REBLUR_SplitScreen</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="REBLUR_Validation"><File>REBLUR_Validation</File><Defines></Defines></NrdShader>
+    <NrdShader Include="RELAX_ClassifyTiles"><File>RELAX_ClassifyTiles</File><Defines></Defines></NrdShader>
+    <NrdShader Include="RELAX_HitDistReconstruction_MODE_5X5_0"><File>RELAX_HitDistReconstruction</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE -D MODE_5X5=0</Defines></NrdShader>
+    <NrdShader Include="RELAX_HitDistReconstruction_MODE_5X5_1"><File>RELAX_HitDistReconstruction</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE -D MODE_5X5=1</Defines></NrdShader>
+    <NrdShader Include="RELAX_PrePass"><File>RELAX_PrePass</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_TemporalAccumulation"><File>RELAX_TemporalAccumulation</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_HistoryFix"><File>RELAX_HistoryFix</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_HistoryClamping"><File>RELAX_HistoryClamping</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_Copy"><File>RELAX_Copy</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_AntiFirefly"><File>RELAX_AntiFirefly</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_AtrousSmem"><File>RELAX_AtrousSmem</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_Atrous"><File>RELAX_Atrous</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_SplitScreen"><File>RELAX_SplitScreen</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_Validation"><File>RELAX_Validation</File><Defines></Defines></NrdShader>
+  </ItemGroup>
+  <Target Name="CollectNrdShaderInputs">
+    <ItemGroup>
+      <NrdShaderInclude Include="..\..\deps\nrd\Shaders\*.hlsli;..\..\deps\mathlib\ml.hlsli;nrd\Shaders\NRDConfig.hlsli" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CompileNrdShaders" BeforeTargets="ClCompile" DependsOnTargets="CollectNrdShaderInputs" Condition="'$(Platform)'=='Win32'"
+    Inputs="..\..\deps\nrd\Shaders\%(NrdShader.File).cs.hlsl;@(NrdShaderInclude);$(MSBuildProjectFullPath)" Outputs="$(OutDir)Shaders\nrd\%(NrdShader.Identity).cso">
+    <PropertyGroup>
+      <NrdDxc Condition="'$(NrdDxc)'==''">"$(ProjectDir)..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\bin\x64\dxc.exe"</NrdDxc>
+    </PropertyGroup>
+    <Message Importance="high" Text="Compiling NRD shader %(NrdShader.Identity)" />
+    <MakeDir Directories="$(OutDir)Shaders\nrd" />
+    <Exec Command="$(NrdDxc) -nologo -T cs_6_0 -E main -WX -O3 -all_resources_bound -D NRD_INTERNAL %(NrdShader.Defines) -I nrd\Shaders -I ..\..\deps\nrd\Shaders -I ..\..\deps\mathlib -Fo &quot;$(OutDir)Shaders\nrd\%(NrdShader.Identity).cso&quot; &quot;..\..\deps\nrd\Shaders\%(NrdShader.File).cs.hlsl&quot;" />
   </Target>
   <!-- Not a PostBuildEvent, because that is skipped when nothing links. DTOOLS may contain its own quotes, so don't add any around it. -->
   <Target Name="MountGameDisc" AfterTargets="Build;Rebuild" Condition="'$(Platform)'=='Win32'">
