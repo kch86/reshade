@@ -8,7 +8,7 @@
 #define INTEGRATED_TRANSMISSION 1
 #define OPAQUE_TRANSPARENCY 1
 
-sampler g_cube_sampler : register(s0, space0);
+sampler g_texture_sampler : register(s0, space0);
 
 RaytracingAccelerationStructure g_rtScene : register(t0, space0);
 StructuredBuffer<RtInstanceAttachments> g_attachments_buffer : register(t0, space1);
@@ -83,9 +83,13 @@ uint get_ray_mask()
 	#endif
 }
 
+// everything up to this is cut out. the game has the same limit for all of its alpha tests
+#define CUTOUT_OPACITY (95.0 / 255.0)
+
 struct Visitor
 {
 	static Rng rng;
+	static float cone_angle; // see fetchMaterialAndSurface
 	static RayCandidate visit(RayDesc ray, RayHit hit)
 	{
 		// adding this is a repro
@@ -107,14 +111,14 @@ struct Visitor
 
 		Material mtrl;
 		Surface surface;
-		fetchMaterialAndSurface(ray, hit, mtrl, surface);
+		fetchMaterialAndSurface(ray, hit, cone_angle, mtrl, surface);
 		surface = (Surface)0; //we won't use this so hint to the compiler to discard
 
 		const float opacity = mtrl.opacity;
 
 		if (opaque)
 		{
-			if (opacity > 0.0)
+			if (opacity > CUTOUT_OPACITY)
 			{
 				return RayCandidate::init( true, 1.0 );
 			}
@@ -145,6 +149,7 @@ struct Visitor
 	}
 };
 Rng Visitor::rng;
+float Visitor::cone_angle = 0.0;
 
 struct VisitorShadow
 {
@@ -154,12 +159,12 @@ struct VisitorShadow
 
 		Material mtrl;
 		Surface surface;
-		fetchMaterialAndSurface(ray, hit, mtrl, surface);
+		fetchMaterialAndSurface(ray, hit, 0.0, mtrl, surface);
 		surface = (Surface)0; //we won't use this so hint to the compiler to discard
 
 		const float opacity = mtrl.opacity;
 
-		if (opacity > 0.0)
+		if (opacity > CUTOUT_OPACITY)
 		{
 			return RayCandidate::init( true, 1.0 );
 		}
@@ -222,12 +227,12 @@ ShadeRayResult shade_ray(RayDesc ray, RayHit hit, Material mtrl, Surface surface
 	return result;
 }
 
-ShadeRayResult shade_ray(RayDesc ray, RayHit hit, uint4 likely_lights, inout Rng rng)
+ShadeRayResult shade_ray(RayDesc ray, RayHit hit, float cone_angle, uint4 likely_lights, inout Rng rng)
 {
 	// fetch data
 	Material mtrl;
 	Surface surface;
-	fetchMaterialAndSurface(ray, hit, mtrl, surface);
+	fetchMaterialAndSurface(ray, hit, cone_angle, mtrl, surface);
 
 	return shade_ray(ray, hit, mtrl, surface, MAX_LIGHT_CANDIDATES, likely_lights, 1.0, rng);
 }
@@ -491,7 +496,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			break;
 		}
 
-		fetchMaterialAndSurface(ray, hit, shade.mtrl, shade.surface);
+		fetchMaterialAndSurface(ray, hit, 0.0, shade.mtrl, shade.surface);
 
 		// a sharp sun highlight seen through a rough bounce is almost never sampled and shows up as fireflies.
 		// blur it instead. mirror-like bounces keep path_roughness low, so highlights in reflections stay sharp
@@ -595,7 +600,7 @@ float3 trace_transparent(RayDesc ray, ShadeRayResult primaryShade, bool is_refle
 			break;
 		}
 
-		fetchMaterialAndSurface(ray, hit, shade.mtrl, shade.surface);
+		fetchMaterialAndSurface(ray, hit, 0.0, shade.mtrl, shade.surface);
 
 		// 1st opaque hit inside a headlight is a reflector
 		// TODO: only do this if the primary surface was headlight glass
@@ -705,28 +710,30 @@ float3 apply_debug_channel(float4 value)
 	}
 }
 
+// pixel is the position in the image, in pixels
+float3 get_camera_ray_dir(float2 pixel, float2 size)
+{
+	//get far end of the ray
+	const float2 d = (pixel / size) * 2.0 - 1.0;
+	const float4 worldpos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.viewMatrix);
+
+	return normalize(worldpos.xyz / worldpos.w - g_constants.viewPos);
+}
+
 void trace_pixel(uint2 tid)
 {
 	uint width, height;
 	g_rtOutput.GetDimensions(width, height);
 
-	float3 rayorigin = g_constants.viewPos;
-	float3 raydir = 0.0;
-	{
-		//get far end of the ray
-
-		float2 d = ((((float2)tid.xy + 0.5 + g_constants.jitter) / float2(width, height)) * 2.f - 1.f);
-		float4 ndc = float4(d.x, -d.y, 1.0, 1.0);
-		float4 worldpos = mul(ndc, g_constants.viewMatrix);
-		worldpos.xyz /= worldpos.w;
-
-		raydir = normalize(worldpos.xyz - rayorigin);
-	}
+	const float2 pixel_pos = float2(tid) + 0.5 + g_constants.jitter;
+	const float3 raydir = get_camera_ray_dir(pixel_pos, float2(width, height));
+	// the angle is so small that this is the same
+	const float cone_angle = length(get_camera_ray_dir(pixel_pos + float2(0.0, 1.0), float2(width, height)) - raydir);
 
 	RayDesc ray;
 	ray.TMin = 1e-5;
 	ray.TMax = g_constants.max_t;
-	ray.Origin = rayorigin;
+	ray.Origin = g_constants.viewPos;
 	ray.Direction = raydir;
 
 	const bool view_output = g_constants.debugView >= DebugView_Diffuse && g_constants.debugView < DebugView_Count;
@@ -748,7 +755,9 @@ void trace_pixel(uint2 tid)
 
 		// send a primary ray, ignoring transparent geo, but include alpha-tested geo
 		Visitor::rng = rng;
+		Visitor::cone_angle = cone_angle;
 		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
+		Visitor::cone_angle = 0.0;
 		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
 
 		PixelOutput pixel = (PixelOutput)0;
@@ -766,7 +775,7 @@ void trace_pixel(uint2 tid)
 #if RANDOM_LIGHTS
 			likely_lights = get_prev_tile_lights(prev_hitpos, rng.gen(), uint2(width, height));
 #endif
-			ShadeRayResult shade = shade_ray(ray, hit, likely_lights, rng);
+			ShadeRayResult shade = shade_ray(ray, hit, cone_angle, likely_lights, rng);
 #if RANDOM_LIGHTS
 			if (shade.visible_light != NO_LIGHT)
 				add_tile_light(shade.visible_light);
@@ -822,7 +831,7 @@ void trace_pixel(uint2 tid)
 			pixel.emission = get_sky(ray.Direction);
 
 			//sample sky?
-			//radiance = g_spec_cube.SampleLevel(g_cube_sampler, ray.Direction, 0);
+			//radiance = g_spec_cube.SampleLevel(g_texture_sampler, ray.Direction, 0);
 		}
 
 		write_pixel_output(tid.xy, pixel);
@@ -853,7 +862,7 @@ void trace_pixel(uint2 tid)
 			if (trans_hit.hitT >= 0.0)
 			{
 				ShadeRayResult shade = (ShadeRayResult)0;
-				fetchMaterialAndSurface(trans_ray, trans_hit, shade.mtrl, shade.surface);
+				fetchMaterialAndSurface(trans_ray, trans_hit, cone_angle, shade.mtrl, shade.surface);
 
 				float3 transparent = 0.0;
 
@@ -909,7 +918,8 @@ void trace_pixel(uint2 tid)
 			{
 				const uint3 indices = fetchIndices(att, primitiveIndex);
 				float2 uvs = fetchUvs(att, indices, baries);
-				float4 texcolor = fetchTexture(att, uvs);
+				const float mip = get_ray_cone_mip(att, indices, transform, ray.Direction, cone_angle * hit.hitT);
+				float4 texcolor = fetchTexture(att, uvs, mip);
 				value = texcolor;
 			}
 			else if (g_constants.debugView == DebugView_Color)

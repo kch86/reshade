@@ -104,6 +104,11 @@ namespace game_material_table
 			return name.find("PAINT") != name.npos || name.find("PEARL") != name.npos;
 		}
 
+		bool is_decal(std::string_view name)
+		{
+			return name.find("DECAL") != name.npos;
+		}
+
 		// how much of the environment map the game reflects
 		float get_reflection_strength(const Entry &entry, float n_dot_v)
 		{
@@ -164,6 +169,7 @@ namespace game_material_table
 			const mtrldb::MaterialConstants constants = get_constants(entry);
 			Material &material = s_materials[get_hash(constants)];
 			material.names.push_back(entry.name);
+			material.is_decal |= is_decal(entry.name);
 			if (reference != entries.end() && is_paint(entry.name))
 			{
 				material.is_paint = true;

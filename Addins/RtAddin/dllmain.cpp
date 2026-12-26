@@ -320,7 +320,7 @@ namespace
 	FrameState s_frame_state;
 	MaterialEditor s_material_editor;
 	resource s_spec_cube_resource = { 0 };
-	sampler s_spec_cube_sampler = {};
+	sampler s_texture_sampler = {}; // trilinear, wraps
 
 	scopedresource s_empty_buffer;
 	scopedresourceview s_empty_srv;
@@ -506,7 +506,13 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	// otherwise I'll need to tag every piece of headlight geo
 	if (material->glass_from_blend && frame.blend_enable)
 	{
-		mtrl.type = frame.dst_blend == blend_factor::one ? Material_Headlight : Material_Glass;
+		const game_material_table::Material *game_material = frame.has_mtrl_constants ? game_material_table::find_material(frame.mtrl_constants) : nullptr;
+		if (frame.dst_blend == blend_factor::one)
+			mtrl.type = Material_Headlight;
+		else if (game_material && game_material->is_decal)
+			mtrl.type = Material_Standard; // glass has a surface wherever its opacity isn't 0, which would fill in lettering
+		else
+			mtrl.type = Material_Glass;
 		return;
 	}
 
@@ -712,7 +718,9 @@ static void init_default_resources()
 	s_empty_srv = scopedresourceview(s_d3d12device, srv);
 
 	sampler_desc s_desc{};
-	s_d3d12device->create_sampler(s_desc, &s_spec_cube_sampler);
+	s_desc.address_u = texture_address_mode::wrap;
+	s_desc.address_v = texture_address_mode::wrap;
+	s_d3d12device->create_sampler(s_desc, &s_texture_sampler);
 
 	// 8 for max path count
 	auto [res, view] = sample_gen::gen_sobol_sequence(s_d3d12device, 8, 2048);
@@ -1146,6 +1154,13 @@ static void on_init_resource(device *device, const resource_desc &desc, const su
 		new_desc.heap = memory_heap::gpu_only;
 		new_desc.flags &= ~resource_flags::dynamic;
 
+		// the colors have to be linear before they get filtered. only typeless textures can have an srgb view
+		const format view_format = format_to_default_typed(desc.texture.format, 1);
+		if (view_format != desc.texture.format)
+			new_desc.texture.format = format_to_typeless(desc.texture.format);
+		else
+			reshade::log_message(2, ("texture format " + std::to_string(uint32_t(view_format)) + " has no srgb view, its colors will be too bright").c_str());
+
 		if (new_desc.texture.depth_or_layers > 1)
 		{
 			s_spec_cube_resource = handle;
@@ -1156,7 +1171,9 @@ static void on_init_resource(device *device, const resource_desc &desc, const su
 			new_desc,
 			nullptr, resource_usage::shader_resource, &d3d12res);
 
-		resource_view_desc view_desc(new_desc.texture.format);
+		// the game only fills the first mip if the driver generates the others
+		const uint32_t levels = (desc.flags & resource_flags::generate_mipmaps) != 0 ? 1 : UINT32_MAX;
+		resource_view_desc view_desc(view_format, 0, levels, 0, 1);
 		view_desc.flags = resource_view_flags::shader_visible;
 
 		resource_view srv{};
@@ -2361,7 +2378,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	resource_view spec_srv;
 	{
 		DynamicResource &res = s_shadow_resources[s_spec_cube_resource.handle];
-		resource_view_desc view_desc(res.desc.texture.format);
+		resource_view_desc view_desc(format_to_default_typed(res.desc.texture.format));
 		view_desc.type = resource_view_type::texture_cube;
 
 		s_d3d12device->create_resource_view(res.handle(), resource_usage::shader_resource, view_desc, &spec_srv);
@@ -2385,7 +2402,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
 
 	timing::start_timer(s_d3d12cmdlist, s_light_triangles_timer);
-	s_light_triangles.update(s_d3d12cmdlist, s_lights.get_mesh_lights(), s_attachments_srv, s_instance_data_srv, mesh_lights_srv);
+	s_light_triangles.update(s_d3d12cmdlist, s_lights.get_mesh_lights(), s_attachments_srv, s_instance_data_srv, mesh_lights_srv, s_texture_sampler);
 	timing::stop_timer(s_d3d12cmdlist, s_light_triangles_timer);
 	resource_view light_triangles_srv = s_light_triangles.get_srv();
 
@@ -2434,7 +2451,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	};
 
 	sampler samplers[] = {
-		s_spec_cube_sampler
+		s_texture_sampler
 	};
 
 	resource_view srvs[] = {

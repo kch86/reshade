@@ -614,6 +614,13 @@ void reshade::d3d12::command_list_impl::copy_buffer_to_texture(api::resource src
 		src_box.right = src_box.left + std::max(1u, static_cast<UINT>(res_desc.Width) >> (dst_subresource % res_desc.MipLevels));
 		src_box.bottom = src_box.top + std::max(1u, res_desc.Height >> (dst_subresource % res_desc.MipLevels));
 		src_box.back = src_box.front + (res_desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? std::max(1u, static_cast<UINT>(res_desc.DepthOrArraySize) >> (dst_subresource % res_desc.MipLevels)) : 1u);
+
+		// The smallest mipmap levels of block compressed formats are smaller than a block, but only whole blocks can be copied
+		if (api::format_block_count(convert_format(res_desc.Format), 4) == 1)
+		{
+			src_box.right = (src_box.right + 3) & ~3u;
+			src_box.bottom = (src_box.bottom + 3) & ~3u;
+		}
 	}
 
 	if (row_length != 0)

@@ -12,9 +12,10 @@ class LightTriangles
 public:
 	// creates the pipeline again when it is called again
 	void load(reshade::api::device *device);
-	// the views are the same as for the path tracer
+	// the views and the sampler are the same as for the path tracer
 	void update(reshade::api::command_list *cmd_list, const std::vector<RtMeshLight> &meshes,
-		reshade::api::resource_view attachments, reshade::api::resource_view instance_data, reshade::api::resource_view mesh_lights);
+		reshade::api::resource_view attachments, reshade::api::resource_view instance_data, reshade::api::resource_view mesh_lights,
+		reshade::api::sampler texture_sampler);
 	// call this after the path tracer ran
 	void end_frame(reshade::api::command_list *cmd_list);
 	void free();

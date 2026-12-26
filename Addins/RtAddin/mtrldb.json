@@ -48,7 +48,8 @@
 	//   index range, texture, vb, ib, constants, ps, vs
 	//
 	// type: standard, additive, coat, glass, headlight or emissive
-	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not
+	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not. those that are a decal in the
+	//   material data of the game stay standard
 	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game.
 	//   for coat, it is how much metal flake is in the paint under the clear coat
 	// roughness: 0 to 1. it is worked out from the material data and texture of the game if this is missing. for coat, it is the
