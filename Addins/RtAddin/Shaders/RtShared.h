@@ -88,6 +88,7 @@ enum InstanceMask : uint
 	InstanceMask_opaque = 1 << 0,
 	InstanceMask_transparent = 1 << 1,
 	InstanceMask_alphatest = 1 << 2,
+	InstanceMask_rain = 1 << 4, // the rays of the camera skip it, so it isn't part of all
 
 	InstanceMask_opaque_alphatest = (InstanceMask_opaque | InstanceMask_alphatest),
 	InstanceMask_all = (InstanceMask_opaque | InstanceMask_transparent | InstanceMask_alphatest),
@@ -101,6 +102,7 @@ enum MaterialType : uint
 	Material_Glass,				// non-headlight glass
 	Material_Headlight,			// headlight only
 	Material_Emissive,			// interprets albedo as emissive
+	Material_Rain,				// drawn on top of the denoised image, see the rain pass in Raytracing_inline.hlsl
 };
 
 enum InstanceFlag : uint

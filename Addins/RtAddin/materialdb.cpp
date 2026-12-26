@@ -335,6 +335,7 @@ namespace mtrldb
 			{ "glass", Material_Glass },
 			{ "headlight", Material_Headlight },
 			{ "emissive", Material_Emissive },
+			{ "rain", Material_Rain },
 		};
 		return types;
 	}
