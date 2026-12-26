@@ -207,14 +207,6 @@ float3 limit_firefly(float3 noisy, float neighbor_luminance, float history_lumin
 	return noisy * min(1.0, limit / max(get_luminance(noisy), 1e-6));
 }
 
-// rounds to the precision of a 16 bit float, up or down at random, so that the average stays the same.
-// writing to the history always rounds down otherwise. that happens in every frame, and adds up to a darker image
-float3 round_to_half(float3 value, float3 random)
-{
-	const uint3 lost_bits = 0x1fff; // of the mantissa
-	return asfloat((asuint(value) + uint3(random * float3(lost_bits + 1))) & ~lost_bits);
-}
-
 // the hue is the direction on the screen, the brightness is the speed. full brightness is 16 pixels per frame
 float3 get_motion_color(float2 screen_motion)
 {

@@ -10,6 +10,14 @@
 #define rcp_safe(x) rcp(max(x, 1e-15))
 #define sqr(x) (x * x)
 
+// rounds to the precision of a 16 bit float, up or down at random, so that the average stays the same.
+// writing to the history always rounds down otherwise. that happens in every frame, and adds up to a darker image
+float3 round_to_half(float3 value, float3 random)
+{
+	const uint3 lost_bits = 0x1fff; // of the mantissa
+	return asfloat((asuint(value) + uint3(random * float3(lost_bits + 1))) & ~lost_bits);
+}
+
 float3x3 create_basis(in float3 N)
 {
 	float3 U, V, W;
