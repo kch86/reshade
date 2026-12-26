@@ -45,7 +45,7 @@ float3 get_ray_dir(uint2 index, float2 size)
 {
 	const float2 d = ((float2(index) + 0.5) / size) * 2.0 - 1.0;
 	const float4 worldpos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.invViewProj);
-	return normalize(worldpos.xyz / worldpos.w - g_constants.viewPos.xyz);
+	return normalize(worldpos.xyz / worldpos.w);
 }
 
 NrdPixel load_pixel(uint2 index, float2 size)

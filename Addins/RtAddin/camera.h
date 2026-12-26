@@ -40,6 +40,16 @@ private:
 	DirectX::XMMATRIX viewproj;
 };
 
+// the inverse of a view projection matrix loses a lot of precision far away from the origin, because the rows of z and w
+// are almost the same. these two avoid that. matrices are row major, with the translation in the last column.
+
+// drops z from a (world) view projection matrix, which makes it affine.
+// world = inverse(remove_depth(viewproj)) * remove_depth(wvp)
+DirectX::XMMATRIX remove_depth(const DirectX::XMMATRIX &viewproj);
+
+// from the screen to the world, but relative to the camera at pos. for the directions of camera rays
+DirectX::XMMATRIX get_inverse_viewproj_at_camera(const DirectX::XMMATRIX &viewproj, DirectX::FXMVECTOR pos);
+
 // moves a draw from one camera to another. from and to are view projection matrices.
 // the depth range of the draw is kept, so depth biased draws still work.
 // returns false if the draw wasn't made with a perspective camera, like the 2d parts of the ui.

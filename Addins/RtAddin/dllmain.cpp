@@ -2149,16 +2149,6 @@ static void updateCamera(effect_runtime *runtime)
 	}
 }
 
-XMMATRIX getViewMatrix()
-{
-	if (s_ui_use_game_camera)
-	{
-		return XMMatrixInverse(0, s_game_camera.get_viewproj());
-	}
-
-	return XMMatrixInverse(0, s_camera.get_viewproj());
-}
-
 // from the world to the screen, for the camera that the path tracer uses
 XMMATRIX get_active_viewproj()
 {
@@ -2173,6 +2163,12 @@ XMVECTOR getViewPos()
 	}
 
 	return s_camera.get_pos();
+}
+
+// from the screen to the world, relative to the camera
+XMMATRIX getViewMatrix()
+{
+	return get_inverse_viewproj_at_camera(get_active_viewproj(), getViewPos());
 }
 
 XMFLOAT3 getSunDirection(float azimuth, float elevation)
