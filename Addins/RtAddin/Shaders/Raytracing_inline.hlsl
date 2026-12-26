@@ -83,8 +83,8 @@ uint get_ray_mask()
 	#endif
 }
 
-// the edge of a cutout is where the filtered alpha of the texture is half way between solid and cut out
-#define CUTOUT_OPACITY 0.5
+// everything up to this is cut out. the game has the same limit for all of its alpha tests
+#define CUTOUT_OPACITY (95.0 / 255.0)
 
 struct Visitor
 {
@@ -118,7 +118,7 @@ struct Visitor
 
 		if (opaque)
 		{
-			if (opacity >= CUTOUT_OPACITY)
+			if (opacity > CUTOUT_OPACITY)
 			{
 				return RayCandidate::init( true, 1.0 );
 			}
@@ -164,7 +164,7 @@ struct VisitorShadow
 
 		const float opacity = mtrl.opacity;
 
-		if (opacity >= CUTOUT_OPACITY)
+		if (opacity > CUTOUT_OPACITY)
 		{
 			return RayCandidate::init( true, 1.0 );
 		}
