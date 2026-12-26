@@ -115,8 +115,8 @@ void bvh_manager::destroy()
 	m_attachment_data_buffer.free();
 
 	m_compaction_queue.clear();
-	for (std::vector<uint32_t> &ids : m_compaction_ids)
-		ids.clear();
+	for (SizeRequest &request : m_size_requests)
+		request = {};
 	m_compacted_sizes.free();
 	m_compacted_sizes_readback.free();
 
@@ -163,13 +163,17 @@ void bvh_manager::compact_blases(command_list *cmd_list)
 		return state != m_geo_state.end() && !state->needs_rebuild ? &m_bvhs[state - m_geo_state.begin()] : nullptr;
 	};
 
-	const uint32_t frame = m_compaction_frame++ % CompactionDelay;
-	const uint64_t readback_offset = frame * SizesPerFrame;
-	std::vector<uint32_t> &ids = m_compaction_ids[frame];
+	SizeRequest &request = m_size_requests[m_next_size_request];
+	std::vector<uint32_t> &ids = request.ids;
+	const uint64_t readback_offset = m_next_size_request * SizesPerFrame;
 
-	// copy the BLASes that asked for their size 4 frames ago
+	// copy the BLASes of the oldest request
 	if (!ids.empty())
 	{
+		// try again in the next frame if the gpu isn't done
+		if (!request.fence || request.fence->GetCompletedValue() < request.signal)
+			return;
+
 		void *ptr;
 		ThrowIfFailed(d->map_buffer_region(m_compacted_sizes_readback.handle(), readback_offset, SizesPerFrame, map_access::read_only, &ptr));
 		uint64_t sizes[MaxCompactions];
@@ -195,8 +199,9 @@ void bvh_manager::compact_blases(command_list *cmd_list)
 		// this frame still traces against them, so none of the copies above can use their memory
 		for (const buffer_range &blas : old_blases)
 			free_blas(blas);
-		ids.clear();
+		request = {};
 	}
+	m_next_size_request = (m_next_size_request + 1) % CompactionDelay;
 
 	// ask for the sizes of the next ones
 	std::vector<buffer_range> blases;
@@ -219,6 +224,23 @@ void bvh_manager::compact_blases(command_list *cmd_list)
 		cmd_list->barrier(sizes, resource_usage::unordered_access, resource_usage::copy_source);
 		cmd_list->copy_buffer_region(sizes, 0, m_compacted_sizes_readback.handle(), readback_offset, blases.size() * sizeof(uint64_t));
 		cmd_list->barrier(sizes, resource_usage::copy_source, resource_usage::unordered_access);
+	}
+}
+
+void bvh_manager::on_submit(uint64_t fence, uint64_t signal)
+{
+	const std::unique_lock<std::shared_mutex> lock(m_mutex);
+
+	for (SizeRequest &request : m_size_requests)
+	{
+		if (request.ids.empty() || request.fence)
+			continue;
+
+		request.fence = reinterpret_cast<ID3D12Fence *>(fence);
+		request.signal = signal;
+		// the command list couldn't be sent, so these stay uncompacted
+		if (!request.fence)
+			request.ids.clear();
 	}
 }
 

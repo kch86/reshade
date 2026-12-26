@@ -2629,7 +2629,9 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 	if ((s_ui_show_rt) == false)
 	{
 		// if we skip "rendering", we still need to flush the d3d12 command list
-		s_d3d12cmdqueue->flush_immediate_command_list();
+		uint64_t signal = 0, fence = 0;
+		s_d3d12cmdqueue->flush_immediate_command_list(&signal, &fence);
+		s_bvh_manager.on_submit(fence, signal);
 		return true;
 	}
 
@@ -2647,6 +2649,7 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 
 	uint64_t signal = 0, fence = 0;
 	s_d3d12cmdqueue->flush_immediate_command_list(&signal, &fence);
+	s_bvh_manager.on_submit(fence, signal);
 
 	ID3D12Fence *fence12 = reinterpret_cast<ID3D12Fence *>(fence);
 	unlock_resource(runtime->get_device(), signal, fence12, output_target);
