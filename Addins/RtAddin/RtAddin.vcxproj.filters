@@ -99,6 +99,9 @@
     <ClCompile Include="level_detection.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="camera_keyframes.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\deps\minhook\src\buffer.c">
       <Filter>Deps</Filter>
     </ClCompile>
@@ -252,6 +255,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="level_detection.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="camera_keyframes.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="light_tiles.h">
