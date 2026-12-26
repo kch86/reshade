@@ -333,7 +333,7 @@ namespace
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	float s_ui_sky_brightness = 1.0f; // of the sky that the game draws, the color is for levels without one
-	float s_ui_max_t = 4000.0f;
+	float s_ui_max_t = 10000.0f; // buildings at the skyline of the city are up to 7000 away
 	int s_ui_drawCallBegin = 0;
 	int s_ui_drawCallEnd = 4095;
 	int s_ui_pathtrace_path_count = 3;
