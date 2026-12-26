@@ -171,6 +171,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="blas_pool.cpp" />
     <ClCompile Include="bvh_manager.cpp" />
     <ClCompile Include="camera.cpp" />
     <ClCompile Include="dllmain.cpp" />
@@ -238,6 +239,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="blas_pool.h" />
     <ClInclude Include="bvh_manager.h" />
     <ClInclude Include="camera.h" />
     <ClInclude Include="d3dx12.h" />

@@ -72,6 +72,10 @@ namespace reshade::d3d12
 		void build_acceleration_structure(api::rt_build_acceleration_structure_desc *desc,
 			uint32_t post_build_info_count,
 			api::rt_acceleration_structure_postbuild_info_desc *info_descs) final;
+		void emit_acceleration_structure_postbuild_info(const api::rt_acceleration_structure_postbuild_info_desc &desc,
+			uint32_t source_count,
+			const api::buffer_range *sources) final;
+		void copy_acceleration_structure(const api::buffer_range &dest, const api::buffer_range &source, api::rt_acceleration_structure_copy_mode mode) final;
 
 	protected:
 		device_impl *const _device_impl;

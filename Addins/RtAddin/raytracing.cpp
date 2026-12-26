@@ -8,6 +8,7 @@
 
 #include "Shaders\RaytracingHlslCompat.h"
 #include "raytracing.h"
+#include "blas_pool.h"
 #include "profiling.h"
 
 using namespace reshade::api;
@@ -280,10 +281,12 @@ AccelerationStructureBuffers build_bvh_native(ID3D12Device5* pDevice, ID3D12Grap
 	return buffers;
 }
 
-scopedresource buildBlas(device* device9,
+buffer_range buildBlas(device* device9,
 				   command_list *cmdlist,
 				   command_queue *cmdqueue,
-				   const BlasBuildDesc &desc)
+				   const BlasBuildDesc &desc,
+				   bool allow_compaction,
+				   BlasPool &pool)
 {
 	PROFILE_SCOPE("buildBlas");
 	Direct3DDevice9On12 *d3d9on12 = ((Direct3DDevice9 *)device9)->_d3d9on12_device;
@@ -318,6 +321,8 @@ scopedresource buildBlas(device* device9,
 	rt_build_acceleration_structure_inputs inputs = {};
 	inputs.descs_layout = rt_elements_layout::array;
 	inputs.flags = rt_acceleration_structure_build_flags::prefer_fast_trace;
+	if (allow_compaction)
+		inputs.flags |= rt_acceleration_structure_build_flags::allow_compaction;
 	inputs.desc_count = 1;
 	inputs.geometry_desc_array = &geomDesc;
 	inputs.type = rt_acceleration_structure_type::bottom_level;
@@ -327,18 +332,21 @@ scopedresource buildBlas(device* device9,
 
 	// Create the buffers. They need to support UAV, and since we are going to immediately use them, we create them with an unordered-access state
 	scopedresource scratch = allocateUAVBuffer(device12, info.scratch_data_size_in_bytes, resource_usage::unordered_access);
-	scopedresource bvh = allocateUAVBuffer(device12, info.result_data_max_size_in_bytes, resource_usage::acceleration_structure);
+	const buffer_range bvh = pool.allocate(device12, info.result_data_max_size_in_bytes);
 
 	// Create the bottom-level AS
 	rt_build_acceleration_structure_desc asDesc = {};
 	asDesc.inputs = inputs;
-	asDesc.dest_data = { .buffer = bvh.handle()};
+	asDesc.dest_data = bvh;
 	asDesc.scratch_data = { .buffer = scratch.handle()};
+
+	// the last frame can still be tracing against a BLAS that used this memory before
+	cmdlist->barrier(bvh.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
 
 	cmdlist->build_acceleration_structure(&asDesc, 0, nullptr);
 
 	// We need to insert a UAV barrier before using the acceleration structures in a raytracing operation
-	cmdlist->barrier(bvh.handle(), resource_usage::unordered_access, resource_usage::unordered_access);
+	cmdlist->barrier(bvh.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
 
 	return bvh;
 }

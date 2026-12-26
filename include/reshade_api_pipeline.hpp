@@ -1142,6 +1142,7 @@ namespace reshade::api
 		minimize_memory = 0x10,
 		perform_update = 0x20
 	};
+	RESHADE_DEFINE_ENUM_FLAG_OPERATORS(rt_acceleration_structure_build_flags);
 
 	enum class rt_elements_layout : uint32_t
 	{
@@ -1193,5 +1194,11 @@ namespace reshade::api
 	{
 		buffer_range dest_buffer;
 		rt_acceleration_structure_postbuild_info_type info_type;
+	};
+
+	enum class rt_acceleration_structure_copy_mode : uint32_t
+	{
+		clone = 0,
+		compact = 0x1
 	};
 }

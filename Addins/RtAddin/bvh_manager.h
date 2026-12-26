@@ -1,11 +1,13 @@
 #pragma once
 
+#include <deque>
 #include <span>
 #include <vector>
 #include <unordered_map>
 #include <shared_mutex>
 #include <DirectXMath.h>
 #include "raytracing.h"
+#include "blas_pool.h"
 #include "instance_matching.h"
 #include "Shaders/RtShared.h"
 
@@ -82,10 +84,11 @@ public:
 	void on_geo_draw(DrawDesc& desc);
 	void on_resource_destroy(reshade::api::resource_view view);
 	scopedresource build_tlas(DirectX::XMMATRIX *base_transform, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
+	// after the command list of build_tlas was sent to the gpu, with the values from flush_immediate_command_list
+	void on_submit(uint64_t fence, uint64_t signal);
 	reshade::api::resource_view build_attachments(reshade::api::command_list *cmd_list);
 	reshade::api::resource_view build_instance_data(reshade::api::command_list *cmd_list);
 
-	std::span<scopedresource> get_bvhs() { return m_bvhs; }
 	std::span<reshade::api::rt_instance_desc> get_instances() { return m_instances_flat; }
 	// DrawDesc::draw_id of every instance in the last tlas
 	const std::vector<uint32_t> &get_instance_draws() const { return m_instance_draws_flat; }
@@ -151,10 +154,13 @@ public:
 		uint32_t last_rebuild;
 		bool needs_rebuild;
 		bool dynamic;
+		uint32_t compaction_id; // 0 if the BLAS won't be compacted
 	};
 
 	using Attachment = AttachmentT<reshade::api::resource_view>;
 
+	// moves BLASes of static meshes to memory of the right size. only call this in frames that are sent to the gpu
+	void compact_blases(reshade::api::command_list *cmd_list);
 	void prune_stale_geo();
 	// finds last frame's world matrix for each instance of a mesh. m_prev_worlds is indexed like instances,
 	// and holds null for instances that are not visible or that are new
@@ -164,7 +170,26 @@ public:
 
 	std::vector<GeometryState> m_geo_state;
 	std::vector<BlasBuildDesc> m_geometry;
-	std::vector<scopedresource> m_bvhs;
+	std::vector<reshade::api::buffer_range> m_bvhs; // in m_blas_pool
+	BlasPool m_blas_pool;
+
+	// the compacted size is only known after the gpu has built the BLAS
+	struct SizeRequest
+	{
+		std::vector<uint32_t> ids; // compaction_id of the BLASes
+		// of the command list that writes the sizes. ReShade owns the fence, the reference keeps it alive until it was checked
+		ComPtr<ID3D12Fence> fence;
+		uint64_t signal = 0;
+	};
+	// ReShade has 4 command lists in flight at most, so with one request for each, the oldest should always be done
+	static constexpr uint32_t CompactionDelay = 4;
+	static constexpr uint32_t MaxCompactions = 10; // per frame
+	std::deque<uint32_t> m_compaction_queue; // compaction_id of new BLASes
+	SizeRequest m_size_requests[CompactionDelay];
+	scopedresource m_compacted_sizes; // written by the gpu, then copied to m_compacted_sizes_readback
+	scopedresource m_compacted_sizes_readback; // MaxCompactions for each frame of the delay
+	uint32_t m_next_size_request = 0; // the oldest one
+	uint32_t m_next_compaction_id = 1;
 	std::vector<std::vector<RtInstance>> m_instances;
 	std::vector<Attachment> m_attachments;
 

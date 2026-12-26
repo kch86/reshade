@@ -1074,3 +1074,48 @@ void reshade::d3d12::command_list_impl::build_acceleration_structure(
 		buffer_range);
 #endif
 }
+
+void reshade::d3d12::command_list_impl::emit_acceleration_structure_postbuild_info(
+	const api::rt_acceleration_structure_postbuild_info_desc &desc,
+	uint32_t source_count,
+	const api::buffer_range *sources)
+{
+	if (source_count == 0)
+		return;
+
+	com_ptr<ID3D12GraphicsCommandList4> cmdlist;
+	if (FAILED(_orig->QueryInterface(IID_PPV_ARGS(&cmdlist))))
+	{
+		LOG_ERROR() << "emit_acceleration_structure_postbuild_info failed, no ID3D12GraphicsCommandList4 available";
+		return;
+	}
+
+	_has_commands = true;
+
+	api::rt_acceleration_structure_postbuild_info_desc info_desc = desc;
+	D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC info_desc_native = {};
+	convert_rt_post_build_info_array({ &info_desc, 1 }, { &info_desc_native, 1 });
+
+	temp_mem<D3D12_GPU_VIRTUAL_ADDRESS> addresses(source_count);
+	for (uint32_t i = 0; i < source_count; ++i)
+		addresses[i] = to_native_gpu(sources[i].buffer) + sources[i].offset;
+
+	cmdlist->EmitRaytracingAccelerationStructurePostbuildInfo(&info_desc_native, source_count, addresses.p);
+}
+
+void reshade::d3d12::command_list_impl::copy_acceleration_structure(const api::buffer_range &dest, const api::buffer_range &source, api::rt_acceleration_structure_copy_mode mode)
+{
+	com_ptr<ID3D12GraphicsCommandList4> cmdlist;
+	if (FAILED(_orig->QueryInterface(IID_PPV_ARGS(&cmdlist))))
+	{
+		LOG_ERROR() << "copy_acceleration_structure failed, no ID3D12GraphicsCommandList4 available";
+		return;
+	}
+
+	_has_commands = true;
+
+	cmdlist->CopyRaytracingAccelerationStructure(
+		to_native_gpu(dest.buffer) + dest.offset,
+		to_native_gpu(source.buffer) + source.offset,
+		static_cast<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE>(mode));
+}

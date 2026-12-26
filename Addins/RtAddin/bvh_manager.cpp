@@ -102,6 +102,8 @@ void bvh_manager::destroy()
 {
 	m_geometry.clear();
 	m_geo_state.clear();
+	for (const buffer_range &bvh : m_bvhs)
+		m_blas_pool.free(bvh);
 	m_bvhs.clear();
 	m_instances.clear();
 	m_attachments.clear();
@@ -112,6 +114,12 @@ void bvh_manager::destroy()
 	m_instance_data_buffer.free();
 	m_attachment_data_buffer.free();
 
+	m_compaction_queue.clear();
+	for (SizeRequest &request : m_size_requests)
+		request = {};
+	m_compacted_sizes.free();
+	m_compacted_sizes_readback.free();
+
 	init();
 }
 
@@ -120,6 +128,114 @@ void bvh_manager::update_vbs(std::span<const resource> buffers)
 	PROFILE_SCOPE("vh_manager::update_vbs");
 	//TODO: do i want to hash the bound buffer handles or the contents?
 	m_current_draw_stream_hash = XXH3_64bits(buffers.data(), buffers.size_bytes());
+}
+
+void bvh_manager::compact_blases(command_list *cmd_list)
+{
+	PROFILE_SCOPE("bvh_manager::compact_blases");
+
+	device *const d = cmd_list->get_device();
+	constexpr uint64_t SizesPerFrame = MaxCompactions * sizeof(uint64_t);
+
+	if (m_compacted_sizes.handle() == 0)
+	{
+		resource res;
+		ThrowIfFailed(d->create_resource(
+			resource_desc(SizesPerFrame, memory_heap::gpu_only, resource_usage::unordered_access | resource_usage::copy_source),
+			nullptr, resource_usage::unordered_access, &res));
+		m_compacted_sizes = scopedresource(d, res);
+
+		ThrowIfFailed(d->create_resource(
+			resource_desc(CompactionDelay * SizesPerFrame, memory_heap::gpu_to_cpu, resource_usage::copy_dest),
+			nullptr, resource_usage::copy_dest, &res));
+		m_compacted_sizes_readback = scopedresource(d, res);
+	}
+
+	// returns nothing if the mesh is gone or has changed
+	auto find_blas = [this](uint32_t id) -> buffer_range * {
+		const auto state = std::find_if(m_geo_state.begin(), m_geo_state.end(), [id](const GeometryState &s) { return s.compaction_id == id; });
+		return state != m_geo_state.end() && !state->needs_rebuild ? &m_bvhs[state - m_geo_state.begin()] : nullptr;
+	};
+
+	SizeRequest &request = m_size_requests[m_next_size_request];
+	std::vector<uint32_t> &ids = request.ids;
+	const uint64_t readback_offset = m_next_size_request * SizesPerFrame;
+
+	// copy the BLASes of the oldest request
+	if (!ids.empty())
+	{
+		// try again in the next frame if the gpu isn't done
+		if (!request.fence || request.fence->GetCompletedValue() < request.signal)
+			return;
+
+		void *ptr;
+		ThrowIfFailed(d->map_buffer_region(m_compacted_sizes_readback.handle(), readback_offset, SizesPerFrame, map_access::read_only, &ptr));
+		uint64_t sizes[MaxCompactions];
+		memcpy(sizes, ptr, sizeof(sizes));
+		d->unmap_buffer_region(m_compacted_sizes_readback.handle());
+
+		std::vector<buffer_range> old_blases;
+		for (size_t i = 0; i < ids.size(); i++)
+		{
+			buffer_range *const blas = find_blas(ids[i]);
+			if (!blas)
+				continue;
+
+			const buffer_range compacted = m_blas_pool.allocate(d, sizes[i]);
+			// the last frame can still be tracing against a BLAS that used this memory before
+			cmd_list->barrier(compacted.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
+			cmd_list->copy_acceleration_structure(compacted, *blas, rt_acceleration_structure_copy_mode::compact);
+			cmd_list->barrier(compacted.buffer, resource_usage::unordered_access, resource_usage::unordered_access);
+
+			old_blases.push_back(*blas);
+			*blas = compacted;
+		}
+		// this frame still traces against them, so none of the copies above can use their memory
+		for (const buffer_range &blas : old_blases)
+			m_blas_pool.free(blas);
+		request = {};
+	}
+	m_next_size_request = (m_next_size_request + 1) % CompactionDelay;
+
+	// ask for the sizes of the next ones
+	std::vector<buffer_range> blases;
+	while (!m_compaction_queue.empty() && blases.size() < MaxCompactions)
+	{
+		const uint32_t id = m_compaction_queue.front();
+		m_compaction_queue.pop_front();
+		if (const buffer_range *const blas = find_blas(id))
+		{
+			ids.push_back(id);
+			blases.push_back(*blas);
+		}
+	}
+	if (!blases.empty())
+	{
+		const resource sizes = m_compacted_sizes.handle();
+		cmd_list->emit_acceleration_structure_postbuild_info(
+			{ .dest_buffer = { .buffer = sizes }, .info_type = rt_acceleration_structure_postbuild_info_type::compacted_size },
+			uint32_t(blases.size()), blases.data());
+		cmd_list->barrier(sizes, resource_usage::unordered_access, resource_usage::copy_source);
+		cmd_list->copy_buffer_region(sizes, 0, m_compacted_sizes_readback.handle(), readback_offset, blases.size() * sizeof(uint64_t));
+		cmd_list->barrier(sizes, resource_usage::copy_source, resource_usage::unordered_access);
+	}
+}
+
+void bvh_manager::on_submit(uint64_t fence, uint64_t signal)
+{
+	const std::unique_lock<std::shared_mutex> lock(m_mutex);
+
+	for (SizeRequest &request : m_size_requests)
+	{
+		if (request.ids.empty() || request.fence)
+			continue;
+
+		request.fence = reinterpret_cast<ID3D12Fence *>(fence);
+		request.signal = signal;
+		// the command list couldn't be sent, so these stay uncompacted
+		if (!request.fence)
+			request.ids.clear();
+	}
 }
 
 void bvh_manager::prune_stale_geo()
@@ -146,8 +262,8 @@ void bvh_manager::prune_stale_geo()
 		{
 			m_geometry[i] = m_geometry[count - 1];
 
-			m_bvhs[i].free();
-			m_bvhs[i] = std::move(m_bvhs[count - 1]);
+			m_blas_pool.free(m_bvhs[i]);
+			m_bvhs[i] = m_bvhs[count - 1];
 
 			m_instances[i] = m_instances[count - 1];
 
@@ -253,8 +369,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 	if (result == m_geometry.end())
 	{
 		PROFILE_SCOPE("new_geo");
-		scopedresource bvh = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc);
-		m_bvhs.push_back(std::move(bvh));
+		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, true, m_blas_pool));
 
 		//keep track of instance visible as well. drawing non-visible instances can result in artifacts
 		assert(instanceIndex == 0);
@@ -272,8 +387,10 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			.last_visible = m_frame_id,
 			.last_rebuild = m_frame_id,
 			.needs_rebuild = false,
-			.dynamic = !desc.is_static
+			.dynamic = !desc.is_static,
+			.compaction_id = m_next_compaction_id
 		});
+		m_compaction_queue.push_back(m_next_compaction_id++);
 
 		//TODO: add attachments to instance data
 		Attachment gpuattach = build_attachment(desc.cmd_list, desc.attachments);
@@ -301,8 +418,9 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 
 		if (geostate.needs_rebuild)
 		{
-			m_bvhs[index].free();
-			m_bvhs[index] = std::move(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc));
+			m_blas_pool.free(m_bvhs[index]);
+			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, m_blas_pool);
+			geostate.compaction_id = 0; // it changes, so it isn't static
 			geostate.needs_rebuild = false;
 			geostate.last_rebuild = m_frame_id;
 		}
@@ -460,7 +578,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
 		{
-			assert(m_bvhs[i].handle().handle != 0);
+			assert(m_bvhs[i].buffer.handle != 0);
 
 			const GeometryState &geostate = m_geo_state[i];
 			if (geostate.needs_rebuild || (geostate.dynamic && geostate.last_visible != m_frame_id))
@@ -488,7 +606,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 			const BlasBuildDesc &blas_desc = m_geometry[i];
 
 			rt_instance_desc instance{};
-			instance.acceleration_structure = { .buffer = m_bvhs[i].handle() };
+			instance.acceleration_structure = m_bvhs[i];
 			instance.instance_mask = get_instance_mask(blas_desc);
 			instance.flags = rt_instance_flags::none;
 
@@ -595,7 +713,11 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		TlasBuildDesc desc = {
 			.instances = {m_instances_flat.data(), m_instances_flat.size() }
 		};
-		return buildTlas(cmd_list, cmd_queue, desc);
+		scopedresource tlas = buildTlas(cmd_list, cmd_queue, desc);
+
+		// the new tlas still uses the old BLASes, the next one uses the compacted ones
+		compact_blases(cmd_list);
+		return tlas;
 	}
 
 	return {};
