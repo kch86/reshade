@@ -15,6 +15,7 @@ namespace game_material_table
 	struct Material
 	{
 		std::vector<std::string> names; // some materials have the same values
+		bool is_decal = false; // stickers and lettering
 		bool is_paint = false;
 		// only for paints
 		float roughness = 0.0f; // of the metal flakes

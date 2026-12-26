@@ -29,6 +29,7 @@ void LightTriangles::load(device *device)
 	};
 
 	pipeline_layout_param params[] = {
+		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler }),
 		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 3, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view }),
 		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view }),
 		pipeline_layout_param(constant_range{ .binding = 0, .count = sizeof(LightTrianglesConstants) / sizeof(int), .visibility = shader_stage::compute }),
@@ -78,7 +79,8 @@ void LightTriangles::create_buffer(uint32_t triangle_count)
 	m_srv = scopedresourceview(m_device, srv);
 }
 
-void LightTriangles::update(command_list *cmd_list, const std::vector<RtMeshLight> &meshes, resource_view attachments, resource_view instance_data, resource_view mesh_lights)
+void LightTriangles::update(command_list *cmd_list, const std::vector<RtMeshLight> &meshes, resource_view attachments, resource_view instance_data, resource_view mesh_lights,
+	sampler texture_sampler)
 {
 	if (meshes.empty())
 		return;
@@ -93,6 +95,11 @@ void LightTriangles::update(command_list *cmd_list, const std::vector<RtMeshLigh
 	const resource_view srvs[] = { attachments, instance_data, mesh_lights };
 	const resource_view uav = m_uav.handle();
 	const descriptor_set_update updates[] = {
+		{
+			.count = 1,
+			.type = descriptor_type::sampler,
+			.descriptors = &texture_sampler,
+		},
 		{
 			.count = ARRAYSIZE(srvs),
 			.type = descriptor_type::shader_resource_view,
