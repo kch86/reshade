@@ -47,6 +47,13 @@ namespace lightdb
 		float outer_angle = 0.0f;
 		float down_angle = 0.0f;
 
+		// low beam of a car lamp instead of a spot light
+		bool has_beam = false;
+		float beam_side_angle = 0.0f;
+		float beam_peak_angle = 0.0f;
+		float beam_falloff = 0.0f;
+		float beam_above = 0.0f;
+
 		// how bright the parts behind the glass are
 		float glow = 0.0f;
 		float mirror_glow = 0.0f;

@@ -119,10 +119,21 @@ namespace lightdb
 				light.down_angle = get_float(json, "down_angle", 0.0f, -90.0f, 90.0f) * deg_to_rad;
 				light.glow = get_float(json, "glow", 0.0f, 0.0f, 1e6f);
 				light.mirror_glow = get_float(json, "mirror_glow", 0.0f, 0.0f, 1e6f);
+				if (const Json *beam = find_member(json, "beam"))
+				{
+					check_members(*beam, { "side_angle", "peak_angle", "falloff", "above" });
+					if (find_member(json, "inner_angle") || find_member(json, "outer_angle"))
+						throw std::runtime_error("a light can't have both \"beam\" and a spot light's angles");
+					light.has_beam = true;
+					light.beam_side_angle = get_float(*beam, "side_angle", 28.0f, 1.0f, 90.0f) * deg_to_rad;
+					light.beam_peak_angle = get_float(*beam, "peak_angle", 1.5f, 0.1f, 45.0f) * deg_to_rad;
+					light.beam_falloff = get_float(*beam, "falloff", 1.5f, 0.0f, 10.0f);
+					light.beam_above = get_float(*beam, "above", 0.0f, 0.0f, 1.0f);
+				}
 				return;
 			}
 
-			for (const char *name : { "end", "down_angle", "glow", "mirror_glow" })
+			for (const char *name : { "end", "down_angle", "glow", "mirror_glow", "beam" })
 			{
 				if (find_member(json, name))
 					throw std::runtime_error(std::string("only car lamps can have \"") + name + "\"");
@@ -171,7 +182,7 @@ namespace lightdb
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection" });
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "beam", "glow", "mirror_glow", "color_end", "reflection" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -226,7 +237,15 @@ namespace lightdb
 				check_members(json, { "sun", "lights" });
 				if (const Json *sun = find_member(json, "sun"))
 					db.sun = read_sun(*sun);
-				add_all(db, get_array(json, "lights"), "light", add_light);
+
+				// a level replaces the lights that have the same name in the common file
+				Database file;
+				add_all(file, get_array(json, "lights"), "light", add_light);
+				std::erase_if(db.lights, [&](const LightDef &common) {
+					return std::any_of(file.lights.begin(), file.lights.end(), [&](const LightDef &light) { return light.name == common.name; });
+				});
+				std::move(file.lights.begin(), file.lights.end(), std::back_inserter(db.lights));
+				db.used_fields |= file.used_fields;
 			}
 			catch (const std::exception &e)
 			{

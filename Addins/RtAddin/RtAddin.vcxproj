@@ -445,6 +445,9 @@
     <CopyFileToFolders Include="lightdb.json">
       <FileType>Document</FileType>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="lightdb_crib01.json">
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="lightdb_showroom.json">
       <FileType>Document</FileType>
     </CopyFileToFolders>

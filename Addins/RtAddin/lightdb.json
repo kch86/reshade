@@ -1,6 +1,6 @@
 // the sun, and lights that belong to geometry of the game and can be in any level. F11 loads this file again.
 // lights that only one level has are in lightdb_<level>.json. it's loaded together with the level, whose name is in the overlay.
-// it has the same members as this file. a sun in it replaces this one
+// it has the same members as this file. a sun in it replaces this one, and its lights replace the ones with the same name here
 // all hashes are of the contents, so they are the same in every run
 {
 	// the overlay starts with these values. changes there are not saved
@@ -25,6 +25,12 @@
 	//   "car lamps": the draw is the glass of the lamps. they are discs that are about as large as the glass, one for each side:
 	//     end: front or rear, which end of the car they are at
 	//     down_angle: degrees that they point down
+	//     beam: optional, a low beam instead of a spot light. it ends at the direction of the lamp, so down_angle moves that up or down.
+	//       intensity is the one of its brightest part. angles are in degrees:
+	//       peak_angle: how far below the end the brightest part is
+	//       falloff: how fast it gets darker further down, where the road is closer. 0 doesn't
+	//       side_angle: where it fades out to the sides
+	//       above: how bright it is above the end, relative to the brightest part
 	//     glow: brightness of a white part behind the glass next to the bulb
 	//     mirror_glow: brightness of a mirror when looking into the light, so only inside of the angles of a spot light
 	//   "objects": one light for each separate object in the mesh, about as large as the object:
@@ -52,10 +58,9 @@
 			"place" : "car lamps",
 			"end" : "front",
 			"color" : [1.0, 0.93, 0.82],
-			"intensity" : 100,
-			"inner_angle" : 8,
-			"outer_angle" : 40,
-			"down_angle" : 3,
+			// the city is far brighter than the front end, see lightdb_showroom.json
+			"intensity" : 20000,
+			"beam" : { "peak_angle" : 1.5, "falloff" : 1.5, "side_angle" : 28, "above" : 0.03 },
 			"glow" : 1,
 			"mirror_glow" : 3,
 		},

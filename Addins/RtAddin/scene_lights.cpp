@@ -223,6 +223,17 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 			// if it is not a spot light, every direction is inside of the inner angle
 			light.cos_inner = def.is_spot ? cosf(def.inner_angle) : -1.0f;
 			light.cos_outer = def.is_spot ? cosf(def.outer_angle) : -2.0f;
+			if (def.has_beam)
+			{
+				XMStoreFloat3(&light.axis, XMVector3Normalize(transform({ 0.0f, 1.0f, 0.0f }, 0.0f)));
+				// at the rear it would be upside down otherwise. the shader gets the upper side from cross(dir, axis)
+				if (def.end == light_placement::End::Rear)
+					light.axis = { -light.axis.x, -light.axis.y, -light.axis.z };
+				light.beam_side = sinf(def.beam_side_angle);
+				light.beam_peak = sinf(def.beam_peak_angle);
+				light.beam_falloff = def.beam_falloff;
+				light.beam_above = def.beam_above;
+			}
 
 			XMStoreFloat3(&light.glow_pos, transform(placement.glow_pos, 1.0f));
 			light.glow_radius = placement.glow_radius;
