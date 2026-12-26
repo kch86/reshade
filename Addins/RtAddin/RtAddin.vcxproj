@@ -171,6 +171,8 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="blas_pool.cpp" />
+    <ClCompile Include="blas_queries.cpp" />
     <ClCompile Include="bvh_manager.cpp" />
     <ClCompile Include="camera.cpp" />
     <ClCompile Include="dllmain.cpp" />
@@ -190,7 +192,10 @@
     <ClCompile Include="timing.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="blas_pool.h" />
+    <ClInclude Include="blas_queries.h" />
     <ClInclude Include="bvh_manager.h" />
+    <ClInclude Include="range_allocator.h" />
     <ClInclude Include="camera.h" />
     <ClInclude Include="d3dx12.h" />
     <ClInclude Include="denoiser.h" />

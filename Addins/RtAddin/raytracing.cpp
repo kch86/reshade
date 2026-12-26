@@ -283,7 +283,8 @@ AccelerationStructureBuffers build_bvh_native(ID3D12Device5* pDevice, ID3D12Grap
 scopedresource buildBlas(device* device9,
 				   command_list *cmdlist,
 				   command_queue *cmdqueue,
-				   const BlasBuildDesc &desc)
+				   const BlasBuildDesc &desc,
+				   bool allow_compaction)
 {
 	PROFILE_SCOPE("buildBlas");
 	Direct3DDevice9On12 *d3d9on12 = ((Direct3DDevice9 *)device9)->_d3d9on12_device;
@@ -318,6 +319,8 @@ scopedresource buildBlas(device* device9,
 	rt_build_acceleration_structure_inputs inputs = {};
 	inputs.descs_layout = rt_elements_layout::array;
 	inputs.flags = rt_acceleration_structure_build_flags::prefer_fast_trace;
+	if (allow_compaction)
+		inputs.flags |= rt_acceleration_structure_build_flags::allow_compaction;
 	inputs.desc_count = 1;
 	inputs.geometry_desc_array = &geomDesc;
 	inputs.type = rt_acceleration_structure_type::bottom_level;

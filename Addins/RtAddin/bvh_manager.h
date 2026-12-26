@@ -6,6 +6,8 @@
 #include <shared_mutex>
 #include <DirectXMath.h>
 #include "raytracing.h"
+#include "blas_pool.h"
+#include "blas_queries.h"
 #include "instance_matching.h"
 #include "Shaders/RtShared.h"
 
@@ -81,11 +83,27 @@ public:
 	void on_geo_updated(reshade::api::resource res);
 	void on_geo_draw(DrawDesc& desc);
 	void on_resource_destroy(reshade::api::resource_view view);
-	scopedresource build_tlas(DirectX::XMMATRIX *base_transform, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
+	scopedresource build_tlas(DirectX::XMMATRIX *base_transform, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue, uint32_t timer);
 	reshade::api::resource_view build_attachments(reshade::api::command_list *cmd_list);
 	reshade::api::resource_view build_instance_data(reshade::api::command_list *cmd_list);
 
-	std::span<scopedresource> get_bvhs() { return m_bvhs; }
+	// after the command list of build_tlas was sent to the gpu
+	void on_submit(reshade::api::command_queue *cmd_queue) { m_blas_queries.on_submit(cmd_queue); }
+	// only affects new BLASes, so call destroy to build the others again
+	void enable_compaction(bool enable) { m_enable_compaction = enable; }
+	struct BlasStats
+	{
+		uint32_t count = 0;
+		uint32_t compacted_count = 0;
+		uint64_t memory = 0;
+		uint64_t full_memory = 0; // without compaction
+		uint64_t compacted_size = 0; // of the BLASes in the pool, without its unused parts
+	};
+	BlasStats get_blas_stats() const;
+	const BlasQueries &get_blas_queries() const { return m_blas_queries; }
+	// destroy keeps the queries, since the gpu can still be using them
+	void destroy_queries(reshade::api::device *d) { m_blas_queries.destroy(d); }
+
 	std::span<reshade::api::rt_instance_desc> get_instances() { return m_instances_flat; }
 	// DrawDesc::draw_id of every instance in the last tlas
 	const std::vector<uint32_t> &get_instance_draws() const { return m_instance_draws_flat; }
@@ -153,8 +171,24 @@ public:
 		bool dynamic;
 	};
 
+	struct Blas
+	{
+		scopedresource buffer; // as big as the build could get, freed when the BLAS is compacted
+		BlasPool::Allocation compacted;
+		uint64_t full_size = 0;
+		uint32_t id = 0; // changes with every build
+		bool allow_compaction = false;
+		bool size_requested = false;
+
+		reshade::api::buffer_range range() { return compacted ? compacted.range() : reshade::api::buffer_range{ .buffer = buffer.handle() }; }
+	};
+
 	using Attachment = AttachmentT<reshade::api::resource_view>;
 
+	Blas build_blas(const DrawDesc &desc);
+	void free_blas(Blas &blas);
+	// moves the BLASes that stopped changing to memory of the right size
+	void compact_blases(reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
 	void prune_stale_geo();
 	// finds last frame's world matrix for each instance of a mesh. m_prev_worlds is indexed like instances,
 	// and holds null for instances that are not visible or that are new
@@ -164,7 +198,7 @@ public:
 
 	std::vector<GeometryState> m_geo_state;
 	std::vector<BlasBuildDesc> m_geometry;
-	std::vector<scopedresource> m_bvhs;
+	std::vector<Blas> m_bvhs;
 	std::vector<std::vector<RtInstance>> m_instances;
 	std::vector<Attachment> m_attachments;
 
@@ -181,6 +215,12 @@ public:
 	instance_matching::Matcher m_matcher;
 	std::vector<const DirectX::XMMATRIX *> m_match_candidates;
 	std::vector<const DirectX::XMMATRIX *> m_prev_worlds;
+
+	BlasPool m_blas_pool;
+	BlasQueries m_blas_queries;
+	std::unordered_map<uint32_t, uint64_t> m_compacted_sizes; // by Blas::id, only used in compact_blases
+	uint32_t m_next_blas_id = 0;
+	bool m_enable_compaction = true;
 
 	std::shared_mutex m_mutex;
 

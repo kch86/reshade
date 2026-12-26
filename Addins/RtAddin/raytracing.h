@@ -119,7 +119,8 @@ struct TlasBuildDesc
 scopedresource buildBlas(reshade::api::device* d3d9On12Device,
 				   reshade::api::command_list *cmdlist,
 				   reshade::api::command_queue* cmdqueue,
-				   const BlasBuildDesc& desc);
+				   const BlasBuildDesc& desc,
+				   bool allow_compaction);
 
 scopedresource buildTlas(reshade::api::command_list* cmdlist,
 	reshade::api::command_queue *cmdqueue,

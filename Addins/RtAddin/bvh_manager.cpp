@@ -5,6 +5,7 @@
 #include <reshade.hpp>
 #include "hash.h"
 #include "profiling.h"
+#include "timing.h"
 
 using namespace reshade::api;
 using namespace DirectX;
@@ -102,7 +103,11 @@ void bvh_manager::destroy()
 {
 	m_geometry.clear();
 	m_geo_state.clear();
+	for (Blas &blas : m_bvhs)
+		free_blas(blas);
 	m_bvhs.clear();
+	m_blas_pool.destroy();
+	m_blas_queries.reset_times();
 	m_instances.clear();
 	m_attachments.clear();
 	m_instances_flat.clear();
@@ -120,6 +125,110 @@ void bvh_manager::update_vbs(std::span<const resource> buffers)
 	PROFILE_SCOPE("vh_manager::update_vbs");
 	//TODO: do i want to hash the bound buffer handles or the contents?
 	m_current_draw_stream_hash = XXH3_64bits(buffers.data(), buffers.size_bytes());
+}
+
+bvh_manager::Blas bvh_manager::build_blas(const DrawDesc &desc)
+{
+	Blas blas;
+	blas.id = m_next_blas_id++;
+	blas.allow_compaction = m_enable_compaction;
+
+	const uint32_t timer = m_blas_queries.start_timer(desc.cmd_list, desc.cmd_queue, BlasQueries::Timer_Build, 1);
+	blas.buffer = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, blas.allow_compaction);
+	m_blas_queries.stop_timer(desc.cmd_list, timer);
+
+	blas.full_size = desc.cmd_list->get_device()->get_resource_desc(blas.buffer.handle()).buffer.size;
+	return blas;
+}
+
+void bvh_manager::free_blas(Blas &blas)
+{
+	blas.buffer.free();
+	m_blas_pool.free(blas.compacted);
+}
+
+void bvh_manager::compact_blases(command_list *cmd_list, command_queue *cmd_queue)
+{
+	PROFILE_SCOPE("bvh_manager::compact_blases");
+
+	// a mesh that is still changing gets a new BLAS soon, so the work would be wasted
+	constexpr uint32_t UnchangedFrames = 30;
+
+	device *const d = cmd_list->get_device();
+
+	m_compacted_sizes.clear();
+	m_blas_queries.read(d, m_compacted_sizes);
+
+	std::vector<Blas *> to_compact;
+	std::vector<BlasPool::Allocation> allocations;
+	std::vector<BlasQueries::Request> requests;
+	const uint32_t max_requests = m_blas_queries.get_max_requests();
+
+	for (size_t i = 0; i < m_bvhs.size(); i++)
+	{
+		Blas &blas = m_bvhs[i];
+		if (!blas.allow_compaction || blas.compacted || m_geo_state[i].needs_rebuild)
+			continue;
+
+		if (blas.size_requested)
+		{
+			const auto size = m_compacted_sizes.find(blas.id);
+			if (size != m_compacted_sizes.end() && size->second != 0)
+			{
+				to_compact.push_back(&blas);
+				allocations.push_back(m_blas_pool.allocate(d, size->second));
+			}
+		}
+		else if (requests.size() < max_requests && (m_frame_id - m_geo_state[i].last_rebuild) >= UnchangedFrames)
+		{
+			blas.size_requested = true;
+			requests.push_back({ .blas_id = blas.id, .blas = blas.range() });
+		}
+	}
+
+	if (!to_compact.empty())
+	{
+		const uint32_t timer = m_blas_queries.start_timer(cmd_list, cmd_queue, BlasQueries::Timer_Compact, uint32_t(to_compact.size()));
+
+		// the last frame can still be tracing against BLASes that used this memory before
+		BlasPool::barrier(cmd_list, allocations);
+		for (size_t i = 0; i < to_compact.size(); i++)
+		{
+			cmd_list->copy_acceleration_structure(allocations[i].range(), to_compact[i]->range(), rt_acceleration_structure_copy_mode::compact);
+			to_compact[i]->compacted = allocations[i];
+			to_compact[i]->buffer.free();
+		}
+		BlasPool::barrier(cmd_list, allocations);
+
+		m_blas_queries.stop_timer(cmd_list, timer);
+	}
+
+	m_blas_queries.end_frame(cmd_list, cmd_queue, requests);
+}
+
+bvh_manager::BlasStats bvh_manager::get_blas_stats() const
+{
+	auto get_buffer_memory = [](const Blas &blas) {
+		return (blas.full_size + BlasPool::PageSize - 1) / BlasPool::PageSize * BlasPool::PageSize;
+	};
+
+	BlasStats stats;
+	stats.count = uint32_t(m_bvhs.size());
+	stats.memory = m_blas_pool.get_memory();
+	for (const Blas &blas : m_bvhs)
+	{
+		stats.full_memory += get_buffer_memory(blas);
+		if (blas.compacted)
+		{
+			stats.compacted_count++;
+			stats.compacted_size += blas.compacted.size;
+		}
+		else
+		{
+			stats.memory += get_buffer_memory(blas);
+		}
+	}
+	return stats;
 }
 
 void bvh_manager::prune_stale_geo()
@@ -146,7 +255,7 @@ void bvh_manager::prune_stale_geo()
 		{
 			m_geometry[i] = m_geometry[count - 1];
 
-			m_bvhs[i].free();
+			free_blas(m_bvhs[i]);
 			m_bvhs[i] = std::move(m_bvhs[count - 1]);
 
 			m_instances[i] = m_instances[count - 1];
@@ -253,8 +362,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 	if (result == m_geometry.end())
 	{
 		PROFILE_SCOPE("new_geo");
-		scopedresource bvh = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc);
-		m_bvhs.push_back(std::move(bvh));
+		m_bvhs.push_back(build_blas(desc));
 
 		//keep track of instance visible as well. drawing non-visible instances can result in artifacts
 		assert(instanceIndex == 0);
@@ -301,8 +409,8 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 
 		if (geostate.needs_rebuild)
 		{
-			m_bvhs[index].free();
-			m_bvhs[index] = std::move(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc));
+			free_blas(m_bvhs[index]);
+			m_bvhs[index] = build_blas(desc);
 			geostate.needs_rebuild = false;
 			geostate.last_rebuild = m_frame_id;
 		}
@@ -425,7 +533,7 @@ void bvh_manager::match_instances(std::vector<RtInstance> &instances)
 	}
 }
 
-scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* cmd_list, command_queue* cmd_queue)
+scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* cmd_list, command_queue* cmd_queue, uint32_t timer)
 {
 	PROFILE_SCOPE("bvh_manager::build_tlas");
 
@@ -434,6 +542,8 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 	if (m_bvhs.size() > 0)
 	{
 		device *d = cmd_list->get_device();
+
+		compact_blases(cmd_list, cmd_queue);
 
 		std::vector<rt_instance_desc> instances;
 		instances.reserve(m_bvhs.size());
@@ -460,7 +570,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
 		{
-			assert(m_bvhs[i].handle().handle != 0);
+			assert(m_bvhs[i].range().buffer.handle != 0);
 
 			const GeometryState &geostate = m_geo_state[i];
 			if (geostate.needs_rebuild || (geostate.dynamic && geostate.last_visible != m_frame_id))
@@ -488,7 +598,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 			const BlasBuildDesc &blas_desc = m_geometry[i];
 
 			rt_instance_desc instance{};
-			instance.acceleration_structure = { .buffer = m_bvhs[i].handle() };
+			instance.acceleration_structure = m_bvhs[i].range();
 			instance.instance_mask = get_instance_mask(blas_desc);
 			instance.flags = rt_instance_flags::none;
 
@@ -595,7 +705,10 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		TlasBuildDesc desc = {
 			.instances = {m_instances_flat.data(), m_instances_flat.size() }
 		};
-		return buildTlas(cmd_list, cmd_queue, desc);
+		timing::start_timer(cmd_list, timer);
+		scopedresource tlas = buildTlas(cmd_list, cmd_queue, desc);
+		timing::stop_timer(cmd_list, timer);
+		return tlas;
 	}
 
 	return {};

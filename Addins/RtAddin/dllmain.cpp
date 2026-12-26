@@ -348,6 +348,7 @@ namespace
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	float s_ui_unseen_light_weight = 0.03f; // only for light tiles
 	int s_ui_light_candidates = 4;
+	bool s_ui_compact_blases = true;
 	float s_ui_dim_light = 0.02f; // on the screen, where 1 is white
 	float s_ui_local_light_brightness = 1.0f;
 	float s_ui_exposure = 0.0f; // in stops
@@ -396,6 +397,7 @@ namespace
 	FpsCamera s_camera;
 	uint32_t s_frame_id = 0;
 	uint32_t s_rt_timer = 0;
+	uint32_t s_tlas_timer = 0;
 	uint32_t s_light_triangles_timer = 0;
 	uint32_t s_denoiser_timer = 0;
 
@@ -757,6 +759,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_d3d12cmdqueue = cmd_queue;
 			timing::init(s_d3d12cmdqueue, 64);
 			s_rt_timer = timing::alloc_timer_handle();
+			s_tlas_timer = timing::alloc_timer_handle();
 			s_light_triangles_timer = timing::alloc_timer_handle();
 			s_denoiser_timer = timing::alloc_timer_handle();
 		}
@@ -2071,7 +2074,8 @@ static void update_rt()
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
 		s_d3d12cmdlist,
-		s_d3d12cmdqueue);
+		s_d3d12cmdqueue,
+		s_tlas_timer);
 
 	// build all the bindless attachments
 	s_attachments_srv = s_bvh_manager.build_attachments(s_d3d12cmdlist);
@@ -2625,6 +2629,7 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 	{
 		// if we skip "rendering", we still need to flush the d3d12 command list
 		s_d3d12cmdqueue->flush_immediate_command_list();
+		s_bvh_manager.on_submit(s_d3d12cmdqueue);
 		return true;
 	}
 
@@ -2642,6 +2647,7 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 
 	uint64_t signal = 0, fence = 0;
 	s_d3d12cmdqueue->flush_immediate_command_list(&signal, &fence);
+	s_bvh_manager.on_submit(s_d3d12cmdqueue);
 
 	ID3D12Fence *fence12 = reinterpret_cast<ID3D12Fence *>(fence);
 	unlock_resource(runtime->get_device(), signal, fence12, output_target);
@@ -2811,6 +2817,28 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::Text("trace: %.2fms", timer);
 	ImGui::Text("light triangles: %.2fms", timing::get_timer_value(s_light_triangles_timer));
 	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
+	ImGui::Text("tlas build: %.2fms", timing::get_timer_value(s_tlas_timer));
+
+	if (ImGui::Checkbox("Compact BLASes", &s_ui_compact_blases))
+	{
+		// builds all of them again
+		s_bvh_manager.enable_compaction(s_ui_compact_blases);
+		clear_bvhs();
+	}
+	{
+		const bvh_manager::BlasStats stats = s_bvh_manager.get_blas_stats();
+		const float mb = 1.0f / (1024.0f * 1024.0f);
+		ImGui::Text("blases: %u, %.2f MB, %.2f MB without compaction", stats.count, stats.memory * mb, stats.full_memory * mb);
+		ImGui::Text("compacted: %u, %.2f MB used", stats.compacted_count, stats.compacted_size * mb);
+
+		auto show_time = [](const char *name, BlasQueries::Timer timer) {
+			const BlasQueries::Time &last = s_bvh_manager.get_blas_queries().get_last(timer);
+			const BlasQueries::Time &most = s_bvh_manager.get_blas_queries().get_most(timer);
+			ImGui::Text("%s: last %.3fms for %u, most %.3fms for %u", name, last.ms, last.count, most.ms, most.count);
+		};
+		show_time("blas builds", BlasQueries::Timer_Build);
+		show_time("blas compaction", BlasQueries::Timer_Compact);
+	}
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
 	{
@@ -2876,6 +2904,7 @@ static void do_shutdown()
 	s_lights.free();
 
 	s_bvh_manager.destroy();
+	s_bvh_manager.destroy_queries(s_d3d12device);
 
 	s_empty_buffer.free();
 	s_empty_srv.free();
