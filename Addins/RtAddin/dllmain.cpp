@@ -622,7 +622,7 @@ static void load_rt_pipeline()
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 8, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 9, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
@@ -2400,6 +2400,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	}
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
 	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
+	resource_view light_profiles_srv = s_lights.upload_profiles(s_d3d12cmdlist);
 
 	timing::start_timer(s_d3d12cmdlist, s_light_triangles_timer);
 	s_light_triangles.update(s_d3d12cmdlist, s_lights.get_mesh_lights(), s_attachments_srv, s_instance_data_srv, mesh_lights_srv, s_texture_sampler);
@@ -2463,6 +2464,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv2(mesh_lights_srv),
 		s_light_tiles.get_prev_srv(),
 		get_srv2(light_triangles_srv),
+		get_srv2(light_profiles_srv),
 	};
 
 	resource_view uavs[2 + TraceOutput_Count] = {

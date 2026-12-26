@@ -4,6 +4,7 @@
 // picks lights for a surface, and works out how much of their light it reflects.
 // the shader that includes this has to declare these before:
 //   g_lights, g_mesh_lights, g_light_triangles: all lights of the scene
+//   g_light_profiles, g_texture_sampler: see LightShape.h
 //   g_rtScene, g_constants
 //   VisitorShadow: decides which surfaces block the light
 //   get_ray_origin_offset(RayDesc, Surface)
@@ -13,6 +14,7 @@
 #include "Material.h"
 #include "Sampling.h"
 #include "Raytracing.h"
+#include "LightShape.h"
 
 struct Shade
 {
@@ -21,25 +23,6 @@ struct Shade
 	float3 specular_reflectance;
 	float3 diffuse_reflectance;
 };
-
-// low beam of a car: ends right above dir, and is brightest a bit below it. the road close to the car needs less light
-float get_beam(RtLight light, float3 dir)
-{
-	const float above_edge = 0.01;
-
-	const float side = dot(dir, light.axis);
-	const float down = -dot(dir, cross(light.dir, light.axis));
-	const float height = down < light.beam_peak ? smoothstep(-above_edge, light.beam_peak, down) : pow(light.beam_peak / down, light.beam_falloff);
-	return max(height, light.beam_above) * exp(-pow2(side / light.beam_side));
-}
-
-// 1 inside of the inner angle, 0 outside of the outer angle
-float get_spot_falloff(RtLight light, float3 dir)
-{
-	if (light.beam_side > 0.0)
-		return get_beam(light, dir);
-	return pow2(smoothstep(light.cos_outer, light.cos_inner, dot(dir, light.dir)));
-}
 
 // reflections of emissive meshes are traced below this roughness, and sampled like the other lights above it
 #define MESH_LIGHT_MIN_ROUGHNESS 0.3

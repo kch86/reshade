@@ -4,6 +4,8 @@
 
 #include <reshade.hpp>
 
+#include <DirectXPackedVector.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -226,16 +228,20 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 			// if it is not a spot light, every direction is inside of the inner angle
 			light.cos_inner = def.is_spot ? cosf(def.inner_angle) : -1.0f;
 			light.cos_outer = def.is_spot ? cosf(def.outer_angle) : -2.0f;
-			if (def.has_beam)
+			light.profile = def.profile;
+			if (light.profile != 0 && light.type == Light_Disc)
 			{
-				XMStoreFloat3(&light.axis, XMVector3Normalize(transform({ 0.0f, 1.0f, 0.0f }, 0.0f)));
-				// at the rear it would be upside down otherwise. the shader gets the upper side from cross(dir, axis)
-				if (def.end == light_placement::End::Rear)
-					light.axis = { -light.axis.x, -light.axis.y, -light.axis.z };
-				light.beam_side = sinf(def.beam_side_angle);
-				light.beam_peak = sinf(def.beam_peak_angle);
-				light.beam_falloff = def.beam_falloff;
-				light.beam_above = def.beam_above;
+				// the left side of a car is at y. seen from its rear lamps, that is on the right
+				light_placement::Vec3 axis = placement.axis;
+				if (lightdb::is_car_lamp(def.place))
+					axis = { 0.0f, def.end == light_placement::End::Front ? 1.0f : -1.0f, 0.0f };
+
+				// it has to be at a right angle to the direction. any axis is fine if there is none
+				const XMVECTOR world_dir = XMLoadFloat3(&light.dir);
+				XMVECTOR side = XMVector3Cross(world_dir, transform(axis, 0.0f));
+				if (!(XMVectorGetX(XMVector3LengthSq(side)) > 1e-6f))
+					side = XMVector3Orthogonal(world_dir);
+				XMStoreFloat3(&light.axis, XMVector3Normalize(XMVector3Cross(side, world_dir)));
 			}
 
 			XMStoreFloat3(&light.glow_pos, transform(placement.glow_pos, 1.0f));
@@ -363,6 +369,9 @@ void SceneLights::free()
 	m_mesh_lights.clear();
 	m_buffer.free();
 	m_mesh_buffer.free();
+	m_profiles.free();
+	m_profiles_srv.free();
+	m_profiles_version = 0;
 }
 
 resource_view SceneLights::upload(device *device)
@@ -379,4 +388,49 @@ resource_view SceneLights::upload_mesh_lights(device *device)
 		return {};
 
 	return m_mesh_buffer.upload(device, m_mesh_lights.data(), static_cast<uint32_t>(m_mesh_lights.size()), sizeof(RtMeshLight));
+}
+
+resource_view SceneLights::upload_profiles(command_list *cmd_list)
+{
+	const std::vector<std::vector<float>> &profiles = lightdb::get_profiles();
+	if (m_profiles_version == lightdb::get_version() || profiles.empty())
+		return m_profiles_srv.handle();
+	m_profiles_version = lightdb::get_version();
+
+	device *const device = cmd_list->get_device();
+	const uint32_t count = static_cast<uint32_t>(profiles.size());
+	const uint32_t row_size = LIGHT_PROFILE_SIZE * sizeof(PackedVector::HALF);
+	const uint64_t slice_size = uint64_t(row_size) * LIGHT_PROFILE_SIZE;
+	// so that the rows and slices don't need any padding for the copy
+	static_assert(row_size % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0 && row_size * LIGHT_PROFILE_SIZE % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT == 0);
+
+	resource res;
+	ThrowIfFailed(device->create_resource(resource_desc(count * slice_size, memory_heap::cpu_to_gpu, resource_usage::copy_source),
+		nullptr, resource_usage::cpu_access, &res));
+	scopedresource upload(device, res); // it is only deleted after the gpu is done with it
+
+	void *ptr = nullptr;
+	ThrowIfFailed(device->map_buffer_region(res, 0, count * slice_size, map_access::write_only, &ptr));
+	for (uint32_t i = 0; i < count; i++)
+	{
+		PackedVector::XMConvertFloatToHalfStream(reinterpret_cast<PackedVector::HALF *>(static_cast<uint8_t *>(ptr) + i * slice_size), sizeof(PackedVector::HALF),
+			profiles[i].data(), sizeof(float), profiles[i].size());
+	}
+	device->unmap_buffer_region(res);
+
+	const resource_desc desc(LIGHT_PROFILE_SIZE, LIGHT_PROFILE_SIZE, static_cast<uint16_t>(count), 1, format::r16_float, 1,
+		memory_heap::gpu_only, resource_usage::shader_resource | resource_usage::copy_dest);
+	ThrowIfFailed(device->create_resource(desc, nullptr, resource_usage::copy_dest, &res));
+	m_profiles.free();
+	m_profiles = scopedresource(device, res);
+	for (uint32_t i = 0; i < count; i++)
+		cmd_list->copy_buffer_to_texture(upload.handle(), i * slice_size, 0, 0, res, i);
+	cmd_list->barrier(res, resource_usage::copy_dest, resource_usage::shader_resource);
+
+	resource_view srv;
+	ThrowIfFailed(device->create_resource_view(res, resource_usage::shader_resource,
+		resource_view_desc(resource_view_type::texture_2d_array, format::r16_float, 0, 1, 0, count), &srv));
+	m_profiles_srv.free();
+	m_profiles_srv = scopedresourceview(device, srv);
+	return srv;
 }
