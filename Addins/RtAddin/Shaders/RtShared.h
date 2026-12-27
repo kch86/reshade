@@ -272,14 +272,16 @@ struct RtConstants
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
 	uint lightSampling; // LightSampling flags
 
-	float3 skyColor; // radiance of rays that don't hit anything
+	float3 skyColor; // radiance of rays that don't hit anything, if there is no sky
 	uint lightCandidates; // lights that the first surface chooses from
 
 	float4x4 prevViewProj; // of the last frame, for the light tiles
 
 	float unseenLightWeight; // how often lights that didn't reach the tile in the last frame get picked, compared to those
 							 // that did. it must not be 0, or new lights would never be found
-	float3 pad; // the last space in the root signature, use this for new constants
+	float skyBrightness; // scale of the sky texture
+	uint hasSky; // the game has drawn a sky, see Sky.h
+	float pad; // the last space in the root signature, use this for new constants
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 
