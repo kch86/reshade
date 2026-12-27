@@ -20,6 +20,7 @@ StructuredBuffer<RtLight> g_lights : register(t4, space1);
 StructuredBuffer<RtMeshLight> g_mesh_lights : register(t5, space1);
 StructuredBuffer<RtLightTriangle> g_light_triangles : register(t7, space1);
 Texture2D<float3> g_sky : register(t8, space1);
+Texture2DArray<float> g_light_profiles : register(t9, space1);
 
 RWTexture2D<float4> g_rtOutput : register(u0);
 

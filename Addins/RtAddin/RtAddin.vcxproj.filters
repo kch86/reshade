@@ -45,6 +45,9 @@
     <ClCompile Include="hash.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ies_profile.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="camera.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -191,6 +194,9 @@
     <ClInclude Include="Shaders\LightTiles.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\LightIes.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="Shaders\SceneLights.h">
       <Filter>Shaders</Filter>
     </ClInclude>
@@ -266,6 +272,9 @@
     <ClInclude Include="light_placement.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ies_profile.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="lightdb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -315,7 +324,13 @@
     <CopyFileToFolders Include="lightdb.json">
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="lightdb_crib01.json">
+      <Filter>Resource Files</Filter>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="lightdb_showroom.json">
+      <Filter>Resource Files</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="LightProfiles\low_beam.ies">
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
   </ItemGroup>

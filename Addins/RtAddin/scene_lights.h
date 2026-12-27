@@ -60,6 +60,8 @@ public:
 	// null if there are no lights
 	reshade::api::resource_view upload(reshade::api::device *device);
 	reshade::api::resource_view upload_mesh_lights(reshade::api::device *device);
+	// a texture array with all profiles of the light db
+	reshade::api::resource_view upload_profiles(reshade::api::command_list *cmd_list);
 	const std::vector<RtLight> &get_lights() const { return m_lights; }
 	const std::vector<RtMeshLight> &get_mesh_lights() const { return m_mesh_lights; }
 
@@ -110,4 +112,7 @@ private:
 	std::unordered_map<uint64_t, MeshBounds> m_mesh_bounds; // by the buffers of the mesh
 	bvh_manager::FrameUploadBuffer m_buffer;
 	bvh_manager::FrameUploadBuffer m_mesh_buffer;
+	scopedresource m_profiles;
+	scopedresourceview m_profiles_srv;
+	uint32_t m_profiles_version = 0; // of the light db that they are from
 };

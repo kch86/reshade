@@ -4,6 +4,7 @@
 // picks lights for a surface, and works out how much of their light it reflects.
 // the shader that includes this has to declare these before:
 //   g_lights, g_mesh_lights, g_light_triangles: all lights of the scene
+//   g_light_profiles, g_texture_sampler: see LightIes.h
 //   g_rtScene, g_constants
 //   VisitorShadow: decides which surfaces block the light
 //   get_ray_origin_offset(RayDesc, Surface)
@@ -13,6 +14,7 @@
 #include "Material.h"
 #include "Sampling.h"
 #include "Raytracing.h"
+#include "LightIes.h"
 
 struct Shade
 {
@@ -21,12 +23,6 @@ struct Shade
 	float3 specular_reflectance;
 	float3 diffuse_reflectance;
 };
-
-// 1 inside of the inner angle, 0 outside of the outer angle
-float get_spot_falloff(RtLight light, float3 dir)
-{
-	return pow2(smoothstep(light.cos_outer, light.cos_inner, dot(dir, light.dir)));
-}
 
 // reflections of emissive meshes are traced below this roughness, and sampled like the other lights above it
 #define MESH_LIGHT_MIN_ROUGHNESS 0.3
@@ -214,7 +210,9 @@ Light get_light(RtLight source, LightPoint light_point, float3 pos)
 	}
 
 	const float cos_light = saturate(dot(-light.sample_dir, source.dir));
-	light.color = source.color * get_lamp_fade(source, pos) * get_spot_falloff(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
+	// the profile is for the lamp as a whole. if each point of the disc had its own, a sharp edge would be as wide as the lamp
+	const float3 shape_dir = source.type == Light_Disc && source.profile != 0 ? normalize(pos - source.pos) : -light.sample_dir;
+	light.color = source.color * get_lamp_fade(source, pos) * get_spot_falloff(source, shape_dir) * cos_light / max(distance2, pow2(min_distance));
 
 	if (source.type == Light_Rect)
 	{
