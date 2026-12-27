@@ -294,7 +294,7 @@
     <ClInclude Include="Shaders\RtShared.h" />
     <ClInclude Include="Shaders\Sampling.h" />
     <ClInclude Include="Shaders\LightTiles.h" />
-    <ClInclude Include="Shaders\LightShape.h" />
+    <ClInclude Include="Shaders\LightIes.h" />
     <ClInclude Include="Shaders\SceneLights.h" />
     <ClInclude Include="Shaders\SceneMaterial.h" />
     <ClInclude Include="Shaders\TemporalShared.h" />

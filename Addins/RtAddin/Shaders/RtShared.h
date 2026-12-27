@@ -178,7 +178,7 @@ enum LightType : uint
 	Light_Mesh, // all triangles of an emissive instance, see RtMeshLight
 };
 
-#define LIGHT_PROFILE_SIZE 256 // width and height of a light profile, see LightShape.h
+#define LIGHT_PROFILE_SIZE 256 // width and height of a light profile, see LightIes.h
 
 // everything that gets sampled with shadow rays. the sun only uses the first two groups and the type
 struct RtLight

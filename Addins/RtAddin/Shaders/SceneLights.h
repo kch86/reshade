@@ -4,7 +4,7 @@
 // picks lights for a surface, and works out how much of their light it reflects.
 // the shader that includes this has to declare these before:
 //   g_lights, g_mesh_lights, g_light_triangles: all lights of the scene
-//   g_light_profiles, g_texture_sampler: see LightShape.h
+//   g_light_profiles, g_texture_sampler: see LightIes.h
 //   g_rtScene, g_constants
 //   VisitorShadow: decides which surfaces block the light
 //   get_ray_origin_offset(RayDesc, Surface)
@@ -14,7 +14,7 @@
 #include "Material.h"
 #include "Sampling.h"
 #include "Raytracing.h"
-#include "LightShape.h"
+#include "LightIes.h"
 
 struct Shade
 {

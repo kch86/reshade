@@ -30,6 +30,6 @@ namespace ies
 	// throws std::runtime_error if something is wrong
 	Profile parse(const std::string &text);
 
-	// the texels that get_light_profile in LightShape.h looks up, size * size of them
+	// the texels that get_light_profile in LightIes.h looks up, size * size of them
 	std::vector<float> get_texels(const Profile &profile, uint32_t size);
 }

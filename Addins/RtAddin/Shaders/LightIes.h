@@ -1,5 +1,5 @@
-#ifndef LIGHT_SHAPE_HLSL
-#define LIGHT_SHAPE_HLSL
+#ifndef LIGHT_IES_HLSL
+#define LIGHT_IES_HLSL
 
 // how bright a light is in each direction. the shader that includes this has to declare these before:
 //   g_light_profiles: Texture2DArray<float> with all profiles of the light db

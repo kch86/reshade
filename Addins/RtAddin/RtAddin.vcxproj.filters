@@ -194,7 +194,7 @@
     <ClInclude Include="Shaders\LightTiles.h">
       <Filter>Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="Shaders\LightShape.h">
+    <ClInclude Include="Shaders\LightIes.h">
       <Filter>Shaders</Filter>
     </ClInclude>
     <ClInclude Include="Shaders\SceneLights.h">
