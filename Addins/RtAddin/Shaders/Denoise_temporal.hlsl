@@ -52,7 +52,7 @@ float3 get_ray_dir(float2 pixel, float2 size)
 {
 	const float2 d = (pixel / size) * 2.0 - 1.0;
 	float4 worldpos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.invViewProj);
-	return normalize(worldpos.xyz / worldpos.w - g_constants.viewPos.xyz);
+	return normalize(worldpos.xyz / worldpos.w);
 }
 
 // solid objects without a valid motion are new, and are most likely moving too
