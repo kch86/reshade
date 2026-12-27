@@ -178,6 +178,8 @@ enum LightType : uint
 	Light_Mesh, // all triangles of an emissive instance, see RtMeshLight
 };
 
+#define LIGHT_PROFILE_SIZE 256 // width and height of a light profile, see LightIes.h
+
 // everything that gets sampled with shadow rays. the sun only uses the first two groups and the type
 struct RtLight
 {
@@ -191,7 +193,7 @@ struct RtLight
 	float3 pos; // center
 	float half_length; // of a rect, along the axis
 
-	float3 axis; // of a rect, at a right angle to dir
+	float3 axis; // of a rect or a profile, at a right angle to dir. it points to the left for the profile of a headlight
 	float half_width;
 
 	float cos_inner; // the spot light fades out between these two
@@ -206,6 +208,9 @@ struct RtLight
 				// for a rect, the change of its color from the center to the side at cross(dir, axis)
 	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow.
 					   // for a rect, how bright it is in sharp reflections, relative to its real brightness
+
+	uint profile; // slice of the light profiles plus 1. 0 if the light has none, then it's a spot light
+	float3 pad;
 };
 
 // a triangle of a mesh light, in the space of the world. LightTriangles.hlsl fills these once per frame
