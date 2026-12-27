@@ -16,25 +16,28 @@ PEAK_CANDELA = 20000        # the light db scales the brightest direction to its
 EDGE_ANGLE = -0.57          # where the light ends on the left. 1 cm lower per meter
 EDGE_SLOPE = 15.0           # how steep the edge rises on the right
 EDGE_MAX_ANGLE = 1.5        # where it stops rising
-EDGE_FADE = (-0.25, 1.0)    # the light fades in between these two distances below the edge
+EDGE_FADE = (-0.15, 0.15)   # the light fades in between these two distances below the edge
 
 NEAR_ANGLE = 1.5            # further down than this, the road is closer and needs less light
 NEAR_FALLOFF = 1.5          # exponent, how fast it gets darker there
 RAISED_WIDTH = 2.2          # the part above EDGE_ANGLE on the right gets darker over about this angle
 SIDE_WIDTH = 28.0           # same to both sides
-LIGHT_ABOVE = 0.03          # light above the edge, relative to the peak. real lamps have some too, it lights up signs
+LIGHT_ABOVE = 0.015         # light above the edge, relative to the peak. real lamps have some too, it lights up signs.
+                            # with more of it, pale walls get so bright that the edge is hard to see
 
 
-def make_angles(fine_end, step, others):
-    """Even steps from -fine_end to fine_end, and the other angles on both sides."""
-    count = round(fine_end / step)
-    fine = [round(i * step, 2) for i in range(-count, count + 1)]
-    return sorted(fine + others + [-angle for angle in others])
+def make_steps(start, end, step):
+    return [round(start + i * step, 2) for i in range(round((end - start) / step) + 1)]
+
+
+def make_angles(steps, others):
+    """All of the steps, and the other angles on both sides."""
+    return sorted(set(steps + others + [-angle for angle in others]))
 
 
 # close together where the edge is
-HORIZONTAL = make_angles(8, 0.5, [9, 10, 12, 14, 17, 20, 25, 30, 35, 40, 50, 60, 75, 90])
-VERTICAL = make_angles(4, 0.2, [4.5, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50, 70, 90])
+HORIZONTAL = make_angles(make_steps(-8, 0, 0.5) + make_steps(0, 8, 0.25), [9, 10, 12, 14, 17, 20, 25, 30, 35, 40, 50, 60, 75, 90])
+VERTICAL = make_angles(make_steps(-4, 4, 0.2) + make_steps(-1, 2, 0.05), [4.5, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50, 70, 90])
 
 
 def smoothstep(start, end, x):
