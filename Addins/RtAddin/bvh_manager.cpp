@@ -1,6 +1,7 @@
 
 #include "bvh_manager.h"
 #include "raytracing.h"
+#include "camera.h"
 
 #include <reshade.hpp>
 #include "hash.h"
@@ -571,7 +572,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 
 		assert(m_bvhs.size() == m_instances.size());
 
-		const XMMATRIX inv_viewproj = base_transform ? XMMatrixInverse(nullptr, *base_transform) : XMMatrixIdentity();
+		const XMMATRIX inv_viewproj = base_transform ? XMMatrixInverse(nullptr, remove_depth(*base_transform)) : XMMatrixIdentity();
 
 		m_instance_draws_flat.clear();
 		m_mesh_lights.clear();
@@ -623,7 +624,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 						//matrices are row major, so mult happens right to left
 						// hack: update the instance's transform with this actual world transform
 						// when the object is drawn again, we'll copy this transform  into prev_transform
-						instanceData.transform = inv_viewproj * instanceData.transform;
+						instanceData.transform = inv_viewproj * remove_depth(instanceData.transform);
 						instanceData.transform_is_world = true;
 					}
 				}

@@ -144,6 +144,22 @@ DirectX::XMMATRIX& GameCamera::get_viewproj()
 	return viewproj;
 }
 
+XMMATRIX remove_depth(const XMMATRIX &viewproj)
+{
+	return XMMATRIX(viewproj.r[0], viewproj.r[1], viewproj.r[3], XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f));
+}
+
+XMMATRIX get_inverse_viewproj_at_camera(const XMMATRIX &viewproj, FXMVECTOR pos)
+{
+	// with the camera at the origin, only z has a translation
+	const float depth_offset = XMVectorGetX(XMVector3Dot(viewproj.r[2], pos)) + XMVectorGetW(viewproj.r[2]);
+	return XMMatrixInverse(nullptr, XMMATRIX(
+		XMVectorSetW(viewproj.r[0], 0.0f),
+		XMVectorSetW(viewproj.r[1], 0.0f),
+		XMVectorSetW(viewproj.r[2], depth_offset),
+		XMVectorSetW(viewproj.r[3], 0.0f)));
+}
+
 // rotation, mirroring and uniform scale
 static bool is_rigid(const XMMATRIX &world)
 {
@@ -176,21 +192,17 @@ bool change_camera(const XMMATRIX &from, const XMMATRIX &to, bool check_camera, 
 	if (XMVectorGetX(XMVector3Dot(depth_rest, depth_rest)) > w_length_sq * 1e-6f)
 		return false;
 
-	// without z, the matrices are affine and the world matrix comes out without the precision loss of the depth range
-	const XMMATRIX from_affine(from.r[0], from.r[1], from.r[3], last_row);
-	const XMMATRIX to_affine(to.r[0], to.r[1], to.r[3], last_row);
-
 	XMVECTOR determinant;
-	const XMMATRIX from_inverse = XMMatrixInverse(&determinant, from_affine);
+	const XMMATRIX from_inverse = XMMatrixInverse(&determinant, remove_depth(from));
 	if (fabs(XMVectorGetX(determinant)) < 1e-8f)
 		return false;
 
 	// matrices are row major, so mult happens right to left
-	const XMMATRIX world = from_inverse * XMMATRIX(wvp.r[0], wvp.r[1], wvp.r[3], last_row);
+	const XMMATRIX world = from_inverse * remove_depth(wvp);
 	if (check_camera && !is_rigid(world))
 		return false;
 
-	const XMMATRIX moved = to_affine * world;
+	const XMMATRIX moved = remove_depth(to) * world;
 	wvp.r[0] = moved.r[0];
 	wvp.r[1] = moved.r[1];
 	wvp.r[2] = moved.r[2] * depth_scale + last_row * depth_offset;
