@@ -210,7 +210,9 @@ Light get_light(RtLight source, LightPoint light_point, float3 pos)
 	}
 
 	const float cos_light = saturate(dot(-light.sample_dir, source.dir));
-	light.color = source.color * get_lamp_fade(source, pos) * get_spot_falloff(source, -light.sample_dir) * cos_light / max(distance2, pow2(min_distance));
+	// the profile is for the lamp as a whole. if each point of the disc had its own, a sharp edge would be as wide as the lamp
+	const float3 shape_dir = source.type == Light_Disc && source.profile != 0 ? normalize(pos - source.pos) : -light.sample_dir;
+	light.color = source.color * get_lamp_fade(source, pos) * get_spot_falloff(source, shape_dir) * cos_light / max(distance2, pow2(min_distance));
 
 	if (source.type == Light_Rect)
 	{
