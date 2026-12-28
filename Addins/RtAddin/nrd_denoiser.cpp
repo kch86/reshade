@@ -1,5 +1,6 @@
 #include <imgui/imgui.h> // has to come before reshade.hpp
 #include "nrd_denoiser.h"
+#include "camera.h"
 
 #include <algorithm>
 #include <cstring>
@@ -457,7 +458,7 @@ void NrdDenoiser::run_own_pass(const DenoiserFrame &frame, const Camera &camera,
 	const nrd::ReblurHitDistanceParameters hit_distance_params; // the same defaults as in ReblurSettings
 
 	NrdConstants cb = {};
-	cb.invViewProj = XMMatrixInverse(nullptr, frame.viewproj);
+	cb.invViewProj = get_inverse_viewproj_at_camera(frame.viewproj, frame.view_pos);
 	cb.prevViewProj = m_prev_viewproj;
 	cb.viewPos = frame.view_pos;
 	cb.viewDir = camera.dir;

@@ -176,13 +176,17 @@
     <ClCompile Include="camera.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="hash.cpp" />
+    <ClCompile Include="ies_profile.cpp" />
     <ClCompile Include="game_material_table.cpp" />
+    <ClCompile Include="game_view.cpp" />
     <ClCompile Include="materialdb.cpp" />
     <ClCompile Include="level_detection.cpp" />
+    <ClCompile Include="camera_keyframes.cpp" />
     <ClCompile Include="lightdb.cpp" />
     <ClCompile Include="light_tiles.cpp" />
     <ClCompile Include="light_fog.cpp" />
     <ClCompile Include="light_triangles.cpp" />
+    <ClCompile Include="sky.cpp" />
     <ClCompile Include="scene_lights.cpp" />
     <ClCompile Include="material_editor.cpp" />
     <ClCompile Include="nrd_denoiser.cpp" />
@@ -258,14 +262,18 @@
     <ClInclude Include="instance_matching.h" />
     <ClInclude Include="game_material.h" />
     <ClInclude Include="game_material_table.h" />
+    <ClInclude Include="game_view.h" />
     <ClInclude Include="materialdb.h" />
     <ClInclude Include="db_json.h" />
     <ClInclude Include="light_placement.h" />
+    <ClInclude Include="ies_profile.h" />
     <ClInclude Include="level_detection.h" />
+    <ClInclude Include="camera_keyframes.h" />
     <ClInclude Include="lightdb.h" />
     <ClInclude Include="light_tiles.h" />
     <ClInclude Include="light_fog.h" />
     <ClInclude Include="light_triangles.h" />
+    <ClInclude Include="sky.h" />
     <ClInclude Include="scene_lights.h" />
     <ClInclude Include="material_editor.h" />
     <ClInclude Include="nrd\nrd_build.h" />
@@ -283,10 +291,13 @@
     <ClInclude Include="Shaders\PickShared.h" />
     <ClInclude Include="Shaders\FogShared.h" />
     <ClInclude Include="Shaders\LightTrianglesShared.h" />
+    <ClInclude Include="Shaders\SkyShared.h" />
+    <ClInclude Include="Shaders\Sky.h" />
     <ClInclude Include="Shaders\RayTracingHlslCompat.h" />
     <ClInclude Include="Shaders\RtShared.h" />
     <ClInclude Include="Shaders\Sampling.h" />
     <ClInclude Include="Shaders\LightTiles.h" />
+    <ClInclude Include="Shaders\LightIes.h" />
     <ClInclude Include="Shaders\SceneLights.h" />
     <ClInclude Include="Shaders\SceneMaterial.h" />
     <ClInclude Include="Shaders\TemporalShared.h" />
@@ -436,6 +447,36 @@
       <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
       <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
     </CustomBuild>
+    <CustomBuild Include="Shaders\Sky.hlsl">
+      <FileType>Document</FileType>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">dxc -E draw_sky -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compiling %(Filename).hlsl: dxc -E draw_sky -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</TreatOutputAsContent>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">dxc -E draw_sky -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E draw_sky -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Rain.hlsl">
+      <FileType>Document</FileType>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">dxc -E rain -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compiling %(Filename).hlsl: dxc -E rain -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)Shaders\*.h;$(ProjectDir)Shaders\Raytracing_inline.hlsl;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</TreatOutputAsContent>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">dxc -E rain -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E rain -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;$(ProjectDir)Shaders\Raytracing_inline.hlsl;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
+    </CustomBuild>
     <CustomBuild Include="Shaders\Raytracing_inline.hlsl">
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compute</ShaderType>
       <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">6.6</ShaderModel>
@@ -478,8 +519,16 @@
     <CopyFileToFolders Include="lightdb.json">
       <FileType>Document</FileType>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="lightdb_crib01.json">
+      <FileType>Document</FileType>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="lightdb_showroom.json">
       <FileType>Document</FileType>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="LightProfiles\low_beam.ies">
+      <FileType>Document</FileType>
+      <DestinationFolders Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(OutDir)LightProfiles;</DestinationFolders>
+      <DestinationFolders Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)LightProfiles;</DestinationFolders>
     </CopyFileToFolders>
     <None Include="packages.config" />
     <CopyFileToFolders Include="Reshade.ini">

@@ -45,6 +45,9 @@
     <ClCompile Include="hash.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ies_profile.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="camera.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -90,6 +93,9 @@
     <ClCompile Include="game_material_table.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="game_view.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="materialdb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -97,6 +103,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="level_detection.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="camera_keyframes.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\deps\minhook\src\buffer.c">
@@ -121,6 +130,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="light_triangles.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="sky.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="scene_lights.cpp">
@@ -185,6 +197,9 @@
     <ClInclude Include="Shaders\LightTiles.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\LightIes.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="Shaders\SceneLights.h">
       <Filter>Shaders</Filter>
     </ClInclude>
@@ -239,7 +254,16 @@
     <ClInclude Include="Shaders\LightTrianglesShared.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\SkyShared.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="Shaders\Sky.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="game_material_table.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="game_view.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="game_material.h">
@@ -254,10 +278,16 @@
     <ClInclude Include="light_placement.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ies_profile.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="lightdb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="level_detection.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="camera_keyframes.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="light_tiles.h">
@@ -267,6 +297,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="light_triangles.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="sky.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="scene_lights.h">
@@ -300,7 +333,13 @@
     <CopyFileToFolders Include="lightdb.json">
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="lightdb_crib01.json">
+      <Filter>Resource Files</Filter>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="lightdb_showroom.json">
+      <Filter>Resource Files</Filter>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="LightProfiles\low_beam.ies">
       <Filter>Resource Files</Filter>
     </CopyFileToFolders>
   </ItemGroup>
@@ -327,6 +366,12 @@
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\LightTriangles.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Sky.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Rain.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\Raytracing_inline.hlsl">

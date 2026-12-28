@@ -88,6 +88,7 @@ enum InstanceMask : uint
 	InstanceMask_opaque = 1 << 0,
 	InstanceMask_transparent = 1 << 1,
 	InstanceMask_alphatest = 1 << 2,
+	InstanceMask_rain = 1 << 4, // the rays of the camera skip it, so it isn't part of all
 
 	InstanceMask_opaque_alphatest = (InstanceMask_opaque | InstanceMask_alphatest),
 	InstanceMask_all = (InstanceMask_opaque | InstanceMask_transparent | InstanceMask_alphatest),
@@ -101,6 +102,7 @@ enum MaterialType : uint
 	Material_Glass,				// non-headlight glass
 	Material_Headlight,			// headlight only
 	Material_Emissive,			// interprets albedo as emissive
+	Material_Rain,				// drawn on top of the denoised image, see Rain.hlsl
 };
 
 enum InstanceFlag : uint
@@ -178,6 +180,8 @@ enum LightType : uint
 	Light_Mesh, // all triangles of an emissive instance, see RtMeshLight
 };
 
+#define LIGHT_PROFILE_SIZE 256 // width and height of a light profile, see LightIes.h
+
 // everything that gets sampled with shadow rays. the sun only uses the first two groups and the type
 struct RtLight
 {
@@ -191,7 +195,7 @@ struct RtLight
 	float3 pos; // center
 	float half_length; // of a rect, along the axis
 
-	float3 axis; // of a rect, at a right angle to dir
+	float3 axis; // of a rect or a profile, at a right angle to dir. it points to the left for the profile of a headlight
 	float half_width;
 
 	float cos_inner; // the spot light fades out between these two
@@ -206,6 +210,9 @@ struct RtLight
 				// for a rect, the change of its color from the center to the side at cross(dir, axis)
 	float mirror_glow; // radiance of a mirror when looking into the light, relative to glow.
 					   // for a rect, how bright it is in sharp reflections, relative to its real brightness
+
+	uint profile; // slice of the light profiles plus 1. 0 if the light has none, then it's a spot light
+	float3 pad;
 };
 
 // a triangle of a mesh light, in the space of the world. LightTriangles.hlsl fills these once per frame
@@ -248,7 +255,7 @@ enum LightSampling
 
 struct RtConstants
 {
-	float4x4 viewMatrix;
+	float4x4 viewMatrix; // from the screen to the world, relative to the camera
 
 	float3 viewPos;
 	float dimLight; // light that is darker than this only gets a shadow ray some of the time
@@ -272,14 +279,16 @@ struct RtConstants
 	uint writeImage; // write diffuse + specular + emission to the final image, for when there is no denoiser
 	uint lightSampling; // LightSampling flags
 
-	float3 skyColor; // radiance of rays that don't hit anything
+	float3 skyColor; // radiance of rays that don't hit anything, if there is no sky
 	uint lightCandidates; // lights that the first surface chooses from
 
 	float4x4 prevViewProj; // of the last frame, for the light tiles
 
 	float unseenLightWeight; // how often lights that didn't reach the tile in the last frame get picked, compared to those
 							 // that did. it must not be 0, or new lights would never be found
-	float3 pad; // the last space in the root signature, use this for new constants
+	float skyBrightness; // scale of the sky texture
+	uint hasSky; // the game has drawn a sky, see Sky.h
+	float pad; // the last space in the root signature, use this for new constants
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 

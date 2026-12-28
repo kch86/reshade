@@ -101,6 +101,8 @@ public:
 		float scale;
 	};
 	const std::vector<MeshLight> &get_mesh_lights() const { return m_mesh_lights; }
+	// the last tlas has rain in it
+	bool has_rain() const { return m_has_rain; }
 	// without them, the emissive instances are only visible
 	void enable_mesh_lights(bool enable) { m_enable_mesh_lights = enable; }
 	// leaves out the fog that the game draws in the cones of its lights
@@ -205,6 +207,7 @@ public:
 	bool m_enable_mesh_lights = true;
 	bool m_hide_fake_fog = false;
 	uint32_t m_highlighted_draw = 0;
+	bool m_has_rain = false;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;
 
 	// scratch memory for match_instances

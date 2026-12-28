@@ -62,6 +62,8 @@ public:
 	reshade::api::resource_view upload(reshade::api::device *device);
 	reshade::api::resource_view upload_mesh_lights(reshade::api::device *device);
 	reshade::api::resource_view upload_fog_cones(reshade::api::device *device);
+	// a texture array with all profiles of the light db
+	reshade::api::resource_view upload_profiles(reshade::api::command_list *cmd_list);
 	const std::vector<RtLight> &get_lights() const { return m_lights; }
 	const std::vector<RtMeshLight> &get_mesh_lights() const { return m_mesh_lights; }
 	const std::vector<RtFogCone> &get_fog_cones() const { return m_fog_cones; }
@@ -117,4 +119,7 @@ private:
 	bvh_manager::FrameUploadBuffer m_buffer;
 	bvh_manager::FrameUploadBuffer m_mesh_buffer;
 	bvh_manager::FrameUploadBuffer m_fog_buffer;
+	scopedresource m_profiles;
+	scopedresourceview m_profiles_srv;
+	uint32_t m_profiles_version = 0; // of the light db that they are from
 };

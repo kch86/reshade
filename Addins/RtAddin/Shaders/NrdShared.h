@@ -5,7 +5,7 @@
 
 struct NrdConstants
 {
-	float4x4 invViewProj;
+	float4x4 invViewProj; // relative to the camera
 	float4x4 prevViewProj; // of the last frame
 
 	float4 viewPos;

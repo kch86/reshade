@@ -5,7 +5,7 @@
 
 struct TemporalConstants
 {
-	float4x4 invViewProj;
+	float4x4 invViewProj; // relative to the camera
 	float4x4 prevViewProj;
 
 	float4 viewPos;
