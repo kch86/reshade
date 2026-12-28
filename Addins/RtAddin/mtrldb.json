@@ -157,7 +157,7 @@
 			],
 			"type" : "emissive",
 			"cast_light" : 40,
-			"height_fog" : 12,
+			"height_fog" : 6,
 		},
 		{
 			// these only glow. the light on the garage comes from the light db
