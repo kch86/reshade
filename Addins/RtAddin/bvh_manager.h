@@ -25,6 +25,7 @@ struct Material
 	float coat_roughness = 0.0f; // of the clear coat, 0 if there is none
 	bool fixed_roughness = false; // the texture doesn't change the roughness
 	float metalness = 0.0f;
+	bool is_fake_fog = false; // see MaterialDef
 	MaterialType type = MaterialType::Material_Standard;
 };
 
@@ -104,6 +105,8 @@ public:
 	bool has_rain() const { return m_has_rain; }
 	// without them, the emissive instances are only visible
 	void enable_mesh_lights(bool enable) { m_enable_mesh_lights = enable; }
+	// leaves out the fog that the game draws in the cones of its lights
+	void hide_fake_fog(bool hide) { m_hide_fake_fog = hide; }
 	// marks the instances of a draw in the next tlas, 0 for none
 	void set_highlighted_draw(uint32_t draw_id) { m_highlighted_draw = draw_id; }
 public:
@@ -202,6 +205,7 @@ public:
 	std::vector<uint32_t> m_instance_draws_flat;
 	std::vector<MeshLight> m_mesh_lights;
 	bool m_enable_mesh_lights = true;
+	bool m_hide_fake_fog = false;
 	uint32_t m_highlighted_draw = 0;
 	bool m_has_rain = false;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;

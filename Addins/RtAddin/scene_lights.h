@@ -6,6 +6,7 @@
 
 #include "bvh_manager.h"
 #include "lightdb.h"
+#include "Shaders/FogShared.h"
 #include "Shaders/RtShared.h"
 
 // all lights of the current frame. the lamps belong to geometry of the game
@@ -51,7 +52,7 @@ public:
 	// adds the emissive meshes
 	void add_mesh_lights(reshade::api::device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness);
 	// removes all lights, but keeps the draws
-	void remove_lights() { m_lights.clear(); m_mesh_lights.clear(); }
+	void remove_lights() { m_lights.clear(); m_mesh_lights.clear(); m_fog_cones.clear(); }
 	// call this at the start of a frame
 	void clear();
 	void reload();
@@ -62,10 +63,12 @@ public:
 	// null if there are no lights
 	reshade::api::resource_view upload(reshade::api::device *device);
 	reshade::api::resource_view upload_mesh_lights(reshade::api::device *device);
+	reshade::api::resource_view upload_fog_cones(reshade::api::device *device);
 	// a texture array with all profiles of the light db
 	reshade::api::resource_view upload_profiles(reshade::api::command_list *cmd_list);
 	const std::vector<RtLight> &get_lights() const { return m_lights; }
 	const std::vector<RtMeshLight> &get_mesh_lights() const { return m_mesh_lights; }
+	const std::vector<RtFogCone> &get_fog_cones() const { return m_fog_cones; }
 
 private:
 	// a light in the space of its mesh
@@ -113,6 +116,8 @@ private:
 
 	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 
+	void add_fog_cone(const lightdb::LightDef &def, const RtLight &light);
+
 	static Placements find_placements(const lightdb::LightDef &light, const Mesh &mesh);
 
 	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw
@@ -121,9 +126,11 @@ private:
 	std::vector<PersistentLight> m_persistent_lights;
 	std::unordered_map<uint64_t, Placements> m_placements; // by the contents of the mesh and how to place the lights
 	std::vector<RtMeshLight> m_mesh_lights;
+	std::vector<RtFogCone> m_fog_cones;
 	std::unordered_map<uint64_t, MeshBounds> m_mesh_bounds; // by the buffers of the mesh
 	bvh_manager::FrameUploadBuffer m_buffer;
 	bvh_manager::FrameUploadBuffer m_mesh_buffer;
+	bvh_manager::FrameUploadBuffer m_fog_buffer;
 	scopedresource m_profiles;
 	scopedresourceview m_profiles_srv;
 	uint32_t m_profiles_version = 0; // of the light db that they are from

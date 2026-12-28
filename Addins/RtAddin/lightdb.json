@@ -23,6 +23,10 @@
 	// profile: optional, instead of the angles. a file in the folder LightProfiles that tells how bright the lamp is in each direction.
 	//   it can be made for the lamp, or come from a manufacturer (IES LM-63, type A or C). intensity is the one of its brightest
 	//   direction. low_beam.ies is a headlight for driving on the right: the light ends lower on the left, where the oncoming cars are
+	// fog: optional, for discs with an outer_angle. fills the cone of the light with fog. this is how much of the light the fog
+	//   scatters per meter. thick fog in the real world has about 0.05, but the lamps of the game are far too dim for that
+	// fog_length: meters from the light to where the fog ends. it gets thinner on the way there
+	// fog_shadows: optional, true if solid objects cast shadows in the fog. costs a ray for each sample of the fog. false if it's missing
 	//
 	// place: how to find the position. all positions and directions are in the space of the mesh
 	//   "car lamps": the draw is the glass of the lamps. they are discs that are about as large as the glass, one for each side:
