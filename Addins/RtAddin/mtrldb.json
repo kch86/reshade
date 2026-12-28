@@ -215,7 +215,7 @@
 			],
 			"type" : "rain",
 			// the game blends the drops before the gamma curve. the same opacity makes them stand out far more in linear light
-			"opacity" : 0.3,
+			"opacity" : 0.5,
 		},
 	],
 }
