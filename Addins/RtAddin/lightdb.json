@@ -67,7 +67,7 @@
 			"mirror_glow" : 3,
 		},
 		// street lamps. all levels use the same meshes, each with its own transform, so the light is placed relative to the lamp.
-		// the color is the one that the game has in the vertex colors of the ground below them
+		// colors and intensities come from the light that the game has in the vertex colors around them
 		{
 			"name" : "highway lamp",
 			"match" : [
@@ -77,10 +77,10 @@
 			"direction" : [0, 0, -1],
 			"offset" : 0.12,
 			"size" : 0.4,
-			"color" : [1.0, 0.82, 0.55],
-			"intensity" : 185,
-			"inner_angle" : 40,
-			"outer_angle" : 75,
+			"color" : [1.0, 0.82, 0.5],
+			"intensity" : 1300,
+			"inner_angle" : 55,
+			"outer_angle" : 80,
 			"keep" : true,
 		},
 		{
@@ -92,8 +92,8 @@
 			"direction" : [0, 0, -1],
 			"offset" : 0.1,
 			"size" : 0.3,
-			"color" : [1.0, 0.82, 0.55],
-			"intensity" : 80,
+			"color" : [1.0, 0.97, 0.92],
+			"intensity" : 140,
 			"inner_angle" : 40,
 			"outer_angle" : 75,
 			"keep" : true,
@@ -107,8 +107,8 @@
 			"position" : [0, 0, 4.25], // just below the globe
 			"direction" : [0, 0, -1],
 			"size" : 0.4,
-			"color" : [1.0, 0.82, 0.55],
-			"intensity" : 10,
+			"color" : [1.0, 0.97, 0.89],
+			"intensity" : 40,
 			"keep" : true,
 		},
 		{
@@ -121,8 +121,8 @@
 			"position" : [0, -0.2, 0.6], // in front of its glass
 			"direction" : [0, 0, 1],
 			"size" : 0.3,
-			"color" : [1.0, 0.82, 0.55],
-			"intensity" : 100,
+			"color" : [1.0, 0.98, 0.9],
+			"intensity" : 180,
 			"inner_angle" : 35,
 			"outer_angle" : 60,
 			"keep" : true,
