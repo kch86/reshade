@@ -20,7 +20,7 @@ namespace game_car
 		// offsets in the objects of the game
 		constexpr uint32_t PlayerCar = 0x4;
 		constexpr uint32_t CarPos = 0x60;
-		constexpr uint32_t CarAngle = 0x40c;
+		constexpr uint32_t CarAxes = 0x90; // a matrix with 4 floats in each row
 
 		// first bytes of the function, to recognize the version of the exe
 		constexpr uint8_t UpdatePlayerCode[] = { 0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf0, 0x6a, 0xff, 0x68, 0x8b, 0x9e, 0x77, 0x00 };
@@ -43,7 +43,8 @@ namespace game_car
 
 			Place place;
 			memcpy(place.pos, car + CarPos, sizeof(place.pos));
-			memcpy(&place.angle, car + CarAngle, sizeof(place.angle));
+			for (uint32_t i = 0; i < 3; i++)
+				memcpy(place.axes[i], car + CarAxes + i * 4 * sizeof(float), sizeof(place.axes[i]));
 
 			const std::lock_guard lock(s_mutex);
 			s_place = place;

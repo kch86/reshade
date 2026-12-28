@@ -106,7 +106,7 @@ private:
 	};
 	// remembers the lamps of the car if the game has drawn them in this frame. otherwise, it adds them to the
 	// draws, where the car is now
-	void update_car(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, const game_car::Place &car);
+	void update_car(const DirectX::XMMATRIX &viewproj, const game_car::Place &car);
 
 	void add_draw(const mtrldb::DrawKey &key, const DirectX::XMMATRIX &wvp, const Mesh &mesh);
 	void add_neon_tube(const light_placement::NeonTube &tube);

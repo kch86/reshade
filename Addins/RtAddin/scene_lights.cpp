@@ -198,9 +198,12 @@ void SceneLights::add_persistent_light(const RtLight &light, float pers_dist)
 	m_persistent_lights.push_back({ light, pers_dist });
 }
 
-void SceneLights::update_car(const XMMATRIX &viewproj, const XMVECTOR &camera_pos, const game_car::Place &car)
+void SceneLights::update_car(const XMMATRIX &viewproj, const game_car::Place &car)
 {
 	const XMVECTOR car_pos = XMVectorSet(car.pos[0], car.pos[1], car.pos[2], 0.0f);
+	XMVECTOR car_axes[3];
+	for (int i = 0; i < 3; i++)
+		car_axes[i] = XMVectorSet(car.axes[i][0], car.axes[i][1], car.axes[i][2], 0.0f);
 
 	// the lamps of all cars have the same material. the other cars can't be this close, because they would be inside of this one
 	const float max_distance = 1.5f;
@@ -215,6 +218,12 @@ void SceneLights::update_car(const XMMATRIX &viewproj, const XMVECTOR &camera_po
 		const XMVECTOR delta = XMVectorSetW(XMVectorSubtract(axes.r[3], car_pos), 0.0f);
 		if (XMVectorGetX(XMVector3Length(delta)) > max_distance)
 			continue;
+		// in the hood camera, the lamps are drawn twice. the second time, their transform doesn't fit the car
+		bool is_aligned = true;
+		for (int i = 0; i < 3; i++)
+			is_aligned &= XMVectorGetX(XMVector3Dot(XMVector3Normalize(axes.r[i]), car_axes[i])) > 0.95f;
+		if (!is_aligned)
+			continue;
 
 		if (!is_drawn)
 			m_car_draws.clear();
@@ -226,24 +235,14 @@ void SceneLights::update_car(const XMMATRIX &viewproj, const XMVECTOR &camera_po
 	if (is_drawn)
 		return;
 
-	// the game's memory only has the direction of the car on a map. a camera inside of the car also tilts with it on a slope
-	const float max_camera_distance = 3.0f;
-	XMVECTOR up = XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f);
-	if (XMVectorGetX(XMVector3Length(XMVectorSubtract(camera_pos, car_pos))) < max_camera_distance)
-		up = XMVector3Normalize(XMVectorSetW(viewproj.r[1], 0.0f));
-
-	// x is the front of a car, y its left side and z its top
-	const float angle = car.angle * (XM_2PI / 65536.0f);
-	const XMVECTOR left = XMVector3Normalize(XMVector3Cross(up, XMVectorSet(cosf(angle), sinf(angle), 0.0f, 0.0f)));
-	const XMVECTOR front = XMVector3Cross(left, up);
 	for (const CarDraw &hidden : m_car_draws)
 	{
-		XMVECTOR origin = XMVectorAdd(car_pos, XMVectorScale(front, hidden.offset.x));
-		origin = XMVectorAdd(origin, XMVectorScale(left, hidden.offset.y));
-		origin = XMVectorAdd(origin, XMVectorScale(up, hidden.offset.z));
+		XMVECTOR origin = XMVectorAdd(car_pos, XMVectorScale(car_axes[0], hidden.offset.x));
+		origin = XMVectorAdd(origin, XMVectorScale(car_axes[1], hidden.offset.y));
+		origin = XMVectorAdd(origin, XMVectorScale(car_axes[2], hidden.offset.z));
 
 		Draw draw = hidden.draw;
-		draw.wvp = XMMatrixTranspose(XMMATRIX(front, left, up, XMVectorSetW(origin, 1.0f)));
+		draw.wvp = XMMatrixTranspose(XMMATRIX(car_axes[0], car_axes[1], car_axes[2], XMVectorSetW(origin, 1.0f)));
 		draw.is_world = true;
 		m_draws.push_back(std::move(draw));
 	}
@@ -253,7 +252,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 {
 	const size_t draw_count = m_draws.size();
 	if (car)
-		update_car(viewproj, camera_pos, *car);
+		update_car(viewproj, *car);
 
 	// the lamps that are still drawn are added again below
 	std::erase_if(m_persistent_lights, [&](const PersistentLight &other) {

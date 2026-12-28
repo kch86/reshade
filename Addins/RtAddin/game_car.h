@@ -9,7 +9,8 @@ namespace game_car
 	struct Place
 	{
 		float pos[3];
-		uint16_t angle; // around the up axis, 65536 is a full turn. the car faces x at 0 and y at a quarter turn
+		// unit vectors to its front, its left side and its top, the same as x, y and z of its meshes
+		float axes[3][3];
 	};
 
 	// level_detection has to be initialized first and shut down last, it owns the hooking library
