@@ -481,7 +481,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			break;
 
 		Visitor::rng = rng;
-		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask());
+		// only the rays of the camera skip the rain, see the rain pass
+		RayHit hit = trace_ray_closest_any<Visitor>(g_rtScene, ray, get_ray_mask() | InstanceMask_rain);
 		rng._seed = Visitor::rng._seed; // do not reuse numbers the visitor consumed
 
 		if (vertex == 1)
