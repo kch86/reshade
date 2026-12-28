@@ -576,6 +576,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 
 		m_instance_draws_flat.clear();
 		m_mesh_lights.clear();
+		m_has_rain = false;
 
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
@@ -609,7 +610,6 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 
 			rt_instance_desc instance{};
 			instance.acceleration_structure = m_bvhs[i];
-			instance.instance_mask = get_instance_mask(blas_desc);
 			instance.flags = rt_instance_flags::none;
 
 			auto &instanceDatas = m_instances[i];
@@ -658,6 +658,10 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 					instance.transform[0][0] = instance.transform[1][1] = instance.transform[2][2] = 1.0f;
 				}
 				memcpy(&toPrevWorldTransform, &toPrevWorldTransform4x4, sizeof(XMFLOAT3X4));
+
+				const bool is_rain = instanceData.mtrl.type == Material_Rain;
+				instance.instance_mask = is_rain ? InstanceMask_rain : get_instance_mask(blas_desc);
+				m_has_rain |= is_rain;
 
 				instance.instance_id = totalInstanceCount;
 				totalInstanceCount++;
