@@ -88,6 +88,7 @@ namespace mtrldb
 		// for emissive and additive materials
 		float emission = 1.0f; // scale of the texture
 		float cast_light = 0.0f; // brightness of the light on other surfaces, relative to how bright it looks
+		float opacity = 1.0f; // 0 to 1, for rain. scales the opacity that it has in the game
 		std::vector<Match> matches;
 	};
 

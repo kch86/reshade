@@ -585,6 +585,8 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	mtrl.coat_roughness = material->coat_roughness;
 	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
 	mtrl.cast_light = material->cast_light;
+	if (material->type == Material_Rain)
+		mtrl.diffuse = XMVectorSetW(mtrl.diffuse, XMVectorGetW(mtrl.diffuse) * material->opacity);
 	if (material->roughness)
 	{
 		mtrl.roughness = *material->roughness;

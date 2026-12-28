@@ -481,6 +481,8 @@ void MaterialEditor::draw_selection()
 		{
 			changed |= ImGui::DragFloat("Entry Cast Light", &edited.cast_light, 0.5f, 0.0f, 10000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
 		}
+		if (edited.type == Material_Rain)
+			changed |= ImGui::SliderFloat("Entry Opacity", &edited.opacity, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		if (changed)
 			m_message = mtrldb::set_material(index, edited);
 		else if (ImGui::Button("Remove Entry"))
