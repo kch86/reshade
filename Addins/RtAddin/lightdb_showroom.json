@@ -67,6 +67,9 @@
 			"size" : [9.39, 0.08],
 			"color" : [1.0, 0.8, 0.8],
 			"intensity" : 8,
+			"fog" : 0.3,
+			"fog_length" : 1.2,
+			"fog_color" : [1.0, 0.12, 0.1], // red like the light on the walls. the color above is the white middle of the strip
 		},
 		{
 			"name" : "garage strip around the corner",
@@ -81,6 +84,9 @@
 			"size" : [6.52, 0.08],
 			"color" : [1.0, 0.8, 0.8],
 			"intensity" : 6,
+			"fog" : 0.3,
+			"fog_length" : 1.2,
+			"fog_color" : [1.0, 0.12, 0.1],
 		},
 		{
 			// the red on the walls is baked into their vertex colors in the game. there is no red lamp that it comes from.

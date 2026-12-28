@@ -6,7 +6,7 @@
 #include "raytracing.h"
 #include "Shaders/RtShared.h"
 
-// fog in the cones of the lights: marches through them and adds the result to the final image after the denoiser.
+// fog around the lights: marches through it and adds the result to the final image after the denoiser.
 // see Shaders/Fog_march.hlsl and Shaders/Fog_resolve.hlsl
 class LightFog
 {
@@ -18,8 +18,8 @@ public:
 		uint32_t height = 0;
 
 		reshade::api::resource_view tlas = {};
-		reshade::api::resource_view cones = {}; // RtFogCones
-		uint32_t cone_count = 0;
+		reshade::api::resource_view volumes = {}; // RtFogVolumes
+		uint32_t volume_count = 0;
 		reshade::api::resource_view light_profiles = {}; // see SceneLights::upload_profiles
 		reshade::api::sampler sampler = {}; // bilinear
 

@@ -4,12 +4,12 @@
 #include "Sampling.h"
 #include "Raytracing.h"
 
-// light that the fog cones scatter towards the camera, in front of the first surface. 4 samples are shared by all cones
-// that a pixel looks through. they have a shadow ray each if the light has fog_shadows, see lightdb.json
+// light that the fog around the lights scatters towards the camera, in front of the first surface. 4 samples are shared by all
+// cones and boxes that a pixel looks through. they have a shadow ray each if the light has fog_shadows, see lightdb.json
 
 RaytracingAccelerationStructure g_rtScene : register(t0, space0);
 
-StructuredBuffer<RtFogCone> g_cones : register(t0, space1);
+StructuredBuffer<RtFogVolume> g_volumes : register(t0, space1);
 Texture2D<float> g_hitDistance : register(t1, space1); // see TraceOutput_HitDistance
 Texture2DArray<float> g_light_profiles : register(t2, space1);
 
@@ -33,25 +33,29 @@ float3 get_camera_ray_dir(float2 pixel, float2 size)
 	return normalize(worldpos.xyz / worldpos.w);
 }
 
-// the part of a ray that is inside of a cone. the samples are spaced by the angle that they are seen at from the apex. this puts
-// most of them close to the lamp, and cancels out the inverse square falloff, which would be very noisy there.
+// the part of a ray that is inside of the fog of a light. most of the samples are close to the light, which cancels out its
+// falloff with the distance. that would be very noisy there.
+// for a cone, they are spaced by the angle that they are seen at from the apex, because the falloff is the inverse square:
 // "Importance Sampling Techniques for Path Tracing in Participating Media", Kulla and Fajardo 2012
-struct ConeSegment
+// the light of a tube falls off with the inverse distance, so the angle becomes a hyperbolic one
+struct FogSegment
 {
-	float closest_t; // where the ray is closest to the apex
-	float apex_distance; // at that point
+	float closest_t; // where the ray is closest to the light
+	float scale; // distance at that point. for a tube, it's divided by the sine between the tube and the ray
 	float2 angles; // from the closest point to both ends
-	float weight; // light of the segment if the cone was equally bright everywhere, 0 if the ray misses it
+	float weight; // light of the segment if it was equally bright in all directions, 0 if the ray misses the fog
+	bool is_tube;
 
 	float get_t(float random)
 	{
-		return closest_t + apex_distance * tan(lerp(angles.x, angles.y, random));
+		const float angle = lerp(angles.x, angles.y, random);
+		return closest_t + scale * (is_tube ? sinh(angle) : tan(angle));
 	}
 };
 
-ConeSegment intersect_cone(RtFogCone cone, float3 dir, float max_t)
+FogSegment intersect_cone(RtFogVolume cone, float3 dir, float max_t)
 {
-	ConeSegment segment = (ConeSegment)0;
+	FogSegment segment = (FogSegment)0;
 
 	const float3 from_apex = g_constants.viewPos - cone.apex;
 	const float along = dot(from_apex, cone.light.dir);
@@ -96,14 +100,60 @@ ConeSegment intersect_cone(RtFogCone cone, float3 dir, float max_t)
 	}
 
 	segment.closest_t = -b_closest;
-	segment.apex_distance = sqrt(max(distance2 - b_closest * b_closest, 1e-4));
-	segment.angles = atan((range - segment.closest_t) / segment.apex_distance);
-	segment.weight = get_luminance(cone.scattering) * (segment.angles.y - segment.angles.x) / segment.apex_distance;
+	segment.scale = sqrt(max(distance2 - b_closest * b_closest, 1e-4));
+	segment.angles = atan((range - segment.closest_t) / segment.scale);
+	segment.weight = get_luminance(cone.scattering) * (segment.angles.y - segment.angles.x) / segment.scale;
 	return segment;
 }
 
+// x is along the tube
+float3 to_tube_space(RtLight light, float3 v)
+{
+	return float3(dot(v, light.axis), dot(v, light.dir), dot(v, cross(light.dir, light.axis)));
+}
+
+float2 asinh2(float2 x)
+{
+	return sign(x) * log(abs(x) + sqrt(x * x + 1.0));
+}
+
+FogSegment intersect_box(RtFogVolume box, float3 world_dir, float max_t)
+{
+	FogSegment segment = (FogSegment)0;
+	segment.is_tube = true;
+
+	const float3 pos = to_tube_space(box.light, g_constants.viewPos - box.light.pos);
+	const float3 dir = to_tube_space(box.light, world_dir);
+
+	const float3 size = box.end_distance + float3(box.light.half_length, 0.0, 0.0);
+	const float3 inv_dir = 1.0 / select(abs(dir) > 1e-6, dir, 1e-6);
+	const float3 t0 = (-size - pos) * inv_dir;
+	const float3 t1 = (size - pos) * inv_dir;
+	const float3 near = min(t0, t1);
+	const float3 far = max(t0, t1);
+	const float2 range = float2(max(max(near.x, near.y), max(near.z, 0.0)), min(min(far.x, far.y), min(far.z, max_t)));
+	if (range.x >= range.y)
+		return segment;
+
+	// seen along the tube, it's a point, and the ray gets shorter by this
+	const float sine = sqrt(max(dot(dir.yz, dir.yz), 1e-6));
+	segment.closest_t = -dot(pos.yz, dir.yz) / pow2(sine);
+	segment.scale = max(length(pos.yz + dir.yz * segment.closest_t), box.light.half_width) / sine;
+	segment.angles = asinh2((range - segment.closest_t) / segment.scale);
+	// 2 is the most that get_tube_sines can give
+	segment.weight = get_luminance(box.scattering) * 2.0 * (segment.angles.y - segment.angles.x) / sine;
+	return segment;
+}
+
+FogSegment intersect_fog(RtFogVolume volume, float3 dir, float max_t)
+{
+	if (volume.light.type == Light_Rect)
+		return intersect_box(volume, dir, max_t);
+	return intersect_cone(volume, dir, max_t);
+}
+
 // how bright the light is at a point in the cone, without shadows and the inverse square falloff
-float get_fog_falloff(RtFogCone cone, float3 from_apex)
+float get_cone_falloff(RtFogVolume cone, float3 from_apex)
 {
 	const float along = dot(from_apex, cone.light.dir);
 	const float3 dir = from_apex / max(length(from_apex), 1e-6);
@@ -112,11 +162,53 @@ float get_fog_falloff(RtFogCone cone, float3 from_apex)
 	return side * end;
 }
 
-bool sees_lamp(float3 pos, RtFogCone cone, float2 random)
+// sines of the angles that both ends of the tube are seen at from a point. their difference is the light of the whole tube,
+// relative to an endless one that has 2. each part of the tube shines with the cosine to its side
+float2 get_tube_sines(RtLight light, float3 tube_pos)
 {
-	const float2 xy = sample_disk(random) * cone.light.radius;
-	const float3x3 basis = create_basis_fast(cone.light.dir);
-	const float3 to_lamp = cone.light.pos + basis[0] * xy.x + basis[1] * xy.y - pos;
+	const float2 ends = float2(-light.half_length, light.half_length) - tube_pos.x;
+	const float distance2 = max(dot(tube_pos.yz, tube_pos.yz), pow2(light.half_width));
+	return ends / sqrt(ends * ends + distance2);
+}
+
+// how bright the light of the tube is at a point in the box, without shadows and the inverse distance falloff
+float get_box_falloff(RtFogVolume box, float3 tube_pos)
+{
+	const float2 sines = get_tube_sines(box.light, tube_pos);
+	// round, so that the box doesn't show
+	const float outside = length(float3(max(abs(tube_pos.x) - box.light.half_length, 0.0), tube_pos.yz));
+	const float end = pow2(1.0 - pow2(saturate(outside / box.end_distance)));
+	return 0.5 * (sines.y - sines.x) * end;
+}
+
+float get_fog_falloff(RtFogVolume volume, float3 pos)
+{
+	if (volume.light.type == Light_Rect)
+		return get_box_falloff(volume, to_tube_space(volume.light, pos - volume.light.pos));
+	return get_cone_falloff(volume, pos - volume.apex);
+}
+
+// a random point on the light
+float3 get_lamp_point(RtLight light, float3 pos, float2 random)
+{
+	if (light.type == Light_Rect)
+	{
+		// the parts of the tube that give more light to this point get more of the rays
+		const float3 tube_pos = to_tube_space(light, pos - light.pos);
+		const float2 sines = get_tube_sines(light, tube_pos);
+		const float sine = lerp(sines.x, sines.y, random.x);
+		const float x = tube_pos.x + max(length(tube_pos.yz), light.half_width) * sine / sqrt(max(1.0 - sine * sine, 1e-6));
+		return light.pos + light.axis * clamp(x, -light.half_length, light.half_length);
+	}
+
+	const float2 xy = sample_disk(random) * light.radius;
+	const float3x3 basis = create_basis_fast(light.dir);
+	return light.pos + basis[0] * xy.x + basis[1] * xy.y;
+}
+
+bool sees_lamp(float3 pos, RtLight light, float2 random)
+{
+	const float3 to_lamp = get_lamp_point(light, pos, random) - pos;
 
 	RayDesc ray;
 	ray.Origin = pos;
@@ -152,16 +244,16 @@ void march(uint3 tid : SV_DispatchThreadID)
 	const float max_t = hit_distance < 0.0 ? 1e6 : hit_distance;
 
 	float total_weight = 0.0;
-	for (uint i = 0; i < g_constants.coneCount; i++)
-		total_weight += intersect_cone(g_cones[i], dir, max_t).weight;
+	for (uint i = 0; i < g_constants.volumeCount; i++)
+		total_weight += intersect_fog(g_volumes[i], dir, max_t).weight;
 	if (!(total_weight > 0.0))
 	{
 		g_fog[tid.xy] = 0.0;
 		return;
 	}
 
-	// lay the segments of all cones end to end, as long as their weight, and march over all of it in even steps.
-	// so a brighter cone gets more of the samples, and a single one gets all of them
+	// lay the segments of all lights end to end, as long as their weight, and march over all of it in even steps.
+	// so a brighter light gets more of the samples, and a single one gets all of them
 	const float step = total_weight / FOG_SAMPLES;
 	const float jitter = get_jitter(tid.xy);
 	uint2 seed = tid.xy + uint2(0, g_constants.frameIndex * 8192);
@@ -170,10 +262,10 @@ void march(uint3 tid : SV_DispatchThreadID)
 	float distance_sum = 0.0;
 	float start = 0.0;
 	uint sample_index = 0;
-	for (uint i = 0; i < g_constants.coneCount && sample_index < FOG_SAMPLES; i++)
+	for (uint i = 0; i < g_constants.volumeCount && sample_index < FOG_SAMPLES; i++)
 	{
-		const RtFogCone cone = g_cones[i];
-		const ConeSegment segment = intersect_cone(cone, dir, max_t);
+		const RtFogVolume volume = g_volumes[i];
+		const FogSegment segment = intersect_fog(volume, dir, max_t);
 		if (!(segment.weight > 0.0))
 			continue;
 
@@ -185,10 +277,10 @@ void march(uint3 tid : SV_DispatchThreadID)
 
 			const float t = segment.get_t(position / segment.weight);
 			const float3 pos = g_constants.viewPos + dir * t;
-			const float falloff = get_fog_falloff(cone, pos - cone.apex);
-			if (falloff > 0.0 && (!cone.shadows || sees_lamp(pos, cone, pcg2d_rng(seed))))
+			const float falloff = get_fog_falloff(volume, pos);
+			if (falloff > 0.0 && (!volume.shadows || sees_lamp(pos, volume.light, pcg2d_rng(seed))))
 			{
-				const float3 light = cone.scattering * (falloff * step / get_luminance(cone.scattering));
+				const float3 light = volume.scattering * (falloff * step / get_luminance(volume.scattering));
 				radiance += light;
 				distance_sum += get_luminance(light) * t;
 			}

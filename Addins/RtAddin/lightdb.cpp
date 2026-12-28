@@ -205,7 +205,7 @@ namespace lightdb
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
 				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "pers_dist",
-				"fog", "fog_length", "fog_shadows" });
+				"fog", "fog_length", "fog_shadows", "fog_color" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -254,8 +254,18 @@ namespace lightdb
 			light.fog_length = get_float(json, "fog_length", 0.0f, 0.0f, 1e4f);
 			if ((light.fog > 0.0f) != (light.fog_length > 0.0f))
 				throw std::runtime_error("\"fog\" and \"fog_length\" need each other");
-			if (light.fog > 0.0f && (light.shape != Shape::Disc || !light.is_spot || light.outer_angle > 80.0f * deg_to_rad))
-				throw std::runtime_error("only discs with an \"outer_angle\" of up to 80 can have \"fog\"");
+			if (light.fog > 0.0f && light.shape == Shape::Disc && (!light.is_spot || light.outer_angle > 80.0f * deg_to_rad))
+				throw std::runtime_error("a disc needs an \"outer_angle\" of up to 80 to have \"fog\"");
+			if (light.fog > 0.0f && light.shape == Shape::Rect && (light.is_spot || light.profile != 0))
+				throw std::runtime_error("a rect with angles or a \"profile\" can't have \"fog\"");
+			std::copy(std::begin(light.color), std::end(light.color), light.fog_color);
+			if (find_member(json, "fog_color"))
+				get_floats(json, "fog_color", light.fog_color, 3);
+			for (float color : light.fog_color)
+			{
+				if (color < 0.0f)
+					throw std::runtime_error("\"fog_color\" can't be negative");
+			}
 			if (const Json *value = find_member(json, "fog_shadows"))
 			{
 				if (!value->IsBool())

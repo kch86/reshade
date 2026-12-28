@@ -357,7 +357,7 @@ namespace
 	bool s_ui_random_lights = true;
 	bool s_ui_light_ranges = true; // only for random lights
 	bool s_ui_light_tiles = true; // same
-	bool s_ui_fog = true; // in the cones of the lights
+	bool s_ui_fog = true; // around the lights
 	float s_ui_fog_strength = 1.0f;
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	float s_ui_unseen_light_weight = 0.03f; // only for light tiles
@@ -2396,7 +2396,7 @@ static Denoiser *get_active_denoiser()
 	return s_ui_show_debug == DebugView_None ? s_denoisers[s_ui_denoiser] : nullptr;
 }
 
-// the fog cones of the lights are part of this frame
+// the fog around the lights is part of this frame
 static bool should_draw_fog()
 {
 	const Denoiser *denoiser = get_active_denoiser();
@@ -2531,19 +2531,19 @@ static void run_denoiser(uint32_t width, uint32_t height)
 
 static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, resource_view light_profiles)
 {
-	const uint32_t cone_count = static_cast<uint32_t>(s_lights.get_fog_cones().size());
+	const uint32_t volume_count = static_cast<uint32_t>(s_lights.get_fog().size());
 
 	// always time this, same as the denoiser
 	timing::start_timer(s_d3d12cmdlist, s_fog_timer);
-	if (should_draw_fog() && cone_count > 0)
+	if (should_draw_fog() && volume_count > 0)
 	{
 		s_light_fog.draw({
 			.cmd_list = s_d3d12cmdlist,
 			.width = width,
 			.height = height,
 			.tlas = tlas,
-			.cones = s_lights.upload_fog_cones(s_d3d12device),
-			.cone_count = cone_count,
+			.volumes = s_lights.upload_fog(s_d3d12device),
+			.volume_count = volume_count,
 			.light_profiles = light_profiles,
 			.sampler = s_texture_sampler,
 			.hit_distance = s_trace_outputs[TraceOutput_HitDistance].handle(),

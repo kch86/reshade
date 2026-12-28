@@ -115,7 +115,7 @@ void LightFog::draw(const Frame &frame)
 	cb.invViewProj = get_inverse_viewproj_at_camera(frame.viewproj, frame.view_pos);
 	cb.prevViewProj = m_prev_viewproj;
 	XMStoreFloat3(&cb.viewPos, frame.view_pos);
-	cb.coneCount = frame.cone_count;
+	cb.volumeCount = frame.volume_count;
 	cb.jitter = frame.jitter;
 	cb.frameIndex = m_frame_index++;
 	cb.reset = !m_has_history;
@@ -125,7 +125,7 @@ void LightFog::draw(const Frame &frame)
 	m_prev_viewproj = frame.viewproj;
 	m_has_history = true;
 
-	const resource_view march_srvs[] = { frame.cones, frame.hit_distance_srv, frame.light_profiles };
+	const resource_view march_srvs[] = { frame.volumes, frame.hit_distance_srv, frame.light_profiles };
 	const resource_view march_uav = m_fog.uav.handle();
 	const descriptor_set_update march_updates[] = {
 		{
