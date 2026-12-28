@@ -35,7 +35,7 @@ float4 sample_history(uint2 index, float dist, float2 size)
 	const float2 pixel = float2(index) + 0.5;
 	const float2 d = (pixel / size) * 2.0 - 1.0;
 	const float4 far_pos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.invViewProj);
-	const float3 pos = g_constants.viewPos + normalize(far_pos.xyz / far_pos.w - g_constants.viewPos) * dist;
+	const float3 pos = g_constants.viewPos + normalize(far_pos.xyz / far_pos.w) * dist;
 
 	const float4 clip = mul(float4(pos, 1.0), g_constants.prevViewProj);
 	if (clip.w <= 0.0)

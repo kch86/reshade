@@ -11,6 +11,9 @@ RaytracingAccelerationStructure g_rtScene : register(t0, space0);
 
 StructuredBuffer<RtFogCone> g_cones : register(t0, space1);
 Texture2D<float> g_hitDistance : register(t1, space1); // see TraceOutput_HitDistance
+Texture2DArray<float> g_light_profiles : register(t2, space1);
+
+SamplerState g_texture_sampler : register(s0);
 
 RWTexture2D<float4> g_fog : register(u0); // a: average distance of the light from the camera, 0 if there is none
 
@@ -19,13 +22,15 @@ cbuffer constants : register(b0)
 	FogConstants g_constants;
 }
 
+#include "LightIes.h"
+
 #define FOG_SAMPLES 4
 
 float3 get_camera_ray_dir(float2 pixel, float2 size)
 {
 	const float2 d = (pixel / size) * 2.0 - 1.0;
 	const float4 worldpos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.invViewProj);
-	return normalize(worldpos.xyz / worldpos.w - g_constants.viewPos);
+	return normalize(worldpos.xyz / worldpos.w);
 }
 
 // the part of a ray that is inside of a cone. the samples are spaced by the angle that they are seen at from the apex. this puts
@@ -49,8 +54,8 @@ ConeSegment intersect_cone(RtFogCone cone, float3 dir, float max_t)
 	ConeSegment segment = (ConeSegment)0;
 
 	const float3 from_apex = g_constants.viewPos - cone.apex;
-	const float along = dot(from_apex, cone.dir);
-	const float slope = dot(dir, cone.dir);
+	const float along = dot(from_apex, cone.light.dir);
+	const float slope = dot(dir, cone.light.dir);
 
 	// between the lamp and the end of the fog
 	const float safe_slope = abs(slope) > 1e-6 ? slope : 1e-6;
@@ -60,7 +65,7 @@ ConeSegment intersect_cone(RtFogCone cone, float3 dir, float max_t)
 		return segment;
 
 	// inside of the cone where a * t^2 + 2 * b * t + c >= 0. the planes already cut off its mirror image behind the apex
-	const float cos2 = cone.cos_outer * cone.cos_outer;
+	const float cos2 = cone.light.cos_outer * cone.light.cos_outer;
 	const float b_closest = dot(from_apex, dir);
 	const float distance2 = dot(from_apex, from_apex);
 	float a = slope * slope - cos2;
@@ -98,19 +103,20 @@ ConeSegment intersect_cone(RtFogCone cone, float3 dir, float max_t)
 }
 
 // how bright the light is at a point in the cone, without shadows and the inverse square falloff
-float get_cone_falloff(RtFogCone cone, float3 from_apex)
+float get_fog_falloff(RtFogCone cone, float3 from_apex)
 {
-	const float along = dot(from_apex, cone.dir);
-	const float side = pow2(smoothstep(cone.cos_outer, cone.cos_inner, along / max(length(from_apex), 1e-6))); // same as get_spot_falloff
+	const float along = dot(from_apex, cone.light.dir);
+	const float3 dir = from_apex / max(length(from_apex), 1e-6);
+	const float side = get_spot_falloff(cone.light, dir) * saturate(dot(dir, cone.light.dir));
 	const float end = pow2(1.0 - pow2(saturate((along - cone.lamp_distance) / (cone.end_distance - cone.lamp_distance))));
 	return side * end;
 }
 
 bool sees_lamp(float3 pos, RtFogCone cone, float2 random)
 {
-	const float2 xy = sample_disk(random) * cone.lamp_radius;
-	const float3x3 basis = create_basis_fast(cone.dir);
-	const float3 to_lamp = cone.apex + cone.dir * cone.lamp_distance + basis[0] * xy.x + basis[1] * xy.y - pos;
+	const float2 xy = sample_disk(random) * cone.light.radius;
+	const float3x3 basis = create_basis_fast(cone.light.dir);
+	const float3 to_lamp = cone.light.pos + basis[0] * xy.x + basis[1] * xy.y - pos;
 
 	RayDesc ray;
 	ray.Origin = pos;
@@ -179,7 +185,7 @@ void march(uint3 tid : SV_DispatchThreadID)
 
 			const float t = segment.get_t(position / segment.weight);
 			const float3 pos = g_constants.viewPos + dir * t;
-			const float falloff = get_cone_falloff(cone, pos - cone.apex);
+			const float falloff = get_fog_falloff(cone, pos - cone.apex);
 			const float2 lamp_random = pcg2d_rng(seed);
 			if (falloff > 0.0 && sees_lamp(pos, cone, lamp_random))
 			{

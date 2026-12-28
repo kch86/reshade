@@ -284,10 +284,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, float brightness)
 void SceneLights::add_fog_cone(const lightdb::LightDef &def, const RtLight &light)
 {
 	RtFogCone cone = {};
-	cone.dir = light.dir;
-	cone.cos_inner = light.cos_inner;
-	cone.cos_outer = light.cos_outer;
-	cone.lamp_radius = light.radius;
+	cone.light = light;
 	cone.lamp_distance = light.radius / tanf(def.outer_angle);
 	cone.end_distance = cone.lamp_distance + def.fog_length;
 	XMStoreFloat3(&cone.apex, XMVectorSubtract(XMLoadFloat3(&light.pos), XMVectorScale(XMLoadFloat3(&light.dir), cone.lamp_distance)));

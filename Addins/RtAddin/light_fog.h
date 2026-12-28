@@ -20,6 +20,8 @@ public:
 		reshade::api::resource_view tlas = {};
 		reshade::api::resource_view cones = {}; // RtFogCones
 		uint32_t cone_count = 0;
+		reshade::api::resource_view light_profiles = {}; // see SceneLights::upload_profiles
+		reshade::api::sampler sampler = {}; // bilinear
 
 		// TraceOutput_HitDistance, in the unordered_access state
 		reshade::api::resource hit_distance = {};

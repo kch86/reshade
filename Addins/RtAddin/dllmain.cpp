@@ -2528,7 +2528,7 @@ static void run_denoiser(uint32_t width, uint32_t height)
 	s_denoiser_has_history = denoiser != nullptr;
 }
 
-static void draw_fog(uint32_t width, uint32_t height, resource_view tlas)
+static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, resource_view light_profiles)
 {
 	const uint32_t cone_count = static_cast<uint32_t>(s_lights.get_fog_cones().size());
 
@@ -2543,6 +2543,8 @@ static void draw_fog(uint32_t width, uint32_t height, resource_view tlas)
 			.tlas = tlas,
 			.cones = s_lights.upload_fog_cones(s_d3d12device),
 			.cone_count = cone_count,
+			.light_profiles = light_profiles,
+			.sampler = s_texture_sampler,
 			.hit_distance = s_trace_outputs[TraceOutput_HitDistance].handle(),
 			.hit_distance_srv = s_trace_output_srvs[TraceOutput_HitDistance].handle(),
 			.target = s_output.handle(),
@@ -2743,7 +2745,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	s_light_tiles.end_frame(s_d3d12cmdlist, get_active_viewproj());
 
 	run_denoiser(width, height);
-	draw_fog(width, height, tlas_srv);
+	draw_fog(width, height, tlas_srv, get_srv2(light_profiles_srv));
 
 	// always time this too
 	timing::start_timer(s_d3d12cmdlist, s_rain_timer);

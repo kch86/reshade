@@ -4,6 +4,7 @@
 #include <iterator>
 #include <vector>
 
+#include "camera.h"
 #include "dxhelpers.h"
 #include "Shaders/FogShared.h"
 
@@ -51,8 +52,9 @@ void LightFog::load(device *device)
 
 	const pipeline_layout_param march_params[] = {
 		pipeline_layout_param(descriptor_range{ .binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure }),
-		pipeline_layout_param(descriptor_range{ .binding = 0, .dx_register_space = 1, .count = 2, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view }),
+		pipeline_layout_param(descriptor_range{ .binding = 0, .dx_register_space = 1, .count = 3, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view }),
 		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view }),
+		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler }),
 		constants,
 	};
 	create_pass(device, "Shaders/Fog_march.cso", ARRAYSIZE(march_params), march_params, m_march.layout, m_march.pipeline);
@@ -110,7 +112,7 @@ void LightFog::draw(const Frame &frame)
 	m_current = 1 - m_current;
 
 	FogConstants cb = {};
-	cb.invViewProj = XMMatrixInverse(nullptr, frame.viewproj);
+	cb.invViewProj = get_inverse_viewproj_at_camera(frame.viewproj, frame.view_pos);
 	cb.prevViewProj = m_prev_viewproj;
 	XMStoreFloat3(&cb.viewPos, frame.view_pos);
 	cb.coneCount = frame.cone_count;
@@ -123,7 +125,7 @@ void LightFog::draw(const Frame &frame)
 	m_prev_viewproj = frame.viewproj;
 	m_has_history = true;
 
-	const resource_view march_srvs[] = { frame.cones, frame.hit_distance_srv };
+	const resource_view march_srvs[] = { frame.cones, frame.hit_distance_srv, frame.light_profiles };
 	const resource_view march_uav = m_fog.uav.handle();
 	const descriptor_set_update march_updates[] = {
 		{
@@ -140,6 +142,11 @@ void LightFog::draw(const Frame &frame)
 			.count = 1,
 			.type = descriptor_type::unordered_access_view,
 			.descriptors = &march_uav,
+		},
+		{
+			.count = 1,
+			.type = descriptor_type::sampler,
+			.descriptors = &frame.sampler,
 		},
 	};
 
