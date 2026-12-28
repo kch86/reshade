@@ -287,6 +287,7 @@ void SceneLights::add_fog_cone(const lightdb::LightDef &def, const RtLight &ligh
 	cone.light = light;
 	cone.lamp_distance = light.radius / tanf(def.outer_angle);
 	cone.end_distance = cone.lamp_distance + def.fog_length;
+	cone.shadows = def.fog_shadows;
 	XMStoreFloat3(&cone.apex, XMVectorSubtract(XMLoadFloat3(&light.pos), XMVectorScale(XMLoadFloat3(&light.dir), cone.lamp_distance)));
 
 	// the fog scatters the same amount in all directions

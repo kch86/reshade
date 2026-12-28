@@ -4,8 +4,8 @@
 #include "Sampling.h"
 #include "Raytracing.h"
 
-// light that the fog cones scatter towards the camera, in front of the first surface. 4 samples with a shadow ray each are
-// shared by all cones that a pixel looks through
+// light that the fog cones scatter towards the camera, in front of the first surface. 4 samples are shared by all cones
+// that a pixel looks through. they have a shadow ray each if the light has fog_shadows, see lightdb.json
 
 RaytracingAccelerationStructure g_rtScene : register(t0, space0);
 
@@ -186,8 +186,7 @@ void march(uint3 tid : SV_DispatchThreadID)
 			const float t = segment.get_t(position / segment.weight);
 			const float3 pos = g_constants.viewPos + dir * t;
 			const float falloff = get_fog_falloff(cone, pos - cone.apex);
-			const float2 lamp_random = pcg2d_rng(seed);
-			if (falloff > 0.0 && sees_lamp(pos, cone, lamp_random))
+			if (falloff > 0.0 && (!cone.shadows || sees_lamp(pos, cone, pcg2d_rng(seed))))
 			{
 				const float3 light = cone.scattering * (falloff * step / get_luminance(cone.scattering));
 				radiance += light;

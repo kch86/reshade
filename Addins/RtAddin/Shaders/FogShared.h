@@ -13,6 +13,9 @@ struct RtFogCone
 
 	float3 scattering; // light scattered towards the camera per meter, at a distance of 1 meter in the middle of the cone
 	float end_distance; // from the apex to where the fog ends
+
+	uint shadows; // trace shadow rays. without them, the light also gets to the fog behind solid objects
+	float3 pad;
 };
 
 // for both passes

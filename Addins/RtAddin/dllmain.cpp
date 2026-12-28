@@ -2947,6 +2947,12 @@ static void draw_light_db(reshade::api::effect_runtime *)
 	lights_changed |= ImGui::Checkbox("Fog Cones", &s_ui_fog);
 	if (s_ui_fog && ImGui::SliderFloat("Fog Strength", &s_ui_fog_strength, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic))
 		s_light_fog.reset();
+	// "fog_shadows" of each light in lightdb.json
+	for (lightdb::LightDef &light : lightdb::get_lights())
+	{
+		if (s_ui_fog && light.fog > 0.0f && ImGui::Checkbox(("Fog Shadows: " + light.name).c_str(), &light.fog_shadows))
+			s_light_fog.reset();
+	}
 	if (lights_changed)
 	{
 		s_light_fog.reset();
