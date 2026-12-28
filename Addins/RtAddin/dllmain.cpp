@@ -2859,6 +2859,55 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 	return true;
 }
 
+static void draw_light_db(reshade::api::effect_runtime *)
+{
+	// starts with the values in lightdb.json, and F11 goes back to them
+	lightdb::Sun &sun = lightdb::get_sun();
+	ImGui::SliderFloat("Sun Azimuth: ", &sun.azimuth, 0.0f, 360.0f);
+	ImGui::SliderFloat("Sun Elevation: ", &sun.elevation, -90.0f, 90.0f);
+	ImGui::InputFloat("Sun Intensity: ", &sun.intensity, 0.1f, 0.5f);
+	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
+
+	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
+	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
+	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
+	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
+	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
+	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))
+		s_reload_shaders = true;
+	// one random light from each range of the list, instead of evenly spaced ones
+	if (s_ui_random_lights)
+	{
+		lights_changed |= ImGui::Checkbox("Random Light Per Range", &s_ui_light_ranges);
+		// prefer lights that reached the same part of the screen in the last frame
+		lights_changed |= ImGui::Checkbox("Prefer Visible Lights", &s_ui_light_tiles);
+		// how often the other lights get picked, compared to the visible ones. 1 is the same as not preferring any
+		if (s_ui_light_tiles)
+			lights_changed |= ImGui::SliderFloat("Weight Of Other Lights", &s_ui_unseen_light_weight, 0.001f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+	}
+	const int max_candidates = s_ui_random_lights ? 32 : 8;
+	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
+	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
+	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+	if (lights_changed)
+	{
+		// the old light would take seconds to fade out of the history
+		s_denoiser_has_history = false;
+	}
+	ImGui::Text("level: %s", lightdb::get_level().c_str());
+	for (const RtLight &light : s_lights.get_lights())
+	{
+		if (light.type == Light_Disc)
+			ImGui::Text("disc at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f",
+				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius);
+		else if (light.type == Light_Rect)
+			ImGui::Text("rect at %.2f %.2f %.2f, direction %.2f %.2f %.2f, size %.2f x %.2f",
+				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, 2.0f * light.half_length, 2.0f * light.half_width);
+		else if (light.type == Light_Mesh)
+			ImGui::Text("mesh at %.2f %.2f %.2f, radius %.2f, area %.4f", light.pos.x, light.pos.y, light.pos.z, light.radius, light.area);
+	}
+}
+
 static void draw_ui(reshade::api::effect_runtime *)
 {
 	ImGui::Checkbox("Enable", &s_ui_enable);
@@ -2869,6 +2918,9 @@ static void draw_ui(reshade::api::effect_runtime *)
 	bool use_game_camera = s_ui_use_game_camera;
 	ImGui::Checkbox("UseGameCamera", &s_ui_use_game_camera);
 	ImGui::Checkbox("Show Rt result", &s_ui_show_rt);
+
+	const XMVECTOR view_pos = getViewPos();
+	ImGui::Text("camera at %.2f %.2f %.2f", XMVectorGetX(view_pos), XMVectorGetY(view_pos), XMVectorGetZ(view_pos));
 
 	if (s_keyframes.is_replaying())
 	{
@@ -2975,54 +3027,6 @@ static void draw_ui(reshade::api::effect_runtime *)
 	if (ImGui::Checkbox("Furnace Test", &s_ui_furnace))
 	{
 		s_denoiser_has_history = false;
-	}
-
-	// starts with the values in lightdb.json, and F11 goes back to them
-	lightdb::Sun &sun = lightdb::get_sun();
-	ImGui::SliderFloat("Sun Azimuth: ", &sun.azimuth, 0.0f, 360.0f);
-	ImGui::SliderFloat("Sun Elevation: ", &sun.elevation, -90.0f, 90.0f);
-	ImGui::InputFloat("Sun Intensity: ", &sun.intensity, 0.1f, 0.5f);
-	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
-
-	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
-	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
-	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
-	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
-	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
-	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))
-		s_reload_shaders = true;
-	// one random light from each range of the list, instead of evenly spaced ones
-	if (s_ui_random_lights)
-	{
-		lights_changed |= ImGui::Checkbox("Random Light Per Range", &s_ui_light_ranges);
-		// prefer lights that reached the same part of the screen in the last frame
-		lights_changed |= ImGui::Checkbox("Prefer Visible Lights", &s_ui_light_tiles);
-		// how often the other lights get picked, compared to the visible ones. 1 is the same as not preferring any
-		if (s_ui_light_tiles)
-			lights_changed |= ImGui::SliderFloat("Weight Of Other Lights", &s_ui_unseen_light_weight, 0.001f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-	}
-	const int max_candidates = s_ui_random_lights ? 32 : 8;
-	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
-	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
-	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-	if (lights_changed)
-	{
-		// the old light would take seconds to fade out of the history
-		s_denoiser_has_history = false;
-	}
-	ImGui::Text("level: %s", lightdb::get_level().c_str());
-	const XMVECTOR view_pos = getViewPos();
-	ImGui::Text("camera at %.2f %.2f %.2f", XMVectorGetX(view_pos), XMVectorGetY(view_pos), XMVectorGetZ(view_pos));
-	for (const RtLight &light : s_lights.get_lights())
-	{
-		if (light.type == Light_Disc)
-			ImGui::Text("disc at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f",
-				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius);
-		else if (light.type == Light_Rect)
-			ImGui::Text("rect at %.2f %.2f %.2f, direction %.2f %.2f %.2f, size %.2f x %.2f",
-				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, 2.0f * light.half_length, 2.0f * light.half_width);
-		else if (light.type == Light_Mesh)
-			ImGui::Text("mesh at %.2f %.2f %.2f, radius %.2f, area %.4f", light.pos.x, light.pos.y, light.pos.z, light.radius, light.area);
 	}
 
 	int path_count = s_ui_pathtrace_path_count;
@@ -3161,6 +3165,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 
 		reshade::register_overlay(nullptr, draw_ui);
 		reshade::register_overlay("Material Editor", draw_material_editor);
+		reshade::register_overlay("Light DB", draw_light_db);
 
 		do_init();
 		level_detection::init();
