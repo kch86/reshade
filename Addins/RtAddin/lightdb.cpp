@@ -204,7 +204,7 @@ namespace lightdb
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "keep" });
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "pers_dist" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -228,9 +228,9 @@ namespace lightdb
 					throw std::runtime_error("\"color\" can't be negative");
 			}
 
-			light.keep = get_bool(json, "keep", false);
-			if (light.keep && light.place != Place::Fixed && light.place != Place::Objects)
-				throw std::runtime_error("only fixed lights and lights of objects can have \"keep\"");
+			light.pers_dist = get_float(json, "pers_dist", 0.0f, 0.0f, 1e6f);
+			if (light.pers_dist > 0.0f && light.place != Place::Fixed && light.place != Place::Objects)
+				throw std::runtime_error("only fixed lights and lights of objects can have \"pers_dist\"");
 
 			light.intensity = get_float(json, "intensity", 0.0f, 0.0f, 1e6f);
 			light.is_spot = find_member(json, "inner_angle") || find_member(json, "outer_angle");

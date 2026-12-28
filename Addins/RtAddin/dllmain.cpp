@@ -2151,7 +2151,7 @@ static void on_present(effect_runtime *runtime)
 		s_sky.clear();
 	}
 	if (lightdb::set_level(level_detection::get_level()))
-		s_lights.clear_kept_lights();
+		s_lights.clear_persistent_lights();
 	update_keyframes(runtime);
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one

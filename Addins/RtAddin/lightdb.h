@@ -56,7 +56,9 @@ namespace lightdb
 		float glow = 0.0f;
 		float mirror_glow = 0.0f;
 
-		bool keep = false; // stays when the game doesn't draw its object anymore, see SceneLights::keep_light
+		// persistent distance in meters. when the game doesn't draw the object anymore, its light stays until the camera is this far
+		// away. 0 if it doesn't stay, see SceneLights::add_persistent_light
+		float pers_dist = 0.0f;
 
 		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
 
