@@ -6,7 +6,7 @@
 #include "raytracing.h"
 #include "Shaders/RtShared.h"
 
-// fog in the cones of the lights: marches through them and adds the result to the final image after the denoiser.
+// fog around the lights: marches through it and adds the result to the final image after the denoiser.
 // see Shaders/Fog_march.hlsl and Shaders/Fog_resolve.hlsl
 class LightFog
 {

@@ -357,7 +357,7 @@ namespace
 	bool s_ui_random_lights = true;
 	bool s_ui_light_ranges = true; // only for random lights
 	bool s_ui_light_tiles = true; // same
-	bool s_ui_fog = true; // in the cones of the lights
+	bool s_ui_fog = true; // around the lights
 	float s_ui_fog_strength = 1.0f;
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	float s_ui_unseen_light_weight = 0.03f; // only for light tiles
@@ -2396,7 +2396,7 @@ static Denoiser *get_active_denoiser()
 	return s_ui_show_debug == DebugView_None ? s_denoisers[s_ui_denoiser] : nullptr;
 }
 
-// the fog cones of the lights are part of this frame
+// the fog around the lights is part of this frame
 static bool should_draw_fog()
 {
 	const Denoiser *denoiser = get_active_denoiser();

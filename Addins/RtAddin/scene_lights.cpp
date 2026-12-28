@@ -299,7 +299,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 			{
 				m_lights.push_back(light);
 				if (def.fog > 0.0f)
-					add_fog(def, light);
+					add_fog(def, light, brightness);
 			}
 		}
 	}
@@ -307,21 +307,29 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 		m_lights.push_back(other.light);
 }
 
-void SceneLights::add_fog(const lightdb::LightDef &def, const RtLight &light)
+void SceneLights::add_fog(const lightdb::LightDef &def, const RtLight &light, float brightness)
 {
-	RtFogVolume cone = {};
-	cone.light = light;
-	cone.lamp_distance = light.radius / tanf(def.outer_angle);
-	cone.end_distance = cone.lamp_distance + def.fog_length;
-	cone.shadows = def.fog_shadows;
-	XMStoreFloat3(&cone.apex, XMVectorSubtract(XMLoadFloat3(&light.pos), XMVectorScale(XMLoadFloat3(&light.dir), cone.lamp_distance)));
+	RtFogVolume volume = {};
+	volume.light = light;
+	volume.end_distance = def.fog_length;
+	volume.shadows = def.fog_shadows;
 
 	// the fog scatters the same amount in all directions
-	const float phase = def.fog / (4.0f * XM_PI);
-	cone.scattering = { light.color.x * phase, light.color.y * phase, light.color.z * phase };
+	float scale = def.fog * def.intensity * brightness / (4.0f * XM_PI);
+	if (light.type == Light_Rect)
+	{
+		scale /= 2.0f * light.half_length;
+	}
+	else
+	{
+		volume.lamp_distance = light.radius / tanf(def.outer_angle);
+		volume.end_distance += volume.lamp_distance;
+		XMStoreFloat3(&volume.apex, XMVectorSubtract(XMLoadFloat3(&light.pos), XMVectorScale(XMLoadFloat3(&light.dir), volume.lamp_distance)));
+	}
+	volume.scattering = { def.fog_color[0] * scale, def.fog_color[1] * scale, def.fog_color[2] * scale };
 	// the shader divides by its brightness
-	if (cone.scattering.x + cone.scattering.y + cone.scattering.z > 0.0f)
-		m_fog.push_back(cone);
+	if (volume.scattering.x + volume.scattering.y + volume.scattering.z > 0.0f)
+		m_fog.push_back(volume);
 }
 
 SceneLights::MeshBounds SceneLights::find_bounds(device *device, const BlasBuildDesc &geometry)

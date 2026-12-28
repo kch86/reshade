@@ -116,7 +116,7 @@ private:
 
 	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 
-	void add_fog(const lightdb::LightDef &def, const RtLight &light);
+	void add_fog(const lightdb::LightDef &def, const RtLight &light, float brightness);
 
 	static Placements find_placements(const lightdb::LightDef &light, const Mesh &mesh);
 

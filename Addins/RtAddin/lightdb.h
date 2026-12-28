@@ -62,9 +62,10 @@ namespace lightdb
 
 		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
 
-		// fog that only this light shines on, inside of the outer angle
+		// fog that only this light shines on. inside of the outer angle of a disc, or all around a rect
 		float fog = 0.0f; // part of the light that it scatters per meter, 0 if there is none
 		float fog_length = 0.0f; // from the light to where the fog ends
+		float fog_color[3] = { 1.0f, 1.0f, 1.0f }; // of the light in the fog, same as color if there is none
 		bool fog_shadows = false; // solid objects cast shadows in the fog
 
 		std::vector<mtrldb::Match> matches;
