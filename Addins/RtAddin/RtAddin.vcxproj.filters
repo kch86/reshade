@@ -200,6 +200,9 @@
     <ClInclude Include="Shaders\LightIes.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\LightPoint.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="Shaders\SceneLights.h">
       <Filter>Shaders</Filter>
     </ClInclude>
