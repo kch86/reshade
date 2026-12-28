@@ -356,6 +356,9 @@
     <CustomBuild Include="Shaders\Sky.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
+    <CustomBuild Include="Shaders\Rain.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="Shaders\Raytracing_inline.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>

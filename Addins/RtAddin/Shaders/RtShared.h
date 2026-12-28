@@ -102,7 +102,7 @@ enum MaterialType : uint
 	Material_Glass,				// non-headlight glass
 	Material_Headlight,			// headlight only
 	Material_Emissive,			// interprets albedo as emissive
-	Material_Rain,				// drawn on top of the denoised image, see the rain pass in Raytracing_inline.hlsl
+	Material_Rain,				// drawn on top of the denoised image, see Rain.hlsl
 };
 
 enum InstanceFlag : uint

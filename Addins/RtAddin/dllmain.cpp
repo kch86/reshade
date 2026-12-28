@@ -704,7 +704,7 @@ static void load_rt_pipeline()
 	pipeline _pipeline;
 	ThrowIfFailed(s_d3d12device->create_pipeline_layout(ARRAYSIZE(params), params, &_layout));
 	ThrowIfFailed(s_d3d12device->create_pipeline(_layout, ARRAYSIZE(objects), objects, &_pipeline));
-	const pipeline rain_pipeline = load_compute_pipeline(_layout, "Shaders/Raytracing_inline_rain.cso");
+	const pipeline rain_pipeline = load_compute_pipeline(_layout, "Shaders/Rain.cso");
 
 	if (s_pipeline_layout.handle)
 	{
