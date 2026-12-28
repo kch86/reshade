@@ -164,6 +164,7 @@ void SceneLights::add_neon_tube(const light_placement::NeonTube &tube)
 			const float hue = std::pow(tube.color[i] / max_color, 2.2f);
 			draw.light.color[i] *= hue;
 			draw.light.color_end[i] *= hue;
+			draw.light.fog_color[i] *= hue;
 		}
 		m_draws.push_back(std::move(draw));
 	}
@@ -173,7 +174,7 @@ void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radi
 {
 	RtLight light = {};
 	light.type = Light_Sun;
-	light.fog_scale = 1.0f;
+	light.fog_scale = { 1.0f, 1.0f, 1.0f };
 	light.dir = direction;
 	light.radius = radius;
 	// the intensity is the radiance leaving a white diffuse surface that faces the sun.
@@ -249,7 +250,9 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 			light.cos_inner = def.is_spot ? cosf(def.inner_angle) : -1.0f;
 			light.cos_outer = def.is_spot ? cosf(def.outer_angle) : -2.0f;
 			light.profile = def.profile;
-			light.fog_scale = def.height_fog;
+			// relative to the color of the light, which can't add a color that the light doesn't have
+			auto get_fog_scale = [&](int i) { return def.color[i] > 0.0f ? def.height_fog * def.fog_color[i] / def.color[i] : 0.0f; };
+			light.fog_scale = { get_fog_scale(0), get_fog_scale(1), get_fog_scale(2) };
 			if (light.profile != 0 && light.type == Light_Disc)
 			{
 				// the left side of a car is at y. seen from its rear lamps, that is on the right
@@ -381,7 +384,7 @@ void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager:
 
 		RtLight light = {};
 		light.type = Light_Mesh;
-		light.fog_scale = mesh.fog_scale;
+		light.fog_scale = { mesh.fog_scale, mesh.fog_scale, mesh.fog_scale };
 		light.color = { mesh.scale * brightness, mesh.scale * brightness, mesh.scale * brightness };
 		light.mesh_index = static_cast<uint32_t>(m_mesh_lights.size());
 

@@ -103,7 +103,7 @@ float estimate_light(RtLight light, float3 dir, float max_t)
 {
 	const float scattered = 1.0 - get_transmittance(g_constants.viewPos, dir, max_t);
 	if (light.type == Light_Sun)
-		return get_luminance(light.color) * light.fog_scale * get_phase(g_constants.height, dot(light.dir, dir)) * scattered;
+		return get_luminance(light.color * light.fog_scale) * get_phase(g_constants.height, dot(light.dir, dir)) * scattered;
 
 	AngularSegment segment;
 	segment.init(light.pos, dir, max_t, 0.05 + 0.5 * max(light.radius, light.half_length));
@@ -125,7 +125,7 @@ float estimate_light(RtLight light, float3 dir, float max_t)
 	}
 
 	// the brightness of the texture isn't known here
-	const float intensity = get_luminance(light.color) * light.fog_scale * (light.type == Light_Mesh ? 0.5 * light.area : 1.0);
+	const float intensity = get_luminance(light.color * light.fog_scale) * (light.type == Light_Mesh ? 0.5 * light.area : 1.0);
 	return intensity * segment.get_weight() * sum / steps;
 }
 

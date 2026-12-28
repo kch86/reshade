@@ -48,7 +48,8 @@
 	//   thin tube that shines to all sides. this is how much of the light the fog scatters per meter. thick fog in the real world has
 	//   about 0.05, but the lamps of the game are far too dim for that
 	// fog_length: meters from the light to where the fog ends. it gets thinner on the way there
-	// fog_color: optional, color of the light in the fog. same as color if it is missing
+	// fog_color: optional, color of the light in both kinds of fog. same as color if it is missing. in the height fog it can't have a
+	//   part that color doesn't have
 	// fog_shadows: optional, true if solid objects cast shadows in the fog. costs a ray for each sample of the fog. false if it's missing
 	//
 	// place: how to find the position. all positions and directions are in the space of the mesh
