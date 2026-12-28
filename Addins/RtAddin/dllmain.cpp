@@ -2150,7 +2150,8 @@ static void on_present(effect_runtime *runtime)
 		s_lights.clear();
 		s_sky.clear();
 	}
-	lightdb::set_level(level_detection::get_level());
+	if (lightdb::set_level(level_detection::get_level()))
+		s_lights.clear_persistent_lights();
 	update_keyframes(runtime);
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one
@@ -2554,7 +2555,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		if (sun.intensity > 0.0f)
 			s_lights.add_sun(getSunDirection(sun.azimuth, sun.elevation), sun.intensity, sun.radius);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
-			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_ui_local_light_brightness);
+			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_game_camera.get_pos(), s_ui_local_light_brightness);
 		if (s_ui_local_lights)
 			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness);
 	}
