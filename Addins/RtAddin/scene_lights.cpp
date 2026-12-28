@@ -183,8 +183,8 @@ void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radi
 
 void SceneLights::keep_light(const RtLight &light)
 {
-	// the position is worked out from the matrices of the draw, so it's not exactly the same in every frame
-	const float max_distance = 0.2f;
+	// the position is a bit different in every frame, and between the near and the far version of a lamp
+	const float max_distance = 0.5f;
 	for (RtLight &kept : m_kept_lights)
 	{
 		const XMVECTOR delta = XMVectorSubtract(XMLoadFloat3(&kept.pos), XMLoadFloat3(&light.pos));
