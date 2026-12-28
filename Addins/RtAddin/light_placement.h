@@ -118,6 +118,40 @@ namespace light_placement
 		return lamps;
 	}
 
+	// traffic cars are one simple mesh, and their lamps are only painted on. their size tells where the lamps are.
+	// returns one lamp for each side, get_vertex(i) returns the position of vertex i
+	template<typename GetVertex>
+	std::vector<Lamp> find_painted_lamps(const uint32_t *indices, size_t index_count, End end, GetVertex &&get_vertex)
+	{
+		const float front = end == End::Front ? 1.0f : -1.0f;
+		const float outside_distance = 0.03f;
+
+		float length = 0.0f, half_width = 0.0f, height = 0.0f;
+		for (size_t i = 0; i < index_count; i++)
+		{
+			const Vec3 v = get_vertex(indices[i]);
+			length = std::max(length, v.x * front);
+			half_width = std::max(half_width, std::fabs(v.y));
+			height = std::max(height, v.z);
+		}
+		if (!(length > 0.0f) || !(half_width > 0.0f) || !(height > 0.0f) || !std::isfinite(length + half_width + height))
+			return {};
+
+		std::vector<Lamp> lamps;
+		for (const float side : { -1.0f, 1.0f })
+		{
+			Lamp lamp;
+			// the lamps of trucks and buses are not much higher than those of cars
+			lamp.center = { length * front, side * 0.75f * half_width, std::min(0.45f * height, 0.8f) };
+			lamp.outside = { (length + outside_distance) * front, lamp.center.y, lamp.center.z };
+			lamp.direction = { front, 0.0f, 0.0f };
+			lamp.radius = 0.15f;
+			lamp.disc_radius = 0.07f;
+			lamps.push_back(lamp);
+		}
+		return lamps;
+	}
+
 	// one draw can have several objects, like the glow of all street lamps. returns a rectangle around each of them.
 	// triangles belong to the same object if their bounding boxes are not further apart than max_gap.
 	// the normals point to the same side as the direction

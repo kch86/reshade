@@ -8,7 +8,7 @@
 
 struct PickConstants
 {
-	float4x4 invViewProj;
+	float4x4 invViewProj; // relative to the camera
 
 	float4 viewPos;
 

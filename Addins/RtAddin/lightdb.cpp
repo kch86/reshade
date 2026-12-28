@@ -1,5 +1,7 @@
 #include "lightdb.h"
 #include "db_json.h"
+#include "ies_profile.h"
+#include "Shaders/RtShared.h"
 
 #include <reshade.hpp>
 
@@ -15,12 +17,15 @@ namespace lightdb
 		{
 			std::vector<LightDef> lights;
 			Sun sun;
+			std::vector<std::string> profile_names;
+			std::vector<std::vector<float>> profiles; // texels, in the same order
 			uint32_t used_fields = 0;
 		};
 
 		Database s_db;
 		std::string s_path;
 		std::string s_level;
+		uint32_t s_version = 0;
 
 		constexpr float deg_to_rad = 3.14159265f / 180.0f;
 
@@ -51,6 +56,8 @@ namespace lightdb
 			const std::string str = get_string(json, "place");
 			if (str == "car lamps")
 				return Place::CarLamps;
+			if (str == "painted car lamps")
+				return Place::PaintedCarLamps;
 			if (str == "objects")
 				return Place::Objects;
 			if (str == "fixed")
@@ -106,7 +113,7 @@ namespace lightdb
 					throw std::runtime_error("\"size\" has to be larger than 0");
 			}
 
-			if (light.place == Place::CarLamps)
+			if (is_car_lamp(light.place))
 			{
 				if (light.shape != Shape::Disc)
 					throw std::runtime_error("car lamps have to be discs");
@@ -135,7 +142,8 @@ namespace lightdb
 				light.position = get_vec3(json, "position");
 				if (!has_size)
 					throw std::runtime_error("a fixed light needs \"size\"");
-				if (light.shape == Shape::Rect)
+				// the profile of a disc can be the same all around, so it doesn't need one
+				if (light.shape == Shape::Rect || find_member(json, "axis"))
 				{
 					// it has to be at a right angle to the direction
 					const light_placement::Vec3 axis = get_direction(json, "axis");
@@ -168,10 +176,35 @@ namespace lightdb
 			return sun;
 		}
 
+		// returns its number in the db plus 1. lights can share a profile
+		uint32_t add_profile(Database &db, const std::string &name)
+		{
+			const auto known = std::find(db.profile_names.begin(), db.profile_names.end(), name);
+			const uint32_t number = static_cast<uint32_t>(known - db.profile_names.begin()) + 1;
+			if (known != db.profile_names.end())
+				return number;
+
+			// next to the light db
+			const std::string path = (std::filesystem::path(s_path).replace_filename("LightProfiles") / name).string();
+			std::string text;
+			if (!read_file(path, text))
+				throw std::runtime_error("can't open " + path);
+			try
+			{
+				db.profiles.push_back(ies::get_texels(ies::parse(text), LIGHT_PROFILE_SIZE));
+			}
+			catch (const std::exception &e)
+			{
+				throw std::runtime_error(path + ": " + e.what());
+			}
+			db.profile_names.push_back(name);
+			return number;
+		}
+
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "glow", "mirror_glow", "color_end", "reflection", "keep" });
+				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "keep" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -209,6 +242,13 @@ namespace lightdb
 					throw std::runtime_error("\"inner_angle\" has to be smaller than \"outer_angle\"");
 			}
 
+			if (find_member(json, "profile"))
+			{
+				if (light.is_spot)
+					throw std::runtime_error("a light can't have both \"profile\" and a spot light's angles");
+				light.profile = add_profile(db, get_string(json, "profile"));
+			}
+
 			for (const Json &match : get_array(json, "match").GetArray())
 			{
 				light.matches.push_back(parse_match(match));
@@ -230,7 +270,19 @@ namespace lightdb
 				check_members(json, { "sun", "lights" });
 				if (const Json *sun = find_member(json, "sun"))
 					db.sun = read_sun(*sun);
-				add_all(db, get_array(json, "lights"), "light", add_light);
+
+				// a level replaces the lights that have the same name in the common file
+				Database file;
+				file.profile_names = std::move(db.profile_names);
+				file.profiles = std::move(db.profiles);
+				add_all(file, get_array(json, "lights"), "light", add_light);
+				std::erase_if(db.lights, [&](const LightDef &common) {
+					return std::any_of(file.lights.begin(), file.lights.end(), [&](const LightDef &light) { return light.name == common.name; });
+				});
+				std::move(file.lights.begin(), file.lights.end(), std::back_inserter(db.lights));
+				db.profile_names = std::move(file.profile_names);
+				db.profiles = std::move(file.profiles);
+				db.used_fields |= file.used_fields;
 			}
 			catch (const std::exception &e)
 			{
@@ -268,6 +320,7 @@ namespace lightdb
 			if (!s_level.empty() && std::filesystem::exists(get_level_path()))
 				add_file(db, get_level_path());
 			s_db = std::move(db);
+			s_version++;
 			return true;
 		}
 		catch (const std::exception &e)
@@ -305,6 +358,16 @@ namespace lightdb
 				}
 			}
 		}
+	}
+
+	const std::vector<std::vector<float>> &get_profiles()
+	{
+		return s_db.profiles;
+	}
+
+	uint32_t get_version()
+	{
+		return s_version;
 	}
 
 	uint32_t get_used_fields()

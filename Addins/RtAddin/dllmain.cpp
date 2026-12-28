@@ -36,8 +36,10 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "scene_lights.h"
 #include "light_tiles.h"
 #include "light_triangles.h"
+#include "sky.h"
 #include "hash.h"
 #include "camera.h"
+#include "camera_keyframes.h"
 #include "shader_constants.h"
 #include "game_material.h"
 #include "game_material_table.h"
@@ -333,7 +335,8 @@ namespace
 	float s_ui_fov = 60.0f;
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
-	float s_ui_max_t = 4000.0f;
+	float s_ui_sky_brightness = 1.0f; // of the sky that the game draws, the color is for levels without one
+	float s_ui_max_t = 10000.0f; // buildings at the skyline of the city are up to 7000 away
 	int s_ui_drawCallBegin = 0;
 	int s_ui_drawCallEnd = 4095;
 	int s_ui_pathtrace_path_count = 3;
@@ -399,8 +402,10 @@ namespace
 	SceneLights s_lights;
 	LightTiles s_light_tiles;
 	LightTriangles s_light_triangles;
+	Sky s_sky;
 	GameCamera s_game_camera;
 	FpsCamera s_camera;
+	CameraKeyframes s_keyframes;
 	uint32_t s_frame_id = 0;
 	uint32_t s_rt_timer = 0;
 	uint32_t s_light_triangles_timer = 0;
@@ -490,6 +495,49 @@ static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_tex
 		.index_offset = index_offset,
 		.index_count = index_count,
 	};
+}
+
+// the game draws the sky as domes around its camera. nothing else has its origin exactly there
+static bool is_sky(const XMMATRIX &wvp)
+{
+	// z is the near plane
+	const XMVECTOR origin = XMVectorSet(XMVectorGetW(wvp.r[0]), XMVectorGetW(wvp.r[1]), XMVectorGetW(wvp.r[3]), 0.0f);
+	// 2d draws have no perspective, so w doesn't depend on the position
+	const bool has_perspective = XMVectorGetX(XMVector3Length(wvp.r[3])) > 0.5f;
+	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.01f;
+}
+
+static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::AttachmentDesc> attachments, uint32_t index_count, uint64_t texture)
+{
+	Sky::Dome dome;
+
+	// both have the same order
+	RtInstanceAttachElem elems[sizeof(RtInstanceAttachments) / sizeof(RtInstanceAttachElem)];
+	assert(attachments.size() == ARRAYSIZE(elems));
+	const bvh_manager::Attachment attachment = s_bvh_manager.build_attachment(cmd_list, attachments);
+	for (size_t i = 0; i < ARRAYSIZE(elems); i++)
+	{
+		const auto &elem = attachment.data[i];
+		elems[i] = {
+			.id = elem.srv.handle != 0 ? s_d3d12device->get_resource_view_descriptor_index(elem.srv) : 0x7FFFFFFF,
+			.offset = elem.offset,
+			.stride = elem.stride,
+			.format = elem.fmt,
+		};
+	}
+	memcpy(&dome.data.attachments, elems, sizeof(elems));
+
+	dome.data.triangleCount = index_count / 3;
+	if (s_frame_state.blend_enable)
+		dome.data.blend = s_frame_state.dst_blend == blend_factor::one ? SkyBlend_Additive : SkyBlend_Alpha;
+
+	const uint64_t hashes[] = {
+		find_content_hash(texture),
+		find_content_hash(s_frame_state.stream_data.pos.res.handle),
+		find_content_hash(s_frame_state.stream_data.index.res.handle),
+	};
+	dome.content_hash = hash::hash(hashes, sizeof(hashes));
+	return dome;
 }
 
 // sets everything that comes from the material db
@@ -623,7 +671,7 @@ static void load_rt_pipeline()
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 8, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 10, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
 	};
@@ -650,6 +698,7 @@ static void load_rt_pipeline()
 
 	s_material_editor.load(s_d3d12device);
 	s_light_triangles.load(s_d3d12device);
+	s_sky.load(s_d3d12device);
 }
 static void init_pipeline()
 {
@@ -1679,6 +1728,25 @@ static void on_push_descriptors(command_list *cmd_list, shader_stage stages, pip
 	}
 }
 
+// the game's camera isn't used in a replay either
+static bool use_game_camera()
+{
+	return s_ui_use_game_camera && !s_keyframes.is_replaying();
+}
+
+// from the world to the screen, for the camera that replaces the one of the game
+static XMMATRIX get_debug_viewproj()
+{
+	const CameraKeyframes::View *view = s_keyframes.get_view();
+	return view ? XMLoadFloat4x4(&view->viewproj) : s_camera.get_viewproj();
+}
+
+static XMVECTOR get_debug_pos()
+{
+	const CameraKeyframes::View *view = s_keyframes.get_view();
+	return view ? XMLoadFloat3(&view->pos) : s_camera.get_pos();
+}
+
 // this doesn't call on_push_constants, so the path tracer only ever sees the camera of the game
 static void set_vs_constants(command_list *cmd_list, uint32_t first, uint32_t count, const void *values)
 {
@@ -1698,7 +1766,7 @@ static void restore_game_camera(command_list *cmd_list)
 // draws the scene of the game from the debug camera
 static void apply_debug_camera(command_list *cmd_list)
 {
-	if (s_ui_use_game_camera || s_frame_state.ui_has_started)
+	if (use_game_camera() || s_frame_state.ui_has_started)
 		return;
 
 	// the floor reads its reflection at the screen position, so the reflection texture has to use the same camera
@@ -1720,7 +1788,7 @@ static void apply_debug_camera(command_list *cmd_list)
 	XMMATRIX wvp = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4 *>(&s_vs_constants[registers.wvp]));
 	const XMVECTOR game_depth = wvp.r[3];
 	XMMATRIX world;
-	if (!change_camera(s_game_camera.get_viewproj(), s_camera.get_viewproj(), !is_scene, wvp, world))
+	if (!change_camera(s_game_camera.get_viewproj(), get_debug_viewproj(), !is_scene, wvp, world))
 		return;
 	change_constants(registers.wvp, 4, &wvp);
 
@@ -1728,7 +1796,7 @@ static void apply_debug_camera(command_list *cmd_list)
 	{
 		// the car. it uses WorldView to look up its reflections in a cube map that still has the camera of the game,
 		// so only the eye moves
-		const XMVECTOR eye_pos = XMVector3Transform(s_camera.get_pos(), XMMatrixTranspose(XMMatrixInverse(nullptr, world)));
+		const XMVECTOR eye_pos = XMVector3Transform(get_debug_pos(), XMMatrixTranspose(XMMatrixInverse(nullptr, world)));
 		change_constants(registers.eye_pos, 1, &eye_pos);
 	}
 	else if (registers.world_view != shader_constants::NotFound)
@@ -1954,6 +2022,14 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 		},
 	};
 
+	// the rays that miss everything look it up in a texture, so it doesn't have to be in the bvh
+	if (is_sky(s_frame_state.wvp))
+	{
+		if (!s_ui_pause)
+			s_sky.add_dome(get_sky_dome(cmd_list, attachments, index_count, texhandle));
+		return false;
+	}
+
 	Material mtrl = s_frame_state.mtrl;
 	const mtrldb::DrawKey draw_key = get_draw_key(s_frame_state, texhandle, index_count, first_index);
 	apply_material_db(s_frame_state, draw_key, mtrl);
@@ -2024,6 +2100,7 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 }
 
 static void updateCamera(effect_runtime *runtime);
+static void update_keyframes(effect_runtime *runtime);
 
 static void on_present(effect_runtime *runtime)
 {
@@ -2041,9 +2118,13 @@ static void on_present(effect_runtime *runtime)
 	s_bvh_manager.update();
 	s_frame_state.reset();
 	if (!s_ui_pause)
+	{
 		s_lights.clear();
+		s_sky.clear();
+	}
 	if (lightdb::set_level(level_detection::get_level()))
 		s_lights.clear_kept_lights();
+	update_keyframes(runtime);
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one
 	if (s_ui_enable && (s_ui_show_rt || !s_ui_use_game_camera))
@@ -2150,30 +2231,64 @@ static void updateCamera(effect_runtime *runtime)
 	}
 }
 
-XMMATRIX getViewMatrix()
-{
-	if (s_ui_use_game_camera)
-	{
-		return XMMatrixInverse(0, s_game_camera.get_viewproj());
-	}
-
-	return XMMatrixInverse(0, s_camera.get_viewproj());
-}
-
 // from the world to the screen, for the camera that the path tracer uses
 XMMATRIX get_active_viewproj()
 {
-	return s_ui_use_game_camera ? s_game_camera.get_viewproj() : s_camera.get_viewproj();
+	return use_game_camera() ? s_game_camera.get_viewproj() : get_debug_viewproj();
 }
 
 XMVECTOR getViewPos()
 {
-	if (s_ui_use_game_camera)
+	return use_game_camera() ? s_game_camera.get_pos() : get_debug_pos();
+}
+
+// F8 saves the current view, F9 starts or stops the replay
+static void update_keyframes(effect_runtime *runtime)
+{
+	s_keyframes.set_level(lightdb::get_level());
+
+	const uint32_t instance_count = static_cast<uint32_t>(s_bvh_manager.get_instances().size());
+	const bool was_replaying = s_keyframes.is_replaying();
+
+	CameraKeyframes::Stats stats;
+	stats.instance_count = instance_count;
+	if (s_ui_enable && s_ui_show_rt)
 	{
-		return s_game_camera.get_pos();
+		stats.trace_ms = timing::get_timer_value(s_rt_timer);
+		stats.light_triangles_ms = timing::get_timer_value(s_light_triangles_timer);
+		stats.denoise_ms = timing::get_timer_value(s_denoiser_timer);
+	}
+	bool view_changed = s_keyframes.update(runtime, stats);
+
+	// not while a name is typed in the material editor
+	if (!s_material_editor.is_typing())
+	{
+		if (runtime->is_key_pressed(VK_F8))
+		{
+			CameraKeyframes::Keyframe keyframe;
+			XMStoreFloat4x4(&keyframe.view.viewproj, get_active_viewproj());
+			XMStoreFloat3(&keyframe.view.pos, getViewPos());
+			keyframe.instance_count = instance_count;
+			s_keyframes.add(keyframe);
+		}
+		if (runtime->is_key_pressed(VK_F9))
+		{
+			if (s_keyframes.is_replaying())
+				s_keyframes.stop_replay();
+			else
+				s_keyframes.start_replay();
+		}
 	}
 
-	return s_camera.get_pos();
+	view_changed |= was_replaying != s_keyframes.is_replaying();
+	if (view_changed)
+		s_denoiser_has_history = false;
+}
+
+// from the screen to the world, relative to the camera
+XMMATRIX getViewMatrix()
+{
+	return get_inverse_viewproj_at_camera(get_active_viewproj(), getViewPos());
 }
 
 XMFLOAT3 getSunDirection(float azimuth, float elevation)
@@ -2408,11 +2523,15 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	}
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
 	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
+	resource_view light_profiles_srv = s_lights.upload_profiles(s_d3d12cmdlist);
 
 	timing::start_timer(s_d3d12cmdlist, s_light_triangles_timer);
 	s_light_triangles.update(s_d3d12cmdlist, s_lights.get_mesh_lights(), s_attachments_srv, s_instance_data_srv, mesh_lights_srv, s_texture_sampler);
 	timing::stop_timer(s_d3d12cmdlist, s_light_triangles_timer);
 	resource_view light_triangles_srv = s_light_triangles.get_srv();
+
+	s_sky.update(s_d3d12cmdlist, s_texture_sampler);
+	resource_view sky_srv = s_sky.get_srv();
 
 	s_light_tiles.begin_frame(s_d3d12device, s_d3d12cmdlist, width, height);
 
@@ -2430,6 +2549,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.frameIndex = s_frame_id;
 	cb.skyColor = { s_ui_sky_color[0], s_ui_sky_color[1], s_ui_sky_color[2] };
 	cb.bounceBoost = s_ui_bounce_boost;
+	cb.skyBrightness = s_ui_sky_brightness;
+	cb.hasSky = s_sky.is_visible();
 	cb.max_t = s_ui_max_t;
 	cb.furnace = s_ui_furnace;
 	cb.outputMask = output_mask;
@@ -2471,6 +2592,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		get_srv2(mesh_lights_srv),
 		s_light_tiles.get_prev_srv(),
 		get_srv2(light_triangles_srv),
+		get_srv2(sky_srv),
+		get_srv2(light_profiles_srv),
 	};
 
 	resource_view uavs[2 + TraceOutput_Count] = {
@@ -2687,6 +2810,55 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 	return true;
 }
 
+static void draw_light_db(reshade::api::effect_runtime *)
+{
+	// starts with the values in lightdb.json, and F11 goes back to them
+	lightdb::Sun &sun = lightdb::get_sun();
+	ImGui::SliderFloat("Sun Azimuth: ", &sun.azimuth, 0.0f, 360.0f);
+	ImGui::SliderFloat("Sun Elevation: ", &sun.elevation, -90.0f, 90.0f);
+	ImGui::InputFloat("Sun Intensity: ", &sun.intensity, 0.1f, 0.5f);
+	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
+
+	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
+	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
+	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
+	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
+	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
+	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))
+		s_reload_shaders = true;
+	// one random light from each range of the list, instead of evenly spaced ones
+	if (s_ui_random_lights)
+	{
+		lights_changed |= ImGui::Checkbox("Random Light Per Range", &s_ui_light_ranges);
+		// prefer lights that reached the same part of the screen in the last frame
+		lights_changed |= ImGui::Checkbox("Prefer Visible Lights", &s_ui_light_tiles);
+		// how often the other lights get picked, compared to the visible ones. 1 is the same as not preferring any
+		if (s_ui_light_tiles)
+			lights_changed |= ImGui::SliderFloat("Weight Of Other Lights", &s_ui_unseen_light_weight, 0.001f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+	}
+	const int max_candidates = s_ui_random_lights ? 32 : 8;
+	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
+	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
+	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+	if (lights_changed)
+	{
+		// the old light would take seconds to fade out of the history
+		s_denoiser_has_history = false;
+	}
+	ImGui::Text("level: %s", lightdb::get_level().c_str());
+	for (const RtLight &light : s_lights.get_lights())
+	{
+		if (light.type == Light_Disc)
+			ImGui::Text("disc at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f",
+				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius);
+		else if (light.type == Light_Rect)
+			ImGui::Text("rect at %.2f %.2f %.2f, direction %.2f %.2f %.2f, size %.2f x %.2f",
+				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, 2.0f * light.half_length, 2.0f * light.half_width);
+		else if (light.type == Light_Mesh)
+			ImGui::Text("mesh at %.2f %.2f %.2f, radius %.2f, area %.4f", light.pos.x, light.pos.y, light.pos.z, light.radius, light.area);
+	}
+}
+
 static void draw_ui(reshade::api::effect_runtime *)
 {
 	ImGui::Checkbox("Enable", &s_ui_enable);
@@ -2697,6 +2869,22 @@ static void draw_ui(reshade::api::effect_runtime *)
 	bool use_game_camera = s_ui_use_game_camera;
 	ImGui::Checkbox("UseGameCamera", &s_ui_use_game_camera);
 	ImGui::Checkbox("Show Rt result", &s_ui_show_rt);
+
+	const XMVECTOR view_pos = getViewPos();
+	ImGui::Text("camera at %.2f %.2f %.2f", XMVectorGetX(view_pos), XMVectorGetY(view_pos), XMVectorGetZ(view_pos));
+
+	if (s_keyframes.is_replaying())
+	{
+		ImGui::Text("replay: keyframe %u of %u, F9 stops", uint32_t(s_keyframes.get_replay_index() + 1), uint32_t(s_keyframes.get_count()));
+	}
+	else
+	{
+		ImGui::Text("%u keyframes, F8 adds one, F9 replays them", uint32_t(s_keyframes.get_count()));
+		ImGui::SameLine();
+		if (ImGui::Button("Remove Last"))
+			s_keyframes.remove_last();
+	}
+
 	ImGui::Checkbox("Render Before UI", &s_ui_render_before_ui);
 
 	ImGui::SliderInt("DrawCallBegin: ", &s_ui_drawCallBegin, 0, s_frame_state.draw_count);
@@ -2792,53 +2980,6 @@ static void draw_ui(reshade::api::effect_runtime *)
 		s_denoiser_has_history = false;
 	}
 
-	// starts with the values in lightdb.json, and F11 goes back to them
-	lightdb::Sun &sun = lightdb::get_sun();
-	ImGui::SliderFloat("Sun Azimuth: ", &sun.azimuth, 0.0f, 360.0f);
-	ImGui::SliderFloat("Sun Elevation: ", &sun.elevation, -90.0f, 90.0f);
-	ImGui::InputFloat("Sun Intensity: ", &sun.intensity, 0.1f, 0.5f);
-	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
-
-	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
-	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
-	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
-	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
-	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))
-		s_reload_shaders = true;
-	// one random light from each range of the list, instead of evenly spaced ones
-	if (s_ui_random_lights)
-	{
-		lights_changed |= ImGui::Checkbox("Random Light Per Range", &s_ui_light_ranges);
-		// prefer lights that reached the same part of the screen in the last frame
-		lights_changed |= ImGui::Checkbox("Prefer Visible Lights", &s_ui_light_tiles);
-		// how often the other lights get picked, compared to the visible ones. 1 is the same as not preferring any
-		if (s_ui_light_tiles)
-			lights_changed |= ImGui::SliderFloat("Weight Of Other Lights", &s_ui_unseen_light_weight, 0.001f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-	}
-	const int max_candidates = s_ui_random_lights ? 32 : 8;
-	s_ui_light_candidates = std::min(s_ui_light_candidates, max_candidates);
-	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
-	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-	if (lights_changed)
-	{
-		// the old light would take seconds to fade out of the history
-		s_denoiser_has_history = false;
-	}
-	ImGui::Text("level: %s", lightdb::get_level().c_str());
-	const XMVECTOR view_pos = getViewPos();
-	ImGui::Text("camera at %.2f %.2f %.2f", XMVectorGetX(view_pos), XMVectorGetY(view_pos), XMVectorGetZ(view_pos));
-	for (const RtLight &light : s_lights.get_lights())
-	{
-		if (light.type == Light_Disc)
-			ImGui::Text("disc at %.2f %.2f %.2f, direction %.2f %.2f %.2f, radius %.2f",
-				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, light.radius);
-		else if (light.type == Light_Rect)
-			ImGui::Text("rect at %.2f %.2f %.2f, direction %.2f %.2f %.2f, size %.2f x %.2f",
-				light.pos.x, light.pos.y, light.pos.z, light.dir.x, light.dir.y, light.dir.z, 2.0f * light.half_length, 2.0f * light.half_width);
-		else if (light.type == Light_Mesh)
-			ImGui::Text("mesh at %.2f %.2f %.2f, radius %.2f, area %.4f", light.pos.x, light.pos.y, light.pos.z, light.radius, light.area);
-	}
-
 	int path_count = s_ui_pathtrace_path_count;
 	ImGui::SliderInt("Pathtrace path count: ", &s_ui_pathtrace_path_count, 1, 10);
 	ImGui::SliderInt("Pathtrace iter count: ", &s_ui_pathtrace_iter_count, 1, 10);
@@ -2893,6 +3034,7 @@ static void do_shutdown()
 	s_tlas.free();
 	s_light_tiles.free();
 	s_light_triangles.free();
+	s_sky.free();
 	s_output.free();
 
 	s_output_uav.free();
@@ -2973,6 +3115,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 
 		reshade::register_overlay(nullptr, draw_ui);
 		reshade::register_overlay("Material Editor", draw_material_editor);
+		reshade::register_overlay("Light DB", draw_light_db);
 
 		do_init();
 		level_detection::init();

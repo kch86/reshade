@@ -19,16 +19,19 @@ namespace lightdb
 	enum class Place
 	{
 		CarLamps, // one behind the glass of each side of the car
+		PaintedCarLamps, // same for cars that only have them in the texture of the body
 		Objects, // one at each separate object of the mesh
 		Fixed, // the position is in the db. the draw only tells that this place is visible
 		NeonTubes, // the draws are the quads that the game draws for the glow of neon tubes, see find_neon_tube
 	};
 
+	inline bool is_car_lamp(Place place) { return place == Place::CarLamps || place == Place::PaintedCarLamps; }
+
 	struct LightDef
 	{
 		std::string name;
 		Place place = Place::CarLamps;
-		light_placement::End end = light_placement::End::Front; // for car lamps
+		light_placement::End end = light_placement::End::Front; // for both kinds of car lamps
 
 		// in the space of the mesh, or of the world for neon tubes. not used for car lamps
 		light_placement::Vec3 direction;
@@ -46,6 +49,8 @@ namespace lightdb
 		float inner_angle = 0.0f; // of the spot light, in radians like the other angles
 		float outer_angle = 0.0f;
 		float down_angle = 0.0f;
+
+		uint32_t profile = 0; // index into get_profiles() plus 1, instead of a spot light. 0 if there is none
 
 		// how bright the parts behind the glass are
 		float glow = 0.0f;
@@ -82,6 +87,11 @@ namespace lightdb
 
 	// adds the lights that belong to the draw, there can be more than one. valid until the db is loaded again
 	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights);
+
+	// the texels of all light profiles that the lights use, see ies::get_texels
+	const std::vector<std::vector<float>> &get_profiles();
+	// changes each time the db is loaded, starts at 1
+	uint32_t get_version();
 
 	// MatchFields that at least one entry uses. the others don't have to be looked up
 	uint32_t get_used_fields();

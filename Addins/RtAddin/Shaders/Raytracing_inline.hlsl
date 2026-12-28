@@ -3,6 +3,7 @@
 #include "Material.h"
 #include "Sampling.h"
 #include "Raytracing.h"
+#include "Sky.h"
 
 #define SAMPLE_SPEUCULAR_GGX 1
 #define INTEGRATED_TRANSMISSION 1
@@ -18,6 +19,8 @@ Buffer<float> g_sample_buffer : register(t3, space1);
 StructuredBuffer<RtLight> g_lights : register(t4, space1);
 StructuredBuffer<RtMeshLight> g_mesh_lights : register(t5, space1);
 StructuredBuffer<RtLightTriangle> g_light_triangles : register(t7, space1);
+Texture2D<float3> g_sky : register(t8, space1);
+Texture2DArray<float> g_light_profiles : register(t9, space1);
 
 RWTexture2D<float4> g_rtOutput : register(u0);
 
@@ -241,8 +244,12 @@ float3 get_sky(float3 dir)
 {
 	if (g_constants.furnace)
 		return 1.0;
+	if (!g_constants.hasSky)
+		return g_constants.skyColor;
 
-	return g_constants.skyColor;
+	float2 size;
+	g_sky.GetDimensions(size.x, size.y);
+	return g_sky.SampleLevel(g_texture_sampler, get_sky_uv(dir, size), 0.0) * g_constants.skyBrightness;
 }
 
 // highest roughness that a rough bounce can force onto the surfaces that follow it
@@ -491,7 +498,6 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		if (hit.hitT < 0.0)
 		{
-			//TODO: sample a skybox
 			total_radiance += throughput * get_sky(ray.Direction);
 			break;
 		}
@@ -717,7 +723,7 @@ float3 get_camera_ray_dir(float2 pixel, float2 size)
 	const float2 d = (pixel / size) * 2.0 - 1.0;
 	const float4 worldpos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.viewMatrix);
 
-	return normalize(worldpos.xyz / worldpos.w - g_constants.viewPos);
+	return normalize(worldpos.xyz / worldpos.w);
 }
 
 void trace_pixel(uint2 tid)
@@ -829,9 +835,6 @@ void trace_pixel(uint2 tid)
 		else
 		{
 			pixel.emission = get_sky(ray.Direction);
-
-			//sample sky?
-			//radiance = g_spec_cube.SampleLevel(g_texture_sampler, ray.Direction, 0);
 		}
 
 		write_pixel_output(tid.xy, pixel);
