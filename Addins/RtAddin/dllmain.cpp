@@ -2531,19 +2531,19 @@ static void run_denoiser(uint32_t width, uint32_t height)
 
 static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, resource_view light_profiles)
 {
-	const uint32_t cone_count = static_cast<uint32_t>(s_lights.get_fog_cones().size());
+	const uint32_t volume_count = static_cast<uint32_t>(s_lights.get_fog().size());
 
 	// always time this, same as the denoiser
 	timing::start_timer(s_d3d12cmdlist, s_fog_timer);
-	if (should_draw_fog() && cone_count > 0)
+	if (should_draw_fog() && volume_count > 0)
 	{
 		s_light_fog.draw({
 			.cmd_list = s_d3d12cmdlist,
 			.width = width,
 			.height = height,
 			.tlas = tlas,
-			.cones = s_lights.upload_fog_cones(s_d3d12device),
-			.cone_count = cone_count,
+			.volumes = s_lights.upload_fog(s_d3d12device),
+			.volume_count = volume_count,
 			.light_profiles = light_profiles,
 			.sampler = s_texture_sampler,
 			.hit_distance = s_trace_outputs[TraceOutput_HitDistance].handle(),

@@ -299,7 +299,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 			{
 				m_lights.push_back(light);
 				if (def.fog > 0.0f)
-					add_fog_cone(def, light);
+					add_fog(def, light);
 			}
 		}
 	}
@@ -307,9 +307,9 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 		m_lights.push_back(other.light);
 }
 
-void SceneLights::add_fog_cone(const lightdb::LightDef &def, const RtLight &light)
+void SceneLights::add_fog(const lightdb::LightDef &def, const RtLight &light)
 {
-	RtFogCone cone = {};
+	RtFogVolume cone = {};
 	cone.light = light;
 	cone.lamp_distance = light.radius / tanf(def.outer_angle);
 	cone.end_distance = cone.lamp_distance + def.fog_length;
@@ -321,7 +321,7 @@ void SceneLights::add_fog_cone(const lightdb::LightDef &def, const RtLight &ligh
 	cone.scattering = { light.color.x * phase, light.color.y * phase, light.color.z * phase };
 	// the shader divides by its brightness
 	if (cone.scattering.x + cone.scattering.y + cone.scattering.z > 0.0f)
-		m_fog_cones.push_back(cone);
+		m_fog.push_back(cone);
 }
 
 SceneLights::MeshBounds SceneLights::find_bounds(device *device, const BlasBuildDesc &geometry)
@@ -417,7 +417,7 @@ void SceneLights::free()
 	m_placements.clear();
 	m_mesh_bounds.clear();
 	m_mesh_lights.clear();
-	m_fog_cones.clear();
+	m_fog.clear();
 	m_buffer.free();
 	m_mesh_buffer.free();
 	m_fog_buffer.free();
@@ -442,12 +442,12 @@ resource_view SceneLights::upload_mesh_lights(device *device)
 	return m_mesh_buffer.upload(device, m_mesh_lights.data(), static_cast<uint32_t>(m_mesh_lights.size()), sizeof(RtMeshLight));
 }
 
-resource_view SceneLights::upload_fog_cones(device *device)
+resource_view SceneLights::upload_fog(device *device)
 {
-	if (m_fog_cones.empty())
+	if (m_fog.empty())
 		return {};
 
-	return m_fog_buffer.upload(device, m_fog_cones.data(), static_cast<uint32_t>(m_fog_cones.size()), sizeof(RtFogCone));
+	return m_fog_buffer.upload(device, m_fog.data(), static_cast<uint32_t>(m_fog.size()), sizeof(RtFogVolume));
 }
 
 resource_view SceneLights::upload_profiles(command_list *cmd_list)

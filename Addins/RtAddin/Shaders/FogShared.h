@@ -4,7 +4,7 @@
 #include "RtShared.h"
 
 // fog that only exists inside of the cone of a spot light, see lightdb.json
-struct RtFogCone
+struct RtFogVolume
 {
 	RtLight light;
 
@@ -25,7 +25,7 @@ struct FogConstants
 	float4x4 prevViewProj;
 
 	float3 viewPos;
-	uint coneCount;
+	uint volumeCount;
 
 	float2 jitter; // of the primary rays that the hit distances come from, in pixels
 	uint frameIndex;

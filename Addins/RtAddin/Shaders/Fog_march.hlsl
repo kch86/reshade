@@ -9,7 +9,7 @@
 
 RaytracingAccelerationStructure g_rtScene : register(t0, space0);
 
-StructuredBuffer<RtFogCone> g_cones : register(t0, space1);
+StructuredBuffer<RtFogVolume> g_volumes : register(t0, space1);
 Texture2D<float> g_hitDistance : register(t1, space1); // see TraceOutput_HitDistance
 Texture2DArray<float> g_light_profiles : register(t2, space1);
 
@@ -49,7 +49,7 @@ struct ConeSegment
 	}
 };
 
-ConeSegment intersect_cone(RtFogCone cone, float3 dir, float max_t)
+ConeSegment intersect_cone(RtFogVolume cone, float3 dir, float max_t)
 {
 	ConeSegment segment = (ConeSegment)0;
 
@@ -103,7 +103,7 @@ ConeSegment intersect_cone(RtFogCone cone, float3 dir, float max_t)
 }
 
 // how bright the light is at a point in the cone, without shadows and the inverse square falloff
-float get_fog_falloff(RtFogCone cone, float3 from_apex)
+float get_fog_falloff(RtFogVolume cone, float3 from_apex)
 {
 	const float along = dot(from_apex, cone.light.dir);
 	const float3 dir = from_apex / max(length(from_apex), 1e-6);
@@ -112,7 +112,7 @@ float get_fog_falloff(RtFogCone cone, float3 from_apex)
 	return side * end;
 }
 
-bool sees_lamp(float3 pos, RtFogCone cone, float2 random)
+bool sees_lamp(float3 pos, RtFogVolume cone, float2 random)
 {
 	const float2 xy = sample_disk(random) * cone.light.radius;
 	const float3x3 basis = create_basis_fast(cone.light.dir);
@@ -152,8 +152,8 @@ void march(uint3 tid : SV_DispatchThreadID)
 	const float max_t = hit_distance < 0.0 ? 1e6 : hit_distance;
 
 	float total_weight = 0.0;
-	for (uint i = 0; i < g_constants.coneCount; i++)
-		total_weight += intersect_cone(g_cones[i], dir, max_t).weight;
+	for (uint i = 0; i < g_constants.volumeCount; i++)
+		total_weight += intersect_cone(g_volumes[i], dir, max_t).weight;
 	if (!(total_weight > 0.0))
 	{
 		g_fog[tid.xy] = 0.0;
@@ -170,9 +170,9 @@ void march(uint3 tid : SV_DispatchThreadID)
 	float distance_sum = 0.0;
 	float start = 0.0;
 	uint sample_index = 0;
-	for (uint i = 0; i < g_constants.coneCount && sample_index < FOG_SAMPLES; i++)
+	for (uint i = 0; i < g_constants.volumeCount && sample_index < FOG_SAMPLES; i++)
 	{
-		const RtFogCone cone = g_cones[i];
+		const RtFogVolume cone = g_volumes[i];
 		const ConeSegment segment = intersect_cone(cone, dir, max_t);
 		if (!(segment.weight > 0.0))
 			continue;
