@@ -102,6 +102,9 @@
     <ClCompile Include="lightdb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="game_car.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="level_detection.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -282,6 +285,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="lightdb.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="game_car.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="level_detection.h">
