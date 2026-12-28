@@ -1,5 +1,17 @@
 // lights of the garage in the main menu and the car selection. lightdb.json describes the members
 {
+	// the lamps of the game are far too dim for how bright they look, and the headlights are far brighter than them. so most lights
+	// have a height_fog that makes their fog look about as strong as the fog volumes
+	"fog" : {
+		"density" : 0.01,
+		"color" : [1, 1, 1],
+		"height" : 0,
+		"falloff" : 10,
+		"forward" : 0.6,
+		"back" : -0.3,
+		"back_share" : 0.3,
+	},
+
 	// the garage. its geometry is in the space of the world, so the positions are too. the draws of the lamps and the strip
 	// also have large glow quads in them, so they can't be used to find the size of the light
 	"lights" : [
@@ -13,6 +25,7 @@
 			"end" : "front",
 			"color" : [1.0, 0.93, 0.82],
 			"intensity" : 100,
+			"height_fog" : 0.35,
 			"inner_angle" : 8,
 			"outer_angle" : 40,
 			"down_angle" : 3,
@@ -32,6 +45,7 @@
 			"size" : 0.15,
 			"color" : [0.85, 0.9, 1.0],
 			"intensity" : 5.5,
+			"height_fog" : 8,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
 			"fog" : 0.12,
@@ -48,6 +62,7 @@
 			"size" : 0.15,
 			"color" : [0.85, 0.9, 1.0],
 			"intensity" : 3,
+			"height_fog" : 8,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
 			"fog" : 0.12,
@@ -67,6 +82,7 @@
 			"size" : [9.39, 0.08],
 			"color" : [1.0, 0.8, 0.8],
 			"intensity" : 8,
+			"height_fog" : 3,
 			"fog" : 0.3,
 			"fog_length" : 1.2,
 			"fog_color" : [1.0, 0.12, 0.1], // red like the light on the walls. the color above is the white middle of the strip
@@ -84,6 +100,7 @@
 			"size" : [6.52, 0.08],
 			"color" : [1.0, 0.8, 0.8],
 			"intensity" : 6,
+			"height_fog" : 3,
 			"fog" : 0.3,
 			"fog_length" : 1.2,
 			"fog_color" : [1.0, 0.12, 0.1],
@@ -104,6 +121,7 @@
 			"size" : [11, 0.08],
 			"color" : [1.0, 0.04, 0.04],
 			"intensity" : 16,
+			"height_fog" : 6,
 			"inner_angle" : 40,
 			"outer_angle" : 60,
 		},
@@ -120,6 +138,7 @@
 			"size" : [6.52, 0.08],
 			"color" : [1.0, 0.04, 0.04],
 			"intensity" : 11,
+			"height_fog" : 6,
 			"inner_angle" : 40,
 			"outer_angle" : 60,
 		},
@@ -142,6 +161,7 @@
 			"color_end" : [0.92, 0.74, 0.95],
 			"intensity" : 160,
 			"reflection" : 1,
+			"height_fog" : 0, // it only exists in the reflections of the game, so nothing would explain a glow in the air
 		},
 	],
 }

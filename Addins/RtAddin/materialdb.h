@@ -89,8 +89,11 @@ namespace mtrldb
 		float emission = 1.0f; // scale of the texture
 		float cast_light = 0.0f; // brightness of the light on other surfaces, relative to how bright it looks
 		float opacity = 1.0f; // 0 to 1, for rain. scales the opacity that it has in the game
-		// the game draws fog with it that lightdb.json has a real version of. it's hidden while the fog cones are on
+		// the game draws fog with it that lightdb.json has a real version of. it's hidden while the fog of lightdb.json is on
 		bool is_fake_fog = false;
+		// how much of the light of an emissive material shines on the height fog of lightdb.json, relative to cast_light. without
+		// cast_light it only shines on the fog, relative to how bright it looks
+		float height_fog = 0.0f;
 		std::vector<Match> matches;
 	};
 

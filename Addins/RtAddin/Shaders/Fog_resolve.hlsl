@@ -2,11 +2,12 @@
 #include "Color.h"
 #include "Math.h"
 #include "Sampling.h"
+#include "HeightFog.h"
 
-// filters the fog and adds it to the final image. it's separate from the denoiser, because the fog is in front of the surface and
+// filters the fog and adds it to the final image, which the height fog also dims. it's separate from the denoiser, because the fog is in front of the surface and
 // doesn't move with it
 
-Texture2D<float4> g_fog : register(t0); // from Fog_march.hlsl
+Texture2D<float4> g_fog : register(t0); // from Fog_march.hlsl or Fog_height.hlsl, can be smaller than the others
 Texture2D<float> g_hitDistance : register(t1);
 Texture2D<float4> g_prevHistory : register(t2); // a: number of accumulated frames
 
@@ -18,12 +19,12 @@ cbuffer constants : register(b0)
 	FogConstants g_constants;
 }
 
-#define BACKGROUND_DISTANCE 1e4
+#include "FogMarch.h"
 
 float get_distance(int2 index)
 {
 	const float hit_distance = g_hitDistance[index];
-	return hit_distance < 0.0 ? BACKGROUND_DISTANCE : hit_distance;
+	return hit_distance < 0.0 ? FOG_BACKGROUND_DISTANCE : hit_distance;
 }
 
 // the fog that was at this distance in the last frame. a is 0 if there is no history
@@ -33,9 +34,7 @@ float4 sample_history(uint2 index, float dist, float2 size)
 		return 0.0;
 
 	const float2 pixel = float2(index) + 0.5;
-	const float2 d = (pixel / size) * 2.0 - 1.0;
-	const float4 far_pos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.invViewProj);
-	const float3 pos = g_constants.viewPos + normalize(far_pos.xyz / far_pos.w) * dist;
+	const float3 pos = g_constants.viewPos + get_camera_ray_dir(pixel, size) * dist;
 
 	const float4 clip = mul(float4(pos, 1.0), g_constants.prevViewProj);
 	if (clip.w <= 0.0)
@@ -67,6 +66,8 @@ void resolve(uint3 tid : SV_DispatchThreadID)
 
 	const int2 index = int2(tid.xy);
 	const float dist = get_distance(index);
+	uint2 fog_size;
+	g_fog.GetDimensions(fog_size.x, fog_size.y);
 
 	// neighbors can only have other fog if their surface is at another distance, everything else is noise
 	float4 sum = 0.0;
@@ -78,9 +79,10 @@ void resolve(uint3 tid : SV_DispatchThreadID)
 	{
 		for (int x = -1; x <= 1; x++)
 		{
-			const int2 p = clamp(index + int2(x, y), 0, int2(width, height) - 1);
+			const int2 p = clamp(index / int(g_constants.scale) + int2(x, y), 0, int2(fog_size) - 1);
 			const float4 fog = g_fog[p];
-			const float weight = exp(-10.0 * abs(get_distance(p) - dist) / dist);
+			// with smaller fog, it can happen that no neighbor is at this distance. then all of them count the same
+			const float weight = exp(-10.0 * abs(get_distance(get_fog_pixel(p, uint2(width, height))) - dist) / dist) + 1e-6;
 			sum.rgb += fog.rgb * weight;
 			square_sum += fog.rgb * fog.rgb * weight;
 			weight_sum += weight;
@@ -103,5 +105,12 @@ void resolve(uint3 tid : SV_DispatchThreadID)
 	const float3 radiance = round_to_half(lerp(clamped, mean, 1.0 / count), random);
 	g_history[index] = float4(radiance, count);
 
-	g_target[index] = float4(g_target[index].rgb + radiance, 1.0);
+	// what is behind the fog gets darker
+	float transmittance = 1.0;
+	if (g_constants.height.density > 0.0)
+	{
+		const float3 dir = get_camera_ray_dir(float2(index) + 0.5 + g_constants.jitter, float2(width, height));
+		transmittance = exp(-get_optical_depth(g_constants.height, g_constants.viewPos.z, dir.z, dist));
+	}
+	g_target[index] = float4(g_target[index].rgb * transmittance + radiance, 1.0);
 }

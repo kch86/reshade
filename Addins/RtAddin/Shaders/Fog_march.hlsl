@@ -23,15 +23,9 @@ cbuffer constants : register(b0)
 }
 
 #include "LightIes.h"
+#include "FogMarch.h"
 
 #define FOG_SAMPLES 4
-
-float3 get_camera_ray_dir(float2 pixel, float2 size)
-{
-	const float2 d = (pixel / size) * 2.0 - 1.0;
-	const float4 worldpos = mul(float4(d.x, -d.y, 1.0, 1.0), g_constants.invViewProj);
-	return normalize(worldpos.xyz / worldpos.w);
-}
 
 // the part of a ray that is inside of the fog of a light. most of the samples are close to the light, which cancels out its
 // falloff with the distance. that would be very noisy there.
@@ -223,14 +217,6 @@ bool sees_lamp(float3 pos, RtLight light, float2 random)
 	return query.CommittedStatus() != COMMITTED_TRIANGLE_HIT;
 }
 
-// noise that differs as much as possible between neighbors, which makes the 3x3 filter of Fog_resolve.hlsl work well.
-// "Next Generation Post Processing in Call of Duty: Advanced Warfare", Jimenez 2014
-float get_jitter(uint2 index)
-{
-	const float2 pixel = float2(index) + 5.588238 * float(g_constants.frameIndex % 64);
-	return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
-}
-
 [numthreads(8, 8, 1)]
 void march(uint3 tid : SV_DispatchThreadID)
 {
@@ -244,7 +230,7 @@ void march(uint3 tid : SV_DispatchThreadID)
 	const float max_t = hit_distance < 0.0 ? 1e6 : hit_distance;
 
 	float total_weight = 0.0;
-	for (uint i = 0; i < g_constants.volumeCount; i++)
+	for (uint i = 0; i < g_constants.lightCount; i++)
 		total_weight += intersect_fog(g_volumes[i], dir, max_t).weight;
 	if (!(total_weight > 0.0))
 	{
@@ -262,7 +248,7 @@ void march(uint3 tid : SV_DispatchThreadID)
 	float distance_sum = 0.0;
 	float start = 0.0;
 	uint sample_index = 0;
-	for (uint i = 0; i < g_constants.volumeCount && sample_index < FOG_SAMPLES; i++)
+	for (uint i = 0; i < g_constants.lightCount && sample_index < FOG_SAMPLES; i++)
 	{
 		const RtFogVolume volume = g_volumes[i];
 		const FogSegment segment = intersect_fog(volume, dir, max_t);

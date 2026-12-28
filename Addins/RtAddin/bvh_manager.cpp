@@ -691,16 +691,21 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 					rt_instance_data.flags |= InstanceFlag_highlight;
 				if (instanceData.mtrl.fixed_roughness)
 					rt_instance_data.flags |= InstanceFlag_fixed_roughness;
-				if (m_enable_mesh_lights && instanceData.mtrl.type == Material_Emissive && instanceData.mtrl.cast_light > 0.0f && blas_desc.ib.count >= 3)
+				const bool casts_light = instanceData.mtrl.cast_light > 0.0f;
+				if (m_enable_mesh_lights && instanceData.mtrl.type == Material_Emissive && blas_desc.ib.count >= 3 &&
+					(casts_light || (m_enable_fog_lights && instanceData.mtrl.height_fog > 0.0f)))
 				{
-					rt_instance_data.flags |= InstanceFlag_mesh_light;
+					if (casts_light)
+						rt_instance_data.flags |= InstanceFlag_mesh_light;
 
 					MeshLight light = {};
 					memcpy(&light.data.toWorld, instance.transform, sizeof(light.data.toWorld));
 					light.data.instance_id = instance.instance_id;
 					light.data.triangle_count = blas_desc.ib.count / 3;
 					light.geometry = blas_desc;
-					light.scale = instanceData.mtrl.cast_light;
+					light.scale = casts_light ? instanceData.mtrl.cast_light : 1.0f;
+					light.fog_scale = instanceData.mtrl.height_fog;
+					light.only_fog = !casts_light;
 					m_mesh_lights.push_back(light);
 				}
 				rt_instance_data.mtrl = instanceData.mtrl.type;

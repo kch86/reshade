@@ -173,6 +173,7 @@ void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radi
 {
 	RtLight light = {};
 	light.type = Light_Sun;
+	light.fog_scale = 1.0f;
 	light.dir = direction;
 	light.radius = radius;
 	// the intensity is the radiance leaving a white diffuse surface that faces the sun.
@@ -248,6 +249,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 			light.cos_inner = def.is_spot ? cosf(def.inner_angle) : -1.0f;
 			light.cos_outer = def.is_spot ? cosf(def.outer_angle) : -2.0f;
 			light.profile = def.profile;
+			light.fog_scale = def.height_fog;
 			if (light.profile != 0 && light.type == Light_Disc)
 			{
 				// the left side of a car is at y. seen from its rear lamps, that is on the right
@@ -370,12 +372,16 @@ SceneLights::MeshBounds SceneLights::find_bounds(device *device, const BlasBuild
 	return bounds;
 }
 
-void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness)
+void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness, bool only_fog)
 {
 	for (const bvh_manager::MeshLight &mesh : meshes)
 	{
+		if (mesh.only_fog != only_fog)
+			continue;
+
 		RtLight light = {};
 		light.type = Light_Mesh;
+		light.fog_scale = mesh.fog_scale;
 		light.color = { mesh.scale * brightness, mesh.scale * brightness, mesh.scale * brightness };
 		light.mesh_index = static_cast<uint32_t>(m_mesh_lights.size());
 

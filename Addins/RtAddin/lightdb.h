@@ -2,6 +2,7 @@
 
 #include "light_placement.h"
 #include "materialdb.h"
+#include "Shaders/FogShared.h"
 
 #include <string>
 #include <vector>
@@ -68,6 +69,8 @@ namespace lightdb
 		float fog_color[3] = { 1.0f, 1.0f, 1.0f }; // of the light in the fog, same as color if there is none
 		bool fog_shadows = false; // solid objects cast shadows in the fog
 
+		float height_fog = 1.0f; // how much of its light shines on the height fog, see get_height_fog
+
 		std::vector<mtrldb::Match> matches;
 	};
 
@@ -92,6 +95,9 @@ namespace lightdb
 
 	// the overlay changes it directly, until the db is loaded again
 	Sun &get_sun();
+
+	// same for this one. there is no fog if its density is 0
+	HeightFog &get_height_fog();
 
 	// same for these
 	std::vector<LightDef> &get_lights();
