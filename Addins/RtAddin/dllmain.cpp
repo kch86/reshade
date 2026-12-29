@@ -1977,6 +1977,13 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 		return false;
 	}
 
+	// a grid over the whole screen, which the game draws before the ui. it isn't part of the scene, and would get the transform and
+	// material of the draw before it
+	if (s_frame_state.vs.handle == 0 && s_frame_state.ps.handle == 0)
+	{
+		return false;
+	}
+
 	const std::unique_lock<std::shared_mutex> lock(s_mutex);
 
 	assert(s_shadow_resources.find(s_frame_state.stream_data.pos.res.handle) != s_shadow_resources.end());
