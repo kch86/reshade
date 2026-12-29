@@ -115,8 +115,7 @@ float3 get_drop_background(RayDesc ray, float3 pos, inout Rng rng)
 
 	const ShadeRayResult shade = shade_ray(ray, hit, 0.0, 0, rng);
 	// get_drop_light already has the light of these
-	const bool has_other_light = shade.mtrl.is_mesh_light || shade.mtrl.type == Material_Standard_Additive;
-	return shade.radiance + (has_other_light ? 0.0 : shade.mtrl.emissive);
+	return shade.radiance + (shade.mtrl.is_mesh_light ? 0.0 : shade.mtrl.emissive);
 }
 
 // blends the rain over the final image. a drop is only in a pixel for a single frame, so a denoiser can't average it. it would

@@ -89,6 +89,9 @@ uint get_ray_mask()
 // everything up to this is cut out. the game has the same limit for all of its alpha tests
 #define CUTOUT_OPACITY (95.0 / 255.0)
 
+// of the draw that is selected in the material editor
+#define HIGHLIGHT_COLOR float3(1.0, 0.35, 0.0)
+
 struct Visitor
 {
 	static Rng rng;
@@ -175,6 +178,38 @@ struct VisitorShadow
 		return RayCandidate::init( false, 1.0 );
 	}
 };
+
+// light of all additive surfaces, such as sparks and light flares, up to a distance. the game adds them to what is behind them, so
+// they can't be a hit: black parts of their textures would hide it, and stacks of them would use up the bounces
+float3 get_glow(RayDesc ray, float hit_distance, float cone_angle)
+{
+	// static, so that all calls share its memory
+	static RayQuery<RAY_FLAG_CULL_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+
+	if (hit_distance >= 0.0)
+		ray.TMax = hit_distance;
+	query.TraceRayInline(g_rtScene, 0, InstanceMask_additive, ray);
+
+	float3 glow = 0.0;
+	while (query.Proceed())
+	{
+		RayHit hit = (RayHit)0;
+		hit.hitT = query.CandidateTriangleRayT();
+		hit.instanceId = query.CandidateInstanceID();
+		hit.primitiveId = query.CandidatePrimitiveIndex();
+		hit.barycentrics = query.CandidateTriangleBarycentrics();
+		hit.transform = query.CandidateObjectToWorld3x4();
+
+		Material mtrl;
+		Surface surface;
+		fetchMaterialAndSurface(ray, hit, cone_angle, mtrl, surface);
+		glow += mtrl.emissive * saturate(mtrl.opacity);
+
+		if (instance_is_highlighted(g_instance_data_buffer[hit.instanceId]))
+			glow += HIGHLIGHT_COLOR;
+	}
+	return glow;
+}
 
 #include "SceneLights.h"
 #if RANDOM_LIGHTS
@@ -430,12 +465,6 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 				const float3 glass_tint = saturate(shade.mtrl.tint * 2.0 + 0.2);
 				transmission = glass_tint * Tp;
 			}
-			else if (shade.mtrl.type == Material_Standard_Additive)
-			{
-				// it only glows, everything behind it stays visible
-				reflect_pdf = 0.0;
-				is_transmission = true;
-			}
 
 			if (is_transmission)
 			{
@@ -498,6 +527,10 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			total_radiance += throughput * get_reflected_rects(ray, hit.hitT);
 		}
 
+		// the light of glow quads comes from the light db. paths from rough surfaces would add it again, as noise
+		if (sees_mesh_lights)
+			total_radiance += throughput * get_glow(ray, hit.hitT, 0.0);
+
 		if (hit.hitT < 0.0)
 		{
 			total_radiance += throughput * get_sky(ray.Direction);
@@ -514,9 +547,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		shade = shade_ray_unshadowed(ray, hit, shade.mtrl, shade.surface, BOUNCE_LIGHT_CANDIDATES, 0, throughput, rng);
 
 		//shade = shade_ray(ray, hit, rng);
-		// the light of glow quads comes from the light db. paths from rough surfaces would add it again, as noise
-		const bool has_other_light = shade.mtrl.is_mesh_light || shade.mtrl.type == Material_Standard_Additive;
-		if (sees_mesh_lights || !has_other_light)
+		if (sees_mesh_lights || !shade.mtrl.is_mesh_light)
 			total_radiance += throughput * shade.mtrl.emissive;
 		if (shade.mtrl.type != Material_Headlight)
 			total_radiance += throughput * get_lamp_glow(shade.mtrl, shade.surface, -ray.Direction);
@@ -832,12 +863,14 @@ void trace_pixel(uint2 tid)
 
 			// denoisers don't accumulate the emission, so this doesn't leave a trail
 			if (instance_is_highlighted(data))
-				pixel.emission += float3(1.0, 0.35, 0.0);
+				pixel.emission += HIGHLIGHT_COLOR;
 		}
 		else
 		{
 			pixel.emission = get_sky(ray.Direction);
 		}
+
+		pixel.emission += get_glow(ray, hit.hitT, cone_angle);
 
 		write_pixel_output(tid.xy, pixel);
 

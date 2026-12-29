@@ -662,7 +662,8 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				memcpy(&toPrevWorldTransform, &toPrevWorldTransform4x4, sizeof(XMFLOAT3X4));
 
 				const bool is_rain = instanceData.mtrl.type == Material_Rain;
-				instance.instance_mask = is_rain ? InstanceMask_rain : get_instance_mask(blas_desc);
+				const bool is_additive = instanceData.mtrl.type == Material_Standard_Additive && blas_desc.transparent;
+				instance.instance_mask = is_rain ? InstanceMask_rain : is_additive ? InstanceMask_additive : get_instance_mask(blas_desc);
 				m_has_rain |= is_rain;
 
 				instance.instance_id = totalInstanceCount;
