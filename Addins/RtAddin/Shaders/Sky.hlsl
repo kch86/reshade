@@ -37,6 +37,50 @@ bool intersect_triangle(float3 dir, float3 v0, float3 v1, float3 v2, out float2 
 	return t > 0.0 && all(baries >= -epsilon) && baries.x + baries.y <= 1.0 + epsilon;
 }
 
+// bilinear, clamps at the edges
+float4 sample_gain_map(float2 uv)
+{
+	Texture2D<float4> map = ResourceDescriptorHeap[g_constants.filter.gainMap];
+	uint width, height;
+	map.GetDimensions(width, height);
+
+	const int2 last = int2(width, height) - 1;
+	const float2 pos = uv * float2(width, height) - 0.5;
+	const int2 base = int2(floor(pos));
+	float4 texels[4];
+	for (int i = 0; i < 4; i++)
+	{
+		texels[i] = map.Load(int3(clamp(base + int2(i & 1, i >> 1), 0, last), 0));
+		if (g_constants.filter.gainMapIsSrgb)
+			texels[i].rgb = to_srgb_from_linear(texels[i].rgb);
+	}
+
+	const float2 f = pos - floor(pos);
+	return lerp(lerp(texels[0], texels[1], f.x), lerp(texels[2], texels[3], f.x), f.y);
+}
+
+// the same as the three pixel shaders that the game runs over its picture before the bloom. they work on the srgb values
+float3 apply_filter(float3 color)
+{
+	const SkyFilter filter = g_constants.filter;
+	color = saturate(to_srgb_from_linear(color));
+
+	float grey = dot(color, float3(0.3, 0.59, 0.11));
+	if (filter.gainMap != SKY_NO_GAIN_MAP)
+	{
+		const float4 map_r = sample_gain_map(float2(grey, color.r));
+		const float4 map_gb = sample_gain_map(color.gb);
+		// alpha is how much of the color stays
+		color = saturate(lerp(float3(map_r.r, map_gb.gb), color, map_r.a));
+		grey = saturate(lerp(map_r.a, map_r.r, map_r.a));
+	}
+
+	color = saturate(color + saturate(1.0 - (max(color.r, color.g) - color.b)) * filter.tint);
+	color = lerp(color, grey, filter.desaturation);
+
+	return to_linear_from_srgb(color);
+}
+
 [numthreads(SKY_GROUP_SIZE, SKY_GROUP_SIZE, 1)]
 void draw_sky(uint3 tid : SV_DispatchThreadID)
 {
@@ -71,6 +115,9 @@ void draw_sky(uint3 tid : SV_DispatchThreadID)
 		color.rgb = lerp(g_sky[tid.xy].rgb, color.rgb, color.a);
 	else if (g_constants.blend == SkyBlend_Additive)
 		color.rgb += g_sky[tid.xy].rgb;
+
+	if (g_constants.filter.enabled)
+		color.rgb = apply_filter(color.rgb);
 
 	g_sky[tid.xy] = float4(color.rgb, 1.0);
 }

@@ -75,7 +75,9 @@ void Sky::update(command_list *cmd_list, sampler texture_sampler)
 	const auto is_same = [](const Dome &a, const Dome &b) {
 		return a.content_hash == b.content_hash && memcmp(&a.data, &b.data, sizeof(a.data)) == 0;
 	};
-	if (m_domes.empty() || std::equal(m_domes.begin(), m_domes.end(), m_drawn_domes.begin(), m_drawn_domes.end(), is_same))
+	const bool same_domes = std::equal(m_domes.begin(), m_domes.end(), m_drawn_domes.begin(), m_drawn_domes.end(), is_same);
+	const bool same_filter = m_filter.gain_map_hash == m_drawn_filter.gain_map_hash && memcmp(&m_filter.data, &m_drawn_filter.data, sizeof(m_filter.data)) == 0;
+	if (m_domes.empty() || (same_domes && same_filter))
 		return;
 
 	if (m_texture.handle().handle == 0)
@@ -111,12 +113,17 @@ void Sky::update(command_list *cmd_list, sampler texture_sampler)
 		else
 			cmd_list->barrier(m_texture.handle(), resource_usage::unordered_access, resource_usage::unordered_access);
 
+		// the filter is for the finished sky
+		if (i + 1 == m_domes.size())
+			cb.filter = m_filter.data;
+
 		cmd_list->push_constants(shader_stage::compute, m_layout, ARRAYSIZE(updates), 0, sizeof(cb) / sizeof(int), &cb);
 		cmd_list->dispatch(SkyWidth / SKY_GROUP_SIZE, SkyHeight / SKY_GROUP_SIZE, 1);
 	}
 
 	cmd_list->barrier(m_texture.handle(), resource_usage::unordered_access, resource_usage::shader_resource);
 	m_drawn_domes = m_domes;
+	m_drawn_filter = m_filter;
 }
 
 void Sky::free()

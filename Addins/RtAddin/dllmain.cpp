@@ -338,6 +338,7 @@ namespace
 	float s_ui_fov = 60.0f;
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
+	bool s_ui_sky_tint = true;
 	float s_ui_sky_brightness = 1.0f; // of the sky that the game draws, the color is for levels without one
 	float s_ui_max_t = 10000.0f; // buildings at the skyline of the city are up to 7000 away
 	int s_ui_drawCallBegin = 0;
@@ -390,6 +391,10 @@ namespace
 	constexpr uint32_t VsConstantCount = 256;
 	XMFLOAT4 s_vs_constants[VsConstantCount] = {};
 
+	// same for the pixel shaders. the ones that we read only use the first few
+	constexpr uint32_t PsConstantCount = 8;
+	XMFLOAT4 s_ps_constants[PsConstantCount] = {};
+
 	// ranges of vertex shader constants that have the debug camera in them right now
 	struct ConstantRange
 	{
@@ -398,6 +403,11 @@ namespace
 	};
 	std::vector<ConstantRange> s_changed_vs_constants;
 	std::unordered_map<uint64_t, ContentHash> s_content_hashes; // of buffers and textures
+
+	// the passes of the color filter that the game puts over its picture, in this order
+	const uint64_t FilterGainPsHash = 0x51d216d27ce734f2;
+	const uint64_t FilterTintPsHash = 0xd77f94c1b3976135;
+	const uint64_t FilterDesaturatePsHash = 0x3ccf6fd99538d3eb;
 
 	const uint64_t UiVsHash = 9844442386646808009;
 	const uint64_t UiPsHash = 15657049591930699901;
@@ -417,6 +427,7 @@ namespace
 	uint32_t s_frame_id = 0;
 	uint32_t s_rt_timer = 0;
 	uint32_t s_light_triangles_timer = 0;
+	uint32_t s_sky_timer = 0;
 	uint32_t s_denoiser_timer = 0;
 	uint32_t s_fog_timer = 0;
 	uint32_t s_rain_timer = 0;
@@ -860,6 +871,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			timing::init(s_d3d12cmdqueue, 64);
 			s_rt_timer = timing::alloc_timer_handle();
 			s_light_triangles_timer = timing::alloc_timer_handle();
+			s_sky_timer = timing::alloc_timer_handle();
 			s_denoiser_timer = timing::alloc_timer_handle();
 			s_fog_timer = timing::alloc_timer_handle();
 			s_rain_timer = timing::alloc_timer_handle();
@@ -1554,6 +1566,12 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 		memcpy(&s_vs_constants[first], values, std::min(count, VsConstantCount - first) * sizeof(XMFLOAT4));
 	}
 
+	constexpr uint32_t PsFloatConstantsParam = 5;
+	if ((stages & shader_stage::pixel) != 0 && param_index == PsFloatConstantsParam && first < PsConstantCount)
+	{
+		memcpy(&s_ps_constants[first], values, std::min(count, PsConstantCount - first) * sizeof(XMFLOAT4));
+	}
+
 	if (filter_command())
 		return;
 
@@ -1899,6 +1917,47 @@ static void add_neon_light(command_list *cmd_list, uint32_t vertices)
 	});
 }
 
+// the game tints its picture at the end, for example red or green, depending on the area. the sky gets the same tint
+static void read_color_filter()
+{
+	const uint64_t ps = find_hash(s_ps_hash_map, s_frame_state.ps.handle);
+	if (ps != FilterGainPsHash && ps != FilterTintPsHash && ps != FilterDesaturatePsHash)
+		return;
+	if (s_ui_pause || !s_ui_sky_tint)
+		return;
+
+	// these shaders limit their constants to this range. the steps keep tiny changes from drawing the sky again
+	const auto limit = [](float x) { return std::clamp(x, -1.0f, 1.0f); };
+	const auto round = [](float x) { return roundf(x * 255.0f) / 255.0f; };
+
+	Sky::Filter &filter = s_sky.get_filter();
+	filter.data.enabled = 1;
+	if (ps == FilterGainPsHash)
+	{
+		const std::shared_lock<std::shared_mutex> lock(s_mutex);
+
+		const uint64_t gain_map = s_frame_state.bindings.slots[1].handle;
+		const auto texture = s_shadow_resources.find(gain_map);
+		if (texture == s_shadow_resources.end() || texture->second.srv().handle == 0)
+			return;
+
+		const format fmt = texture->second.view_desc.format;
+		filter.data.gainMap = s_d3d12device->get_resource_view_descriptor_index(texture->second.srv());
+		filter.data.gainMapIsSrgb = fmt != format_to_default_typed(fmt, 0);
+		filter.gain_map_hash = find_content_hash(gain_map);
+	}
+	else if (ps == FilterTintPsHash)
+	{
+		const float scale = limit(s_ps_constants[0].x);
+		const XMFLOAT4 &tint = s_ps_constants[1];
+		filter.data.tint = { round(scale * limit(tint.x)), round(scale * limit(tint.y)), round(scale * limit(tint.z)) };
+	}
+	else
+	{
+		filter.data.desaturation = round(limit(s_ps_constants[0].w));
+	}
+}
+
 static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instances, uint32_t first_vertex, uint32_t first_instance)
 {
 	PROFILE_SCOPE("rtAddon::on_draw");
@@ -1926,6 +1985,7 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 
 	apply_debug_camera(cmd_list);
 	add_neon_light(cmd_list, vertices);
+	read_color_filter();
 
 	// we filtered out this rtv at some point
 	if (s_frame_state.rtv_is_main_backbuffer)
@@ -2638,7 +2698,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	timing::stop_timer(s_d3d12cmdlist, s_light_triangles_timer);
 	resource_view light_triangles_srv = s_light_triangles.get_srv();
 
+	timing::start_timer(s_d3d12cmdlist, s_sky_timer);
 	s_sky.update(s_d3d12cmdlist, s_texture_sampler);
+	timing::stop_timer(s_d3d12cmdlist, s_sky_timer);
 	resource_view sky_srv = s_sky.get_srv();
 
 	s_light_tiles.begin_frame(s_d3d12device, s_d3d12cmdlist, width, height);
@@ -2941,6 +3003,7 @@ static void draw_light_db(reshade::api::effect_runtime *)
 	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
 
 	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
+	lights_changed |= ImGui::Checkbox("Sky Tint Of The Game", &s_ui_sky_tint);
 	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
@@ -3121,6 +3184,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	float timer = timing::get_timer_value(s_rt_timer);
 	ImGui::Text("trace: %.2fms", timer);
 	ImGui::Text("light triangles: %.2fms", timing::get_timer_value(s_light_triangles_timer));
+	ImGui::Text("sky: %.2fms", timing::get_timer_value(s_sky_timer));
 	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
 	ImGui::Text("fog: %.2fms", timing::get_timer_value(s_fog_timer));
 	ImGui::Text("rain: %.2fms", timing::get_timer_value(s_rain_timer));

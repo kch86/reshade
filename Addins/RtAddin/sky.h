@@ -16,12 +16,20 @@ public:
 		uint64_t content_hash = 0; // of its texture and buffers
 	};
 
+	struct Filter
+	{
+		SkyFilter data = { .gainMap = SKY_NO_GAIN_MAP };
+		uint64_t gain_map_hash = 0;
+	};
+
 	// creates the pipeline again when it is called again
 	void load(reshade::api::device *device);
 	// call this at the start of a frame, and add_dome for each dome in the order of the game
-	void clear() { m_domes.clear(); }
+	void clear() { m_domes.clear(); m_filter = {}; }
 	void add_dome(const Dome &dome) { m_domes.push_back(dome); }
-	// draws the texture if the domes changed. call this before the path tracer runs
+	// the color filter of the game, filled in while the game draws it
+	Filter &get_filter() { return m_filter; }
+	// draws the texture if the domes or the filter changed. call this before the path tracer runs
 	void update(reshade::api::command_list *cmd_list, reshade::api::sampler texture_sampler);
 	void free();
 
@@ -38,7 +46,9 @@ private:
 	reshade::api::pipeline m_pipeline = {};
 
 	std::vector<Dome> m_domes;
+	Filter m_filter;
 	std::vector<Dome> m_drawn_domes; // what is in the texture
+	Filter m_drawn_filter;
 
 	scopedresource m_texture;
 	scopedresourceview m_srv, m_uav;
