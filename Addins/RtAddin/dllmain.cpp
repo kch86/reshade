@@ -255,6 +255,7 @@ namespace
 		uint32_t width;
 		uint32_t height;
 
+		blend_factor src_blend = blend_factor::source_alpha;
 		blend_factor dst_blend = blend_factor::zero;
 		bool blend_enable = false;
 		bool alpha_test_enable = false;
@@ -554,6 +555,8 @@ static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::Att
 // sets everything that comes from the material db
 static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &key, Material &mtrl)
 {
+	mtrl.ignores_alpha = frame.blend_enable && frame.src_blend == blend_factor::one;
+
 	const mtrldb::MaterialDef *material = mtrldb::find_material(key);
 	if (!material)
 	{
@@ -1152,6 +1155,10 @@ static void on_bind_pipeline_states(command_list *, uint32_t count, const dynami
 		{
 			s_frame_state.alpha_test_enable = values[i];
 			break;
+		}
+		else if (states[i] == dynamic_state::source_color_blend_factor)
+		{
+			s_frame_state.src_blend = (blend_factor)values[i];
 		}
 		else if (states[i] == dynamic_state::dest_color_blend_factor)
 		{

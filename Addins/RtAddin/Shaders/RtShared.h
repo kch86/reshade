@@ -113,6 +113,7 @@ enum InstanceFlag : uint
 	InstanceFlag_highlight = 1 << 2, // selected in the material editor
 	InstanceFlag_fixed_roughness = 1 << 3, // the roughness is from the material db, so the texture doesn't change it
 	InstanceFlag_mesh_light = 1 << 4, // has a RtMeshLight
+	InstanceFlag_ignores_alpha = 1 << 5, // for additive materials: the game adds the color without multiplying it by the alpha
 };
 
 struct RtInstanceAttachElem

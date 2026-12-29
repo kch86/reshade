@@ -306,6 +306,9 @@ Material fetchMaterial(uint instance_id, float2 uv, float mip, uint3 indices, fl
 			glow *= pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
 		emissive += glow;
 		combined_base = 0.0;
+
+		if ((data.flags & InstanceFlag_ignores_alpha) != 0)
+			opacity = 1.0;
 	}
 
 	Material mtrl;
