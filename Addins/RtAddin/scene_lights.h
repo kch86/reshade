@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "bvh_manager.h"
+#include "game_car.h"
 #include "lightdb.h"
 #include "Shaders/FogShared.h"
 #include "Shaders/RtShared.h"
@@ -47,8 +48,9 @@ public:
 			add_neon_tube(tube);
 	}
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
-	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them
-	void add_local_lights(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, float brightness);
+	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them.
+	// the car is the one of the player, or null if there is none
+	void add_local_lights(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, const game_car::Place *car, float brightness);
 	// adds the emissive meshes, either those that are lights everywhere or those that are only lights for the fog
 	void add_mesh_lights(reshade::api::device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness, bool only_fog);
 	// call this after adding the lights for the path tracer. the ones that are added later only shine on the fog
@@ -59,7 +61,7 @@ public:
 	void clear();
 	void reload();
 	// call this when the game loads another level
-	void clear_persistent_lights() { m_persistent_lights.clear(); }
+	void clear_persistent_lights() { m_persistent_lights.clear(); m_car_draws.clear(); }
 	void free();
 
 	// null if there are no lights
@@ -96,9 +98,19 @@ private:
 		lightdb::LightDef light;
 		const Placements *placements; // null if there is only the one below
 		Placement placement;
-		DirectX::XMMATRIX wvp; // not used if it is in the space of the world
-		bool is_world = false;
+		DirectX::XMMATRIX wvp;
+		bool is_world = false; // the matrix only goes to the space of the world
 	};
+
+	// the lamps of the player's car. some cameras don't show the car, but its lamps are still on
+	struct CarDraw
+	{
+		Draw draw;
+		DirectX::XMFLOAT3 offset; // from the place of the car to the origin of the mesh, along the axes of the mesh
+	};
+	// remembers the lamps of the car if the game has drawn them in this frame. otherwise, it adds them to the
+	// draws, where the car is now
+	void update_car(const DirectX::XMMATRIX &viewproj, const game_car::Place &car);
 
 	void add_draw(const mtrldb::DrawKey &key, const DirectX::XMMATRIX &wvp, const Mesh &mesh);
 	void add_neon_tube(const light_placement::NeonTube &tube);
@@ -126,6 +138,7 @@ private:
 
 	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw
 	std::vector<Draw> m_draws;
+	std::vector<CarDraw> m_car_draws;
 	std::vector<RtLight> m_lights;
 	std::vector<PersistentLight> m_persistent_lights;
 	std::unordered_map<uint64_t, Placements> m_placements; // by the contents of the mesh and how to place the lights

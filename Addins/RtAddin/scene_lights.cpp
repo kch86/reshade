@@ -152,6 +152,7 @@ void SceneLights::add_neon_tube(const light_placement::NeonTube &tube)
 				.half_length = 0.5f * light_placement::length(tube.ends[1] - tube.ends[0]),
 				.half_width = tube.half_width,
 			},
+			.wvp = XMMatrixIdentity(),
 			.is_world = true,
 		};
 
@@ -199,8 +200,62 @@ void SceneLights::add_persistent_light(const RtLight &light, float pers_dist)
 	m_persistent_lights.push_back({ light, pers_dist });
 }
 
-void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &camera_pos, float brightness)
+void SceneLights::update_car(const XMMATRIX &viewproj, const game_car::Place &car)
 {
+	const XMVECTOR car_pos = XMVectorSet(car.pos[0], car.pos[1], car.pos[2], 0.0f);
+	XMVECTOR car_axes[3];
+	for (int i = 0; i < 3; i++)
+		car_axes[i] = XMVectorSet(car.axes[i][0], car.axes[i][1], car.axes[i][2], 0.0f);
+
+	// the lamps of all cars have the same material. the other cars can't be this close, because they would be inside of this one
+	const float max_distance = 1.5f;
+	bool is_drawn = false;
+	const XMMATRIX inv_viewproj = XMMatrixInverse(nullptr, remove_depth(viewproj));
+	for (const Draw &draw : m_draws)
+	{
+		if (draw.light.place != lightdb::Place::CarLamps)
+			continue;
+		// the axes of the mesh and its origin are in the rows after this
+		const XMMATRIX axes = XMMatrixTranspose(inv_viewproj * remove_depth(draw.wvp));
+		const XMVECTOR delta = XMVectorSetW(XMVectorSubtract(axes.r[3], car_pos), 0.0f);
+		if (XMVectorGetX(XMVector3Length(delta)) > max_distance)
+			continue;
+		// in the hood camera, the lamps are drawn twice. the second time, their transform doesn't fit the car
+		bool is_aligned = true;
+		for (int i = 0; i < 3; i++)
+			is_aligned &= XMVectorGetX(XMVector3Dot(XMVector3Normalize(axes.r[i]), car_axes[i])) > 0.95f;
+		if (!is_aligned)
+			continue;
+
+		if (!is_drawn)
+			m_car_draws.clear();
+		is_drawn = true;
+		m_car_draws.push_back({ .draw = draw });
+		XMStoreFloat3(&m_car_draws.back().offset, XMVectorSet(
+			XMVectorGetX(XMVector3Dot(axes.r[0], delta)), XMVectorGetX(XMVector3Dot(axes.r[1], delta)), XMVectorGetX(XMVector3Dot(axes.r[2], delta)), 0.0f));
+	}
+	if (is_drawn)
+		return;
+
+	for (const CarDraw &hidden : m_car_draws)
+	{
+		XMVECTOR origin = XMVectorAdd(car_pos, XMVectorScale(car_axes[0], hidden.offset.x));
+		origin = XMVectorAdd(origin, XMVectorScale(car_axes[1], hidden.offset.y));
+		origin = XMVectorAdd(origin, XMVectorScale(car_axes[2], hidden.offset.z));
+
+		Draw draw = hidden.draw;
+		draw.wvp = XMMatrixTranspose(XMMATRIX(car_axes[0], car_axes[1], car_axes[2], XMVectorSetW(origin, 1.0f)));
+		draw.is_world = true;
+		m_draws.push_back(std::move(draw));
+	}
+}
+
+void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &camera_pos, const game_car::Place *car, float brightness)
+{
+	const size_t draw_count = m_draws.size();
+	if (car)
+		update_car(viewproj, *car);
+
 	// the lamps that are still drawn are added again below
 	std::erase_if(m_persistent_lights, [&](const PersistentLight &other) {
 		return XMVectorGetX(XMVector3Length(XMVectorSubtract(XMLoadFloat3(&other.light.pos), camera_pos))) > other.pers_dist;
@@ -210,7 +265,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 	for (const Draw &draw : m_draws)
 	{
 		// column vectors, so the translation is in the last column. see bvh_manager::build_tlas
-		const XMMATRIX world = draw.is_world ? XMMatrixIdentity() : inv_viewproj * remove_depth(draw.wvp);
+		const XMMATRIX world = draw.is_world ? draw.wvp : inv_viewproj * remove_depth(draw.wvp);
 		auto transform = [&](const light_placement::Vec3 &v, float w) {
 			const XMVECTOR vec = XMVectorSet(v.x, v.y, v.z, w);
 			return XMVectorSet(
@@ -310,6 +365,9 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 	}
 	for (const PersistentLight &other : m_persistent_lights)
 		m_lights.push_back(other.light);
+
+	// the draws stay the same during a pause, so don't keep the ones from update_car
+	m_draws.resize(draw_count);
 }
 
 void SceneLights::add_fog(const lightdb::LightDef &def, const RtLight &light, float brightness)
@@ -430,7 +488,7 @@ void SceneLights::free()
 {
 	m_draws.clear();
 	m_lights.clear();
-	m_persistent_lights.clear();
+	clear_persistent_lights();
 	m_placements.clear();
 	m_mesh_bounds.clear();
 	m_mesh_lights.clear();

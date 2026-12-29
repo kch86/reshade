@@ -32,6 +32,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "Shaders/RtShared.h"
 #include "content_hash.h"
 #include "level_detection.h"
+#include "game_car.h"
 #include "lightdb.h"
 #include "scene_lights.h"
 #include "light_tiles.h"
@@ -417,6 +418,8 @@ namespace
 	LightFog s_light_fog;
 	Sky s_sky;
 	GameCamera s_game_camera;
+	game_car::Place s_player_car; // only valid if there is one
+	bool s_has_player_car = false;
 	FpsCamera s_camera;
 	CameraKeyframes s_keyframes;
 	uint32_t s_frame_id = 0;
@@ -512,14 +515,15 @@ static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_tex
 	};
 }
 
-// the game draws the sky as domes around its camera. nothing else has its origin exactly there
+// the game draws the sky as domes around its camera. nothing else has its origin there. they are 3.5 cm off in the bumper and
+// hood cameras
 static bool is_sky(const XMMATRIX &wvp)
 {
 	// z is the near plane
 	const XMVECTOR origin = XMVectorSet(XMVectorGetW(wvp.r[0]), XMVectorGetW(wvp.r[1]), XMVectorGetW(wvp.r[3]), 0.0f);
 	// 2d draws have no perspective, so w doesn't depend on the position
 	const bool has_perspective = XMVectorGetX(XMVector3Length(wvp.r[3])) > 0.5f;
-	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.01f;
+	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.1f;
 }
 
 static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::AttachmentDesc> attachments, uint32_t index_count, uint64_t texture)
@@ -1985,6 +1989,13 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 		return false;
 	}
 
+	// a grid over the whole screen, which the game draws before the ui. it isn't part of the scene, and would get the transform and
+	// material of the draw before it
+	if (s_frame_state.vs.handle == 0 && s_frame_state.ps.handle == 0)
+	{
+		return false;
+	}
+
 	const std::unique_lock<std::shared_mutex> lock(s_mutex);
 
 	assert(s_shadow_resources.find(s_frame_state.stream_data.pos.res.handle) != s_shadow_resources.end());
@@ -2168,7 +2179,10 @@ static void on_present(effect_runtime *runtime)
 		s_sky.clear();
 	}
 	if (lightdb::set_level(level_detection::get_level()))
+	{
+		game_car::forget();
 		s_lights.clear_persistent_lights();
+	}
 	update_keyframes(runtime);
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one
@@ -2643,8 +2657,11 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		// a light that is off would still take up some of the random candidates
 		if (sun.intensity > 0.0f)
 			s_lights.add_sun(getSunDirection(sun.azimuth, sun.elevation), sun.intensity, sun.radius);
+		// the draws of the car stay where they are during a pause, so its place has to stay there too
+		if (!s_ui_pause)
+			s_has_player_car = game_car::get_place(s_player_car);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
-			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_game_camera.get_pos(), s_ui_local_light_brightness);
+			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_game_camera.get_pos(), s_has_player_car ? &s_player_car : nullptr, s_ui_local_light_brightness);
 		if (s_ui_local_lights)
 		{
 			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness, false);
@@ -3306,6 +3323,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 
 		do_init();
 		level_detection::init();
+		game_car::init();
 		register_state_tracking();
 		break;
     case DLL_PROCESS_DETACH:
