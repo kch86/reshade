@@ -206,6 +206,15 @@
 			"emission" : 6,
 		},
 		{
+			// orange plates on the guard rails of the tunnels. the game always draws them bright, as if they reflected the headlights
+			"name" : "guard rail reflector",
+			"match" : [
+				{ "texture" : 17717159588111525459 },
+			],
+			"type" : "emissive",
+			"emission" : 3,
+		},
+		{
 			// only glows, its light comes from the light db
 			"name" : "XO_Tunnel_Light_A",
 			"match" : [
