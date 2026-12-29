@@ -263,6 +263,8 @@ bool is_diffuse_path(float path_roughness)
 // how often a path can go through the glass of a light without using up one of its bounces. it needs one to get to the
 // reflector and one to get out again, otherwise it ends inside of the light and the reflector is black
 #define MAX_FREE_GLASS_PASSES 2
+// same for surfaces that only glow. sparks are stacks of about 10 of them
+#define MAX_FREE_GLOW_PASSES 8
 
 float3 get_indirect_ray(Surface surface, Material mtrl, Shade shade, float3 V, inout float3 throughput, inout float path_roughness, out bool is_specular, inout Rng rng)
 {
@@ -392,8 +394,16 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 	float3 light_radiance = 0.0;
 	RayDesc light_ray = ray;
 
+	uint glow_passes = 0;
 	for (uint vertex = 1; ; vertex++)
 	{
+		// what is behind it needs as many bounces as without it, or it turns black
+		if (shade.mtrl.type == Material_Standard_Additive && glow_passes < MAX_FREE_GLOW_PASSES)
+		{
+			glow_passes++;
+			path_count++;
+		}
+
 		const bool is_last = vertex >= path_count;
 		bool is_specular = true; // light through glass counts as specular
 		bool is_transmission = false;
@@ -451,7 +461,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 				throughput *= rcp(1.0 - reflect_pdf);
 				throughput *= transmission;
 
-				if (shade.mtrl.type == Material_Headlight && path_count < g_constants.pathCount + MAX_FREE_GLASS_PASSES)
+				if (shade.mtrl.type == Material_Headlight && path_count < g_constants.pathCount + glow_passes + MAX_FREE_GLASS_PASSES)
 					path_count++;
 			}
 			else
