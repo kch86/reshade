@@ -48,10 +48,10 @@ struct FogConstants
 
 	float2 jitter; // of the primary rays that the hit distances come from, in pixels
 	uint frameIndex;
-	uint reset; // there is no history
+	float historyRange; // the history can differ this many standard deviations from the fog of this frame
 
 	float strength; // scales the light of all fog volumes
-	float maxHistory; // in frames
+	float maxHistory; // in frames. 0 if there is no history
 	uint scale; // size of a pixel of the marched fog in pixels of the screen, 1 or 2
 	uint shadows; // trace shadow rays, only for the height fog
 

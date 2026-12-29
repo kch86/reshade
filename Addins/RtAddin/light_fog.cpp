@@ -1,5 +1,7 @@
 #include "light_fog.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -9,9 +11,6 @@
 
 using namespace reshade::api;
 using namespace DirectX;
-
-// frames that the fog is averaged over
-static constexpr float s_max_history = 24.0f;
 
 static void create_pass(device *device, const char *file_name, uint32_t param_count, const pipeline_layout_param *params, pipeline_layout &layout, pipeline &pass)
 {
@@ -66,20 +65,23 @@ void LightFog::load(device *device)
 	create_march("Shaders/Fog_height.cso", 6, m_height_march);
 
 	const pipeline_layout_param resolve_params[] = {
-		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 3, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view }),
-		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 2, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view }),
+		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 4, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view }),
+		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 3, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view }),
 		constants,
 	};
 	create_pass(device, "Shaders/Fog_resolve.cso", ARRAYSIZE(resolve_params), resolve_params, m_resolve.layout, m_resolve.pipeline);
+	// see HEIGHT_FOG in the shader
+	create_pass(device, "Shaders/Fog_resolve_height.cso", ARRAYSIZE(resolve_params), resolve_params, m_height_resolve.layout, m_height_resolve.pipeline);
 }
 
 void LightFog::create_textures(uint32_t width, uint32_t height, uint32_t scale)
 {
 	free();
 
-	const format fmt = format::r16g16b16a16_float;
-	for (Texture *texture : { &m_fog, &m_history[0], &m_history[1] })
+	for (Texture *texture : { &m_fog, &m_history[0], &m_history[1], &m_surface[0], &m_surface[1] })
 	{
+		const bool is_surface = texture == &m_surface[0] || texture == &m_surface[1];
+		const format fmt = is_surface ? format::r16_float : format::r16g16b16a16_float;
 		const uint32_t texture_scale = texture == &m_fog ? scale : 1;
 		const resource_desc desc((width + texture_scale - 1) / texture_scale, (height + texture_scale - 1) / texture_scale, 1, 1, fmt, 1,
 			memory_heap::gpu_only, resource_usage::unordered_access | resource_usage::shader_resource);
@@ -101,7 +103,7 @@ void LightFog::create_textures(uint32_t width, uint32_t height, uint32_t scale)
 
 void LightFog::free()
 {
-	for (Texture *texture : { &m_fog, &m_history[0], &m_history[1] })
+	for (Texture *texture : { &m_fog, &m_history[0], &m_history[1], &m_surface[0], &m_surface[1] })
 	{
 		texture->res.free();
 		texture->srv.free();
@@ -109,6 +111,45 @@ void LightFog::free()
 	}
 	m_width = m_height = m_scale = 0;
 	m_has_history = false;
+}
+
+bool LightFog::has_camera_moved(const Frame &frame)
+{
+	// 0.05 pixels, see Fog_resolve.hlsl. the matrices are never exactly the same
+	const XMVECTOR max_turn = XMVectorReplicate(1e-4f);
+	const float max_distance = 0.002f;
+
+	bool moved = XMVectorGetX(XMVector3Length(XMVectorSubtract(frame.view_pos, m_prev_view_pos))) > max_distance;
+	for (int i = 0; i < 4; i++)
+		moved |= !XMVector3NearEqual(frame.viewproj.r[i], m_prev_viewproj.r[i], max_turn);
+
+	m_prev_viewproj = frame.viewproj;
+	m_prev_view_pos = frame.view_pos;
+	return moved;
+}
+
+bool LightFog::have_lights_moved(const std::vector<RtLight> &lights)
+{
+	// the positions are a bit different in every frame. a light that is further away than this from all others is a new one, such as
+	// a lamp that flashes
+	const float min_distance = 0.02f;
+	const float max_distance = 2.0f;
+
+	std::vector<LightPos> positions;
+	bool moved = false;
+	for (const RtLight &light : lights)
+	{
+		float distance = FLT_MAX;
+		for (const LightPos &prev : m_prev_lights)
+		{
+			if (prev.type == light.type)
+				distance = std::min(distance, XMVectorGetX(XMVector3Length(XMVectorSubtract(XMLoadFloat3(&prev.pos), XMLoadFloat3(&light.pos)))));
+		}
+		moved |= distance > min_distance && distance < max_distance;
+		positions.push_back({ light.type, light.pos });
+	}
+	m_prev_lights = std::move(positions);
+	return moved;
 }
 
 void LightFog::draw(const Frame &frame)
@@ -119,6 +160,8 @@ void LightFog::draw(const Frame &frame)
 
 	Texture &history = m_history[m_current];
 	Texture &prev_history = m_history[1 - m_current];
+	Texture &surface = m_surface[m_current];
+	Texture &prev_surface = m_surface[1 - m_current];
 	m_current = 1 - m_current;
 
 	FogConstants cb = {};
@@ -128,9 +171,7 @@ void LightFog::draw(const Frame &frame)
 	cb.lightCount = frame.light_count;
 	cb.jitter = frame.jitter;
 	cb.frameIndex = m_frame_index++;
-	cb.reset = !m_has_history;
 	cb.strength = frame.strength;
-	cb.maxHistory = s_max_history;
 	cb.scale = scale;
 	cb.shadows = frame.shadows;
 	if (frame.is_height_fog)
@@ -138,7 +179,12 @@ void LightFog::draw(const Frame &frame)
 	cb.skyColor = frame.sky_color;
 	cb.hasSky = frame.has_sky;
 
-	m_prev_viewproj = frame.viewproj;
+	// old light is wrong once something moves, so keep less of it. while everything is still, that would only add noise
+	const bool camera_moved = has_camera_moved(frame);
+	const bool lights_moved = have_lights_moved(*frame.scene_lights);
+	const bool moved = camera_moved || lights_moved;
+	cb.historyRange = moved ? 0.2f : 1.5f;
+	cb.maxHistory = !m_has_history ? 0.0f : moved ? 8.0f : 24.0f;
 	m_has_history = true;
 
 	const std::vector<resource_view> march_srvs = frame.is_height_fog ?
@@ -168,8 +214,8 @@ void LightFog::draw(const Frame &frame)
 		},
 	};
 
-	const resource_view resolve_srvs[] = { m_fog.srv.handle(), frame.hit_distance_srv, prev_history.srv.handle() };
-	const resource_view resolve_uavs[] = { history.uav.handle(), frame.target_uav };
+	const resource_view resolve_srvs[] = { m_fog.srv.handle(), frame.hit_distance_srv, prev_history.srv.handle(), prev_surface.srv.handle() };
+	const resource_view resolve_uavs[] = { history.uav.handle(), frame.target_uav, surface.uav.handle() };
 	const descriptor_set_update resolve_updates[] = {
 		{
 			.count = ARRAYSIZE(resolve_srvs),
@@ -194,9 +240,9 @@ void LightFog::draw(const Frame &frame)
 	};
 
 	// all textures are in the unordered_access state between frames
-	const resource_usage uav_state[] = { resource_usage::unordered_access, resource_usage::unordered_access };
-	const resource_usage srv_state[] = { resource_usage::shader_resource, resource_usage::shader_resource };
-	const resource inputs[] = { frame.hit_distance, prev_history.res.handle() };
+	const resource inputs[] = { frame.hit_distance, prev_history.res.handle(), prev_surface.res.handle() };
+	const resource_usage uav_state[] = { resource_usage::unordered_access, resource_usage::unordered_access, resource_usage::unordered_access };
+	const resource_usage srv_state[] = { resource_usage::shader_resource, resource_usage::shader_resource, resource_usage::shader_resource };
 	frame.cmd_list->barrier(ARRAYSIZE(inputs), inputs, uav_state, srv_state);
 
 	dispatch(frame.is_height_fog ? m_height_march : m_march, scale, ARRAYSIZE(march_updates), march_updates);
@@ -205,7 +251,7 @@ void LightFog::draw(const Frame &frame)
 	// the denoiser wrote to it, and the fog gets added to that
 	frame.cmd_list->barrier(frame.target, resource_usage::unordered_access, resource_usage::unordered_access);
 
-	dispatch(m_resolve, 1, ARRAYSIZE(resolve_updates), resolve_updates);
+	dispatch(frame.is_height_fog ? m_height_resolve : m_resolve, 1, ARRAYSIZE(resolve_updates), resolve_updates);
 
 	frame.cmd_list->barrier(m_fog.res.handle(), resource_usage::shader_resource, resource_usage::unordered_access);
 	frame.cmd_list->barrier(ARRAYSIZE(inputs), inputs, srv_state, uav_state);

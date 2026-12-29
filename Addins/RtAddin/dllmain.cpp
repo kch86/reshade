@@ -2579,6 +2579,7 @@ static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, const 
 			.viewproj = get_active_viewproj(),
 			.view_pos = getViewPos(),
 			.jitter = get_jitter(),
+			.scene_lights = &s_lights.get_lights(),
 			.strength = s_ui_fog_strength,
 			.height_fog = lightdb::get_height_fog(),
 			.mesh_lights = views.mesh_lights,
