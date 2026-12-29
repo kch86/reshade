@@ -387,6 +387,10 @@ namespace
 	};
 	std::unordered_map<uint64_t, CameraRegisters> s_vs_camera_registers;
 
+	std::unordered_map<uint64_t, int> s_vs_fog_registers; // of FogValue
+	bool s_fog_enable = false;
+	XMFLOAT4 s_fog_color = {}; // srgb
+
 	// the vertex shader constants as the game set them
 	constexpr uint32_t VsConstantCount = 256;
 	XMFLOAT4 s_vs_constants[VsConstantCount] = {};
@@ -408,6 +412,8 @@ namespace
 	const uint64_t FilterGainPsHash = 0x51d216d27ce734f2;
 	const uint64_t FilterTintPsHash = 0xd77f94c1b3976135;
 	const uint64_t FilterDesaturatePsHash = 0x3ccf6fd99538d3eb;
+
+	const uint64_t SkyFadePsHash = 0xc2bfd30c18caca18; // from one sky texture to another
 
 	const uint64_t UiVsHash = 9844442386646808009;
 	const uint64_t UiPsHash = 15657049591930699901;
@@ -529,6 +535,21 @@ static bool is_sky(const XMMATRIX &wvp)
 	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.1f;
 }
 
+// the fog that the vertex shaders of the game add, which makes the sky hazy
+static void add_sky_fog(SkyConstants &sky)
+{
+	const auto iter = s_vs_fog_registers.find(s_frame_state.vs.handle);
+	if (!s_fog_enable || iter == s_vs_fog_registers.end() || iter->second == shader_constants::NotFound)
+		return;
+
+	// x is where the fog ends, y the inverse of its length and z what is always visible. the sky is far behind the end
+	const float distance = 9700.0f;
+	const XMFLOAT4 &fog = s_vs_constants[iter->second];
+	const float visible = std::clamp((fog.x - distance) * fog.y, std::clamp(fog.z, 0.0f, 1.0f), 1.0f);
+	sky.fogAmount = roundf((1.0f - visible) * 255.0f) / 255.0f; // tiny changes shouldn't draw the sky again
+	sky.fogColor = { s_fog_color.x, s_fog_color.y, s_fog_color.z };
+}
+
 static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::AttachmentDesc> attachments, uint32_t index_count, uint64_t texture)
 {
 	Sky::Dome dome;
@@ -553,8 +574,19 @@ static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::Att
 	if (s_frame_state.blend_enable)
 		dome.data.blend = s_frame_state.dst_blend == blend_factor::one ? SkyBlend_Additive : SkyBlend_Alpha;
 
+	const uint64_t fade_texture = s_frame_state.bindings.slots[1].handle;
+	dome.data.fadeTexture = SKY_NO_TEXTURE;
+	if (find_hash(s_ps_hash_map, s_frame_state.ps.handle) == SkyFadePsHash && fade_texture != 0)
+	{
+		dome.data.fadeTexture = s_d3d12device->get_resource_view_descriptor_index(s_shadow_resources[fade_texture].srv());
+		dome.data.fadeWeight = roundf(std::clamp(s_ps_constants[0].x, 0.0f, 1.0f) * 255.0f) / 255.0f;
+	}
+	if (s_ui_sky_tint)
+		add_sky_fog(dome.data);
+
 	const uint64_t hashes[] = {
 		find_content_hash(texture),
+		dome.data.fadeTexture != SKY_NO_TEXTURE ? find_content_hash(fade_texture) : 0,
 		find_content_hash(s_frame_state.stream_data.pos.res.handle),
 		find_content_hash(s_frame_state.stream_data.index.res.handle),
 	};
@@ -1097,6 +1129,7 @@ static void on_init_pipeline(device *device, pipeline_layout, uint32_t subObject
 				.world_view = shader_constants::find_register(shader_data->code, shader_data->code_size, "WorldView"),
 				.eye_pos = shader_constants::find_register(shader_data->code, shader_data->code_size, "LocalEyePos"),
 			};
+			s_vs_fog_registers[handle.handle] = shader_constants::find_register(shader_data->code, shader_data->code_size, "FogValue");
 			if (hash == StaticGeoVsHash)
 			{
 				s_static_geo_vs_pipelines.insert(handle.handle);
@@ -1150,6 +1183,15 @@ static void on_bind_pipeline(command_list *, pipeline_stage type, pipeline pipel
 }
 static void on_bind_pipeline_states(command_list *, uint32_t count, const dynamic_state *states, const uint32_t *values)
 {
+	// the game doesn't set these again in every frame
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		if (states[i] == dynamic_state::fog_enable)
+			s_fog_enable = values[i] != 0;
+		else if (states[i] == dynamic_state::fog_color)
+			memcpy(&s_fog_color, reinterpret_cast<const void *>(static_cast<uintptr_t>(values[i])), sizeof(s_fog_color)); // a pointer in d3d9
+	}
+
 	if (filter_command())
 		return;
 

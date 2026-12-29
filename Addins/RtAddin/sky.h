@@ -18,7 +18,7 @@ public:
 
 	struct Filter
 	{
-		SkyFilter data = { .gainMap = SKY_NO_GAIN_MAP };
+		SkyFilter data = { .gainMap = SKY_NO_TEXTURE };
 		uint64_t gain_map_hash = 0;
 	};
 
