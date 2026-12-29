@@ -26,7 +26,6 @@ struct Material
 	bool fixed_roughness = false; // the texture doesn't change the roughness
 	float metalness = 0.0f;
 	bool is_fake_fog = false; // see MaterialDef
-	bool ignores_alpha = false; // the game blends the full color, see InstanceFlag_ignores_alpha
 	MaterialType type = MaterialType::Material_Standard;
 };
 

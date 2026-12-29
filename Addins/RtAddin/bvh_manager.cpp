@@ -692,8 +692,6 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 					rt_instance_data.flags |= InstanceFlag_highlight;
 				if (instanceData.mtrl.fixed_roughness)
 					rt_instance_data.flags |= InstanceFlag_fixed_roughness;
-				if (instanceData.mtrl.ignores_alpha)
-					rt_instance_data.flags |= InstanceFlag_ignores_alpha;
 				if (m_enable_mesh_lights && instanceData.mtrl.type == Material_Emissive && instanceData.mtrl.cast_light > 0.0f && blas_desc.ib.count >= 3)
 				{
 					rt_instance_data.flags |= InstanceFlag_mesh_light;
