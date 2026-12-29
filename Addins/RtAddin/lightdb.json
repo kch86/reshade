@@ -148,6 +148,21 @@
 			"pers_dist" : 100,
 		},
 		{
+			"name" : "ceiling lamp", // in underpasses
+			"match" : [
+				{ "vb" : 12290872959766107168, "ib" : 17410648705890125596, "index_offset" : 0, "index_count" : 30 },
+			],
+			"place" : "fixed",
+			"position" : [0, 0, -0.2], // just below its glass
+			"direction" : [0, 0, -1],
+			"size" : 0.9,
+			"color" : [1.0, 0.72, 0.39],
+			"intensity" : 70, // rough fit to the road below them
+			"inner_angle" : 60,
+			"outer_angle" : 85,
+			"pers_dist" : 100,
+		},
+		{
 			"name" : "headlight of a traffic car",
 			"match" : [
 				{ "constants" : 11755582801762299741 }, // body, shared by all traffic cars
