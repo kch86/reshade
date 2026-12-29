@@ -280,7 +280,7 @@ namespace
 	std::unordered_map<uint64_t, MapRegion> s_mapped_resources;
 	std::unordered_set<uint64_t> s_dynamic_resources;
 	std::unordered_map<uint64_t, StreamInfo> s_inputLayoutPipelines;
-	scopedresource s_tlas;
+	bvh_manager::Tlas s_tlas;
 	resource_view s_attachments_srv;
 	resource_view s_instance_data_srv;
 	scopedresource s_samples_buffer;
@@ -704,7 +704,7 @@ static void load_rt_pipeline()
 
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 2, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 10, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
@@ -2229,7 +2229,8 @@ static bool should_draw_fog();
 
 static void update_rt()
 {
-	s_tlas.free();
+	s_tlas.scene.free();
+	s_tlas.glow.free();
 
 	s_bvh_manager.enable_mesh_lights(s_ui_local_lights && s_ui_local_light_brightness > 0.0f);
 	s_bvh_manager.hide_fake_fog(should_draw_fog());
@@ -2300,7 +2301,7 @@ static void update_keyframes(effect_runtime *runtime)
 {
 	s_keyframes.set_level(lightdb::get_level());
 
-	const uint32_t instance_count = static_cast<uint32_t>(s_bvh_manager.get_instances().size());
+	const uint32_t instance_count = s_bvh_manager.get_instance_count();
 	const bool was_replaying = s_keyframes.is_replaying();
 
 	CameraKeyframes::Stats stats;
@@ -2593,16 +2594,21 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	const uint32_t output_mask = get_trace_output_mask();
 	create_trace_outputs(output_mask, src_desc);
 
-	resource_view tlas_srv;
-	{
-		resource_view_desc tlas_srv_desc;
-		tlas_srv_desc.type = resource_view_type::acceleration_structure;
-		tlas_srv_desc.acceleration_structure.offset = 0;
-		tlas_srv_desc.acceleration_structure.resource = s_tlas.handle();
+	const auto create_tlas_view = [](resource tlas) {
+		resource_view_desc desc;
+		desc.type = resource_view_type::acceleration_structure;
+		desc.acceleration_structure.offset = 0;
+		desc.acceleration_structure.resource = tlas;
 
-		s_d3d12device->create_resource_view(s_tlas.handle(), resource_usage::acceleration_structure, tlas_srv_desc, &tlas_srv);
-		scopedresourceview scoped_tlas_view(s_d3d12device, tlas_srv);
-	}
+		resource_view srv;
+		s_d3d12device->create_resource_view(tlas, resource_usage::acceleration_structure, desc, &srv);
+		scopedresourceview scoped_view(s_d3d12device, srv);
+		return srv;
+	};
+	const bool has_glow = s_tlas.glow.handle().handle != 0;
+	const resource_view tlas_srv = create_tlas_view(s_tlas.scene.handle());
+	// the second one always needs a valid view. the shaders don't use it if there is no glow
+	const resource_view tlas_srvs[] = { tlas_srv, has_glow ? create_tlas_view(s_tlas.glow.handle()) : tlas_srv };
 	resource_view spec_srv;
 	{
 		DynamicResource &res = s_shadow_resources[s_spec_cube_resource.handle];
@@ -2659,6 +2665,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.bounceBoost = s_ui_bounce_boost;
 	cb.skyBrightness = s_ui_sky_brightness;
 	cb.hasSky = s_sky.is_visible();
+	cb.hasGlow = has_glow;
 	cb.max_t = s_ui_max_t;
 	cb.furnace = s_ui_furnace;
 	cb.outputMask = output_mask;
@@ -2723,9 +2730,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 			.descriptors = samplers, // bind sampler
 		},
 		{
-			.count = 1,
+			.count = ARRAYSIZE(tlas_srvs),
 			.type = descriptor_type::acceleration_structure,
-			.descriptors = &tlas_srv, // bind tlas srv
+			.descriptors = tlas_srvs, // bind tlas srvs
 		},
 		{
 			.count = ARRAYSIZE(srvs),
@@ -2779,7 +2786,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 
 	s_material_editor.update({
 		.cmd_list = s_d3d12cmdlist,
-		.tlas = tlas_srv,
+		.tlas = tlas_srvs,
 		.inv_viewproj = cb.viewMatrix,
 		.view_pos = getViewPos(),
 		.width = width,
@@ -2891,7 +2898,7 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 
 	update_rt();
 
-	if (s_tlas.handle() == 0)
+	if (s_tlas.scene.handle() == 0)
 	{
 		return false;
 	}
@@ -3165,7 +3172,8 @@ static void do_init()
 
 static void do_shutdown()
 {
-	s_tlas.free();
+	s_tlas.scene.free();
+	s_tlas.glow.free();
 	s_light_tiles.free();
 	s_light_triangles.free();
 	s_light_fog.free();

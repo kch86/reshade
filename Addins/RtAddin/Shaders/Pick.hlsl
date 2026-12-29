@@ -4,6 +4,7 @@
 // finds the instances under a pixel for the material editor
 
 RaytracingAccelerationStructure g_rtScene : register(t0);
+RaytracingAccelerationStructure g_rtGlow : register(t1); // additive surfaces
 
 RWBuffer<uint> g_hits : register(u0); // number of hits, followed by their instance ids from front to back
 
@@ -31,7 +32,10 @@ void pick(uint3 tid : SV_DispatchThreadID)
 	for (uint i = 0; i < PICK_MAX_HITS * 4 && count < PICK_MAX_HITS; i++)
 	{
 		// everything counts as opaque, so that glass and smoke can be picked too
-		const RayHit hit = trace_ray_closest_opaque(g_rtScene, ray);
+		RayHit hit = trace_ray_closest_opaque(g_rtScene, ray);
+		const RayHit glow_hit = trace_ray_closest_opaque(g_rtGlow, ray);
+		if (glow_hit.hitT >= 0.0 && (hit.hitT < 0.0 || glow_hit.hitT < hit.hitT))
+			hit = glow_hit;
 		if (hit.hitT < 0.0)
 			break;
 

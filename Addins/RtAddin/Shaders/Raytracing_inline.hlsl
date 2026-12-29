@@ -12,6 +12,7 @@
 sampler g_texture_sampler : register(s0, space0);
 
 RaytracingAccelerationStructure g_rtScene : register(t0, space0);
+RaytracingAccelerationStructure g_rtGlow : register(t1, space0); // only the additive surfaces, see get_glow
 StructuredBuffer<RtInstanceAttachments> g_attachments_buffer : register(t0, space1);
 StructuredBuffer<RtInstanceData> g_instance_data_buffer : register(t1, space1);
 TextureCube<float3> g_spec_cube : register(t2, space1);
@@ -180,15 +181,19 @@ struct VisitorShadow
 };
 
 // light of all additive surfaces, such as sparks and light flares, up to a distance. the game adds them to what is behind them, so
-// they can't be a hit: black parts of their textures would hide it, and stacks of them would use up the bounces
+// they can't be a hit: black parts of their textures would hide it, and stacks of them would use up the bounces.
+// they have their own tlas, because a second ray through the whole scene is slow, even if it doesn't hit anything
 float3 get_glow(RayDesc ray, float hit_distance, float cone_angle)
 {
 	// static, so that all calls share its memory
 	static RayQuery<RAY_FLAG_CULL_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
 
+	if (!g_constants.hasGlow)
+		return 0.0;
+
 	if (hit_distance >= 0.0)
 		ray.TMax = hit_distance;
-	query.TraceRayInline(g_rtScene, 0, InstanceMask_additive, ray);
+	query.TraceRayInline(g_rtGlow, 0, 0xff, ray);
 
 	float3 glow = 0.0;
 	while (query.Proceed())
