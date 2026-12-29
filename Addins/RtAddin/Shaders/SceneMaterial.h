@@ -287,7 +287,12 @@ Material fetchMaterial(uint instance_id, float2 uv, float mip, uint3 indices, fl
 		if (has_baked_color(att))
 		{
 			// nothing lights it, so the vertex colors are not baked light here but part of its color. the game doubles them
-			glow *= pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
+			const float3 vertex_color = pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
+			glow *= vertex_color;
+
+			// also of the light that it reflects, or a colored surface turns white in the headlights
+			combined_base *= vertex_color;
+			combined_base /= max(1.0, max(combined_base.r, max(combined_base.g, combined_base.b)));
 		}
 		emissive += glow;
 	}

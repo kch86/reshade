@@ -212,7 +212,7 @@
 				{ "texture" : 17717159588111525459 },
 			],
 			"type" : "emissive",
-			"emission" : 3,
+			"emission" : 0.5,
 		},
 		{
 			// only glows, its light comes from the light db
