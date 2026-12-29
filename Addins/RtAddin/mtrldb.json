@@ -190,9 +190,9 @@
 		},
 		{
 			// only glows, its light comes from the light db
-			"name" : "ceiling lamp",
+			"name" : "underpass light",
 			"match" : [
-				{ "vb" : 12290872959766107168, "ib" : 17410648705890125596, "index_offset" : 0, "index_count" : 30 }, // in underpasses
+				{ "vb" : 12290872959766107168, "ib" : 17410648705890125596, "index_offset" : 0, "index_count" : 30 }, // on the ceiling
 			],
 			"type" : "emissive",
 			"emission" : 1,
