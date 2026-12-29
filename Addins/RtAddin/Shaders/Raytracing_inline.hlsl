@@ -348,7 +348,8 @@ RayDesc get_refraction_ray(RayDesc ray, Surface surface, Material mtrl, float3 V
 	//float d = min(0.01, glass_thickness / max(cosa, 0.05));
 	float d = glass_thickness / max(cosa, 0.05);
 
-	// for glass close to a surface, this could go under the beneath surface
+	// this also takes the ray off the glass. don't add get_ray_origin_offset to it, which is several centimeters far away from
+	// the origin of the world. the lamps of a car are only 5 to 30 mm behind their glass
 	ray.Origin += ray.Direction * d;
 
 	ray.Direction = refract(ray.Direction, surface.shading_normal, 1.0 / eta);
@@ -439,7 +440,7 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 			if (is_transmission)
 			{
 				float3 N = -shade.surface.shading_normal;
-				ray.Origin = get_ray_origin_offset(ray, shade.surface.pos, N);
+				ray.Origin = shade.surface.pos;
 				ray = get_refraction_ray(ray, shade.surface, shade.mtrl, V, throughput, rng);
 
 				if (shade.mtrl.transmission_roughness > 0.0)
@@ -573,8 +574,8 @@ float3 trace_transparent(RayDesc ray, ShadeRayResult primaryShade, bool is_refle
 		else
 			is_reflection = rng.gen().x < F;
 
-		float3 N = is_reflection ? shade.surface.shading_normal : -shade.surface.shading_normal;
-		ray.Origin = get_ray_origin_offset(ray, shade.surface.pos, N);
+		// the thickness of the glass takes the ray off the surface if it goes through
+		ray.Origin = is_reflection ? get_ray_origin_offset(ray, shade.surface.pos, shade.surface.shading_normal) : shade.surface.pos;
 		ray.Direction = reflect(-V, shade.surface.shading_normal);
 
 		if (!is_reflection)

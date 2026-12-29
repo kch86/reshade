@@ -32,6 +32,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "Shaders/RtShared.h"
 #include "content_hash.h"
 #include "level_detection.h"
+#include "game_car.h"
 #include "lightdb.h"
 #include "scene_lights.h"
 #include "light_tiles.h"
@@ -409,6 +410,8 @@ namespace
 	LightFog s_light_fog;
 	Sky s_sky;
 	GameCamera s_game_camera;
+	game_car::Place s_player_car; // only valid if there is one
+	bool s_has_player_car = false;
 	FpsCamera s_camera;
 	CameraKeyframes s_keyframes;
 	uint32_t s_frame_id = 0;
@@ -2159,7 +2162,10 @@ static void on_present(effect_runtime *runtime)
 		s_sky.clear();
 	}
 	if (lightdb::set_level(level_detection::get_level()))
+	{
+		game_car::forget();
 		s_lights.clear_persistent_lights();
+	}
 	update_keyframes(runtime);
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one
@@ -2607,8 +2613,11 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		// a light that is off would still take up some of the random candidates
 		if (sun.intensity > 0.0f)
 			s_lights.add_sun(getSunDirection(sun.azimuth, sun.elevation), sun.intensity, sun.radius);
+		// the draws of the car stay where they are during a pause, so its place has to stay there too
+		if (!s_ui_pause)
+			s_has_player_car = game_car::get_place(s_player_car);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
-			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_game_camera.get_pos(), s_ui_local_light_brightness);
+			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_game_camera.get_pos(), s_has_player_car ? &s_player_car : nullptr, s_ui_local_light_brightness);
 		if (s_ui_local_lights)
 			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness);
 	}
@@ -3237,6 +3246,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID)
 
 		do_init();
 		level_detection::init();
+		game_car::init();
 		register_state_tracking();
 		break;
     case DLL_PROCESS_DETACH:
