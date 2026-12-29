@@ -206,6 +206,15 @@
 			"emission" : 6,
 		},
 		{
+			// only glows, its light comes from the light db
+			"name" : "XO_Tunnel_Light_A",
+			"match" : [
+				{ "vb" : 15724282201374345785, "ib" : 15222560056722872216, "index_offset" : 0, "index_count" : 306 },
+			],
+			"type" : "emissive",
+			"emission" : 1,
+		},
+		{
 			"name" : "city",
 			"match" : [
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 927, "index_count" : 12 }, // backdrop
