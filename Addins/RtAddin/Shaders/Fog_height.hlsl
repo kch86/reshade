@@ -75,20 +75,22 @@ struct AngularSegment
 {
 	float closest_t; // where the ray is closest to the point
 	float scale; // distance at that point
-	float2 angles; // from there to both ends of the ray
+	float2 range; // part of the ray that the light shines on
+	float2 angles; // from the point to both ends of it
 
-	void init(float3 point_pos, float3 dir, float max_t, float min_scale)
+	void init(float3 point_pos, float3 dir, float2 lit_range, float min_scale)
 	{
 		const float3 from_point = g_constants.viewPos - point_pos;
 		closest_t = -dot(from_point, dir);
 		// more precise than subtracting the squares, for points that are far away
 		scale = max(length(from_point + dir * closest_t), min_scale);
-		angles = atan((float2(0.0, max_t) - closest_t) / scale);
+		range = lit_range;
+		angles = atan((range - closest_t) / scale);
 	}
 
-	float get_t(float random, float max_t)
+	float get_t(float random)
 	{
-		return clamp(closest_t + scale * tan(lerp(angles.x, angles.y, random)), 0.0, max_t);
+		return clamp(closest_t + scale * tan(lerp(angles.x, angles.y, random)), range.x, range.y);
 	}
 
 	// what the inverse square of the distance to the point is divided by after picking a distance: 1 / (chance * distance^2)
@@ -98,6 +100,26 @@ struct AngularSegment
 	}
 };
 
+// part of a camera ray that is in front of a light, as distances from the camera. y isn't larger than x if there is none
+float2 get_range_in_front(RtLight light, float3 dir, float max_t)
+{
+	float2 range = float2(0.0, max_t);
+	if (light.type != Light_Disc && light.type != Light_Rect)
+		return range;
+
+	const float start = dot(g_constants.viewPos - light.pos, light.dir);
+	const float slope = dot(dir, light.dir);
+	if (abs(slope) < 1e-5)
+		return start > 0.0 ? range : 0.0;
+
+	const float t = -start / slope;
+	if (slope > 0.0)
+		range.x = max(t, 0.0);
+	else
+		range.y = min(t, max_t);
+	return range;
+}
+
 // see s_light_sums. dir is in the middle of the group, and max_t is the most of all of its pixels
 float estimate_light(RtLight light, float3 dir, float max_t)
 {
@@ -105,14 +127,18 @@ float estimate_light(RtLight light, float3 dir, float max_t)
 	if (light.type == Light_Sun)
 		return get_luminance(light.color * light.fog_scale) * get_phase(g_constants.height, dot(light.dir, dir)) * scattered;
 
+	float2 range = get_range_in_front(light, dir, max_t);
+	if (range.x >= range.y)
+		range = float2(0.0, max_t); // other pixels can still have a part in front of it
+
 	AngularSegment segment;
-	segment.init(light.pos, dir, max_t, 0.05 + 0.5 * max(light.radius, light.half_length));
+	segment.init(light.pos, dir, range, 0.05 + 0.5 * max(light.radius, light.half_length));
 
 	const uint steps = 4;
 	float sum = 0.0;
 	for (uint i = 0; i < steps; i++)
 	{
-		const float t = segment.get_t((i + 0.5) / steps, max_t);
+		const float t = segment.get_t((i + 0.5) / steps);
 		const float3 pos = g_constants.viewPos + dir * t;
 		const float3 to_light = normalize(light.pos - pos);
 
@@ -191,9 +217,13 @@ FogCandidate get_candidate(uint index, float distance_random, float2 light_rando
 			light_point.pos = light.pos + sample_disc(light, light_random);
 		}
 
+		const float2 range = get_range_in_front(light, dir, max_t);
+		if (range.x >= range.y)
+			return candidate; // no light
+
 		AngularSegment segment;
-		segment.init(light_point.pos, dir, max_t, 0.01);
-		candidate.t = segment.get_t(distance_random, max_t);
+		segment.init(light_point.pos, dir, range, 0.01);
+		candidate.t = segment.get_t(distance_random);
 		const float3 pos = g_constants.viewPos + dir * candidate.t;
 
 		const float3 to_light = light_point.pos - pos;
