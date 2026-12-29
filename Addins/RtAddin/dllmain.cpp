@@ -507,14 +507,15 @@ static mtrldb::DrawKey get_draw_key(const FrameState &frame, uint64_t albedo_tex
 	};
 }
 
-// the game draws the sky as domes around its camera. nothing else has its origin exactly there
+// the game draws the sky as domes around its camera. nothing else has its origin there. they are 3.5 cm off in the bumper and
+// hood cameras
 static bool is_sky(const XMMATRIX &wvp)
 {
 	// z is the near plane
 	const XMVECTOR origin = XMVectorSet(XMVectorGetW(wvp.r[0]), XMVectorGetW(wvp.r[1]), XMVectorGetW(wvp.r[3]), 0.0f);
 	// 2d draws have no perspective, so w doesn't depend on the position
 	const bool has_perspective = XMVectorGetX(XMVector3Length(wvp.r[3])) > 0.5f;
-	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.01f;
+	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.1f;
 }
 
 static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::AttachmentDesc> attachments, uint32_t index_count, uint64_t texture)
@@ -1975,6 +1976,13 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	apply_debug_camera(cmd_list);
 
 	if (s_frame_state.rtv.handle == 0)
+	{
+		return false;
+	}
+
+	// a grid over the whole screen, which the game draws before the ui. it isn't part of the scene, and would get the transform and
+	// material of the draw before it
+	if (s_frame_state.vs.handle == 0 && s_frame_state.ps.handle == 0)
 	{
 		return false;
 	}
