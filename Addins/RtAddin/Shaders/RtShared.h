@@ -288,7 +288,7 @@ struct RtConstants
 							 // that did. it must not be 0, or new lights would never be found
 	float skyBrightness; // scale of the sky texture
 	uint hasSky; // the game has drawn a sky, see Sky.h
-	uint hasGlow; // there is something in the tlas for get_glow. this was the last space in the root signature
+	float pad; // the last space in the root signature, use this for new constants
 };
 CHECK_CONSTANT_BUFFER(RtConstants);
 

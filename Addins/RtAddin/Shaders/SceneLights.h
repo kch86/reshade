@@ -601,6 +601,10 @@ Shade sample_lights(RayDesc ray, Material mtrl, Surface surface, float3 V, uint 
 	LightReservoir reservoir;
 	reservoir.init(pick_random.y);
 
+	// additive surfaces only glow
+	if (mtrl.type == Material_Standard_Additive)
+		return reservoir.shade;
+
 	// the bounces get the same share of the candidates for any number of them
 	candidate_count = max(g_constants.lightCandidates * candidate_count / MAX_LIGHT_CANDIDATES, 1);
 #if RANDOM_LIGHTS
