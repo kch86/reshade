@@ -1,7 +1,7 @@
 // the additive surfaces use the scene and materials of the path tracer
 #include "Raytracing_inline.hlsl"
 
-RaytracingAccelerationStructure g_rtGlow : register(t1, space0); // only the additive surfaces, see bvh_manager::Tlas
+RaytracingAccelerationStructure g_rtGlow : register(t1, space0); // the additive surfaces and the smoke, see bvh_manager::Tlas
 
 // adds the light of all additive surfaces, such as sparks and light flares, to the final image. the game adds them to what is behind
 // them, so they can't be a hit in the path tracer: black parts of their textures would hide it, and stacks of them would use up the
@@ -28,7 +28,7 @@ void glow(uint3 tid : SV_DispatchThreadID)
 	const float cone_angle = length(get_camera_ray_dir(pixel_pos + float2(0.0, 1.0), size) - ray.Direction);
 
 	RayQuery<RAY_FLAG_CULL_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-	query.TraceRayInline(g_rtGlow, 0, 0xff, ray);
+	query.TraceRayInline(g_rtGlow, 0, InstanceMask_all, ray);
 
 	float3 light = 0.0;
 	while (query.Proceed())

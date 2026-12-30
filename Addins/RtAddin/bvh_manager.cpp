@@ -578,6 +578,8 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list
 		m_instance_draws_flat.clear();
 		m_mesh_lights.clear();
 		m_has_rain = false;
+		m_has_glow = false;
+		m_has_smoke = false;
 
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
@@ -664,13 +666,16 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list
 
 				const bool is_rain = instanceData.mtrl.type == Material_Rain;
 				const bool is_additive = instanceData.mtrl.type == Material_Standard_Additive && blas_desc.transparent;
-				instance.instance_mask = is_rain ? InstanceMask_rain : get_instance_mask(blas_desc);
+				const bool is_smoke = instanceData.mtrl.type == Material_Smoke && blas_desc.transparent;
+				instance.instance_mask = is_rain ? InstanceMask_rain : is_smoke ? InstanceMask_smoke : get_instance_mask(blas_desc);
 				m_has_rain |= is_rain;
+				m_has_glow |= is_additive;
+				m_has_smoke |= is_smoke;
 
 				instance.instance_id = totalInstanceCount;
 				totalInstanceCount++;
 
-				(is_additive ? glow_instances : instances).push_back(instance);
+				(is_additive || is_smoke ? glow_instances : instances).push_back(instance);
 				attachments.insert(
 					attachments.end(),
 					per_instance_attachment.begin(),

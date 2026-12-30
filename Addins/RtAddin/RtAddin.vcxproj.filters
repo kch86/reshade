@@ -380,6 +380,9 @@
     <CustomBuild Include="Shaders\Glow.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
+    <CustomBuild Include="Shaders\Smoke.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
     <CustomBuild Include="Shaders\Rain.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>

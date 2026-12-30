@@ -89,6 +89,7 @@ enum InstanceMask : uint
 	InstanceMask_transparent = 1 << 1,
 	InstanceMask_alphatest = 1 << 2,
 	InstanceMask_rain = 1 << 4, // the rays of the camera skip it, so it isn't part of all
+	InstanceMask_smoke = 1 << 5, // only in the tlas with the glow, see bvh_manager::Tlas
 
 	InstanceMask_opaque_alphatest = (InstanceMask_opaque | InstanceMask_alphatest),
 	InstanceMask_all = (InstanceMask_opaque | InstanceMask_transparent | InstanceMask_alphatest),
@@ -104,6 +105,7 @@ enum MaterialType : uint
 	Material_Emissive,			// interprets albedo as emissive
 	Material_Rain,				// drawn on top of the denoised image, see Rain.hlsl
 	Material_Retroreflective,	// sends light back to where it came from, like the reflectors of a road
+	Material_Smoke,				// drawn on top of the denoised image, see Smoke.hlsl
 };
 
 enum InstanceFlag : uint

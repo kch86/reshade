@@ -87,7 +87,7 @@ public:
 	struct Tlas
 	{
 		scopedresource scene;
-		scopedresource glow; // the additive instances, which only add light to what is behind them. empty if there are none
+		scopedresource glow; // the instances that are drawn on top of the denoised image: additive ones and smoke. empty if there are none
 	};
 	Tlas build_tlas(DirectX::XMMATRIX *base_transform, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
 	// after the command list of build_tlas was sent to the gpu, with the values from flush_immediate_command_list
@@ -109,6 +109,9 @@ public:
 	const std::vector<MeshLight> &get_mesh_lights() const { return m_mesh_lights; }
 	// the last tlas has rain in it
 	bool has_rain() const { return m_has_rain; }
+	// Tlas::glow has additive instances or smoke in it
+	bool has_glow() const { return m_has_glow; }
+	bool has_smoke() const { return m_has_smoke; }
 	// without them, the emissive instances are only visible
 	void enable_mesh_lights(bool enable) { m_enable_mesh_lights = enable; }
 	// leaves out the fog that the game draws in the cones of its lights
@@ -215,6 +218,8 @@ public:
 	bool m_hide_fake_fog = false;
 	uint32_t m_highlighted_draw = 0;
 	bool m_has_rain = false;
+	bool m_has_glow = false;
+	bool m_has_smoke = false;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;
 
 	// scratch memory for match_instances
