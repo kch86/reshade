@@ -149,7 +149,7 @@ namespace
 	{
 		// copies that the last frames used can still be read by the gpu
 		static constexpr uint32_t FramesInFlight = 4;
-		static constexpr size_t MaxCopies = 32;
+		static constexpr size_t MaxCopies = 128;
 
 		struct Copy
 		{
