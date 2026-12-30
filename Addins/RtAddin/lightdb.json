@@ -18,7 +18,7 @@
 	// exposure, as EV100 like in a camera. each step up halves the brightness of the picture. a surface shows up white at
 	// 1.2 * 2^ev100 candela per square meter. a street at night is at about 1 to 4, and a lit room at 5 to 8. everything that is only
 	// a picture of the game, like the sky and glows, is relative to white and doesn't change with it
-	"ev100" : 2.1,
+	"ev100" : 1.3,
 
 	// height fog: it is everywhere, and gets thinner with the height. the sun, the sky, all lights and the emissive materials with
 	// luminance or height_fog in mtrldb.json shine on it, and it dims what is behind it. the overlay starts with these
