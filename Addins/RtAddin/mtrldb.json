@@ -65,6 +65,8 @@
 	// emission: brightness of emissive and additive materials. the texture is used as it is if this is missing
 	// cast_light: how much brighter the light of an emissive material is on other surfaces than it looks. 1 is realistic, but
 	//   the lamps of the game look far darker than real ones. it only glows if this is missing
+	// brake_light: for the emissive red lamps of cars, how much brighter they are while the car brakes. a lamp in the middle of the
+	//   car is off then, unless it's the third brake light and the car brakes. all lamps stay the same if this is missing
 	// opacity: 0 to 1, for rain. scales the opacity that it has in the game, lower is more transparent. 1 if this is missing
 	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog cones of lightdb.json are on
 	"materials" : [
@@ -261,6 +263,7 @@
 			"type" : "emissive",
 			"emission" : 3,
 			"cast_light" : 60,
+			"brake_light" : 1.9, // looks about a third brighter in the game, which blends its glow after the gamma curve
 		},
 		{
 			"name" : "rain",

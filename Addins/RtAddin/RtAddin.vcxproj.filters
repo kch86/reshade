@@ -287,6 +287,9 @@
     <ClInclude Include="lightdb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="brake_lights.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="game_car.h">
       <Filter>Header Files</Filter>
     </ClInclude>

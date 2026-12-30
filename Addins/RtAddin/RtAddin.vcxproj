@@ -269,6 +269,7 @@
     <ClInclude Include="light_placement.h" />
     <ClInclude Include="ies_profile.h" />
     <ClInclude Include="level_detection.h" />
+    <ClInclude Include="brake_lights.h" />
     <ClInclude Include="game_car.h" />
     <ClInclude Include="camera_keyframes.h" />
     <ClInclude Include="lightdb.h" />

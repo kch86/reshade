@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "brake_lights.h"
 #include "bvh_manager.h"
 #include "game_car.h"
 #include "lightdb.h"
@@ -47,6 +48,13 @@ public:
 		if (!m_matches.empty() && light_placement::find_neon_tube(get_vertex, tube))
 			add_neon_tube(tube);
 	}
+	// a red glow that the game draws in front of a lamp of a car
+	void add_tail_glow(const light_placement::Vec3 &center) { m_tail_glows.push_back(center); }
+	// call this once all draws of the frame are known, before the materials are used
+	void find_braking_cars() { m_braking_cars = brake_lights::find_braking_cars(m_tail_glows); }
+	// makes a red lamp brighter if its car brakes, or turns it off if it's a third brake light and the car doesn't. the
+	// transform goes to the space of the world
+	void apply_brakes(reshade::api::device *device, const BlasBuildDesc &geometry, const DirectX::XMMATRIX &world, Material &mtrl);
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
 	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them.
 	// the car is the one of the player, or null if there is none
@@ -115,6 +123,7 @@ private:
 	{
 		light_placement::Vec3 center;
 		float radius = 0.0f;
+		float half_width = 0.0f; // along y, across a car
 		float area = 0.0f;
 	};
 	struct PersistentLight
@@ -126,6 +135,7 @@ private:
 	// camera is farther away than its persistent distance
 	void add_persistent_light(const RtLight &light, float pers_dist);
 
+	const MeshBounds &get_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 
 	void add_fog(const lightdb::LightDef &def, const RtLight &light, float brightness);
@@ -134,6 +144,8 @@ private:
 
 	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw
 	std::vector<Draw> m_draws;
+	std::vector<light_placement::Vec3> m_tail_glows;
+	std::vector<brake_lights::BrakingCar> m_braking_cars;
 	std::vector<CarDraw> m_car_draws;
 	std::vector<RtLight> m_lights;
 	std::vector<PersistentLight> m_persistent_lights;

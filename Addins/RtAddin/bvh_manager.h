@@ -1,6 +1,7 @@
 #pragma once
 
 #include <deque>
+#include <functional>
 #include <span>
 #include <vector>
 #include <unordered_map>
@@ -21,6 +22,7 @@ struct Material
 	DirectX::XMVECTOR specular = { 1.0f, 1.0f, 1.0f, 1.0f };
 	DirectX::XMVECTOR emissive = { 0.0f, 0.0f, 0.0f, 1.0f }; // a scales the texture of emissive materials
 	float cast_light = 0.0f; // see MaterialDef
+	float brake_light = 0.0f; // see MaterialDef
 	float roughness = 0.8f; // of the base if there is a clear coat
 	float coat_roughness = 0.0f; // of the clear coat, 0 if there is none
 	bool fixed_roughness = false; // the texture doesn't change the roughness
@@ -89,7 +91,10 @@ public:
 		scopedresource scene;
 		scopedresource glow; // the additive instances, which only add light to what is behind them. empty if there are none
 	};
-	Tlas build_tlas(DirectX::XMMATRIX *base_transform, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
+	// changes the material of a car lamp, given its mesh and its transform to the world
+	using ApplyBrakes = std::function<void(const BlasBuildDesc &geometry, const DirectX::XMMATRIX &world, Material &mtrl)>;
+	// apply_brakes is called for all materials with a brake light
+	Tlas build_tlas(DirectX::XMMATRIX *base_transform, const ApplyBrakes &apply_brakes, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
 	// after the command list of build_tlas was sent to the gpu, with the values from flush_immediate_command_list
 	void on_submit(uint64_t fence, uint64_t signal);
 	reshade::api::resource_view build_attachments(reshade::api::command_list *cmd_list);
