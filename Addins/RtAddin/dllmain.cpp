@@ -366,7 +366,7 @@ namespace
 		Fog_Volumes, // around some of the lights, see "fog" of the lights in lightdb.json
 		Fog_Height, // everywhere, see "fog" at the top of lightdb.json
 	};
-	int s_ui_fog_type = Fog_Volumes;
+	int s_ui_fog_type = Fog_Height;
 	float s_ui_fog_strength = 1.0f; // of the volumes
 	bool s_ui_height_fog_shadows = true;
 	bool s_ui_height_fog_half_size = true;
