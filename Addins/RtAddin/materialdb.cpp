@@ -347,6 +347,7 @@ namespace mtrldb
 			{ "headlight", Material_Headlight },
 			{ "emissive", Material_Emissive },
 			{ "rain", Material_Rain },
+			{ "retroreflective", Material_Retroreflective },
 		};
 		return types;
 	}
