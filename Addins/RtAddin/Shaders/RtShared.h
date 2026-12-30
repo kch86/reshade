@@ -216,7 +216,7 @@ struct RtLight
 					   // for a rect, how bright it is in sharp reflections, relative to its real brightness
 
 	uint profile; // slice of the light profiles plus 1. 0 if the light has none, then it's a spot light
-	float3 pad;
+	float3 fog_scale; // how much of its light shines on the height fog
 };
 
 // a triangle of a mesh light, in the space of the world. LightTriangles.hlsl fills these once per frame

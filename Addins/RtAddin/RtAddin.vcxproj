@@ -292,7 +292,9 @@
     <ClInclude Include="Shaders\Nrd.h" />
     <ClInclude Include="Shaders\NrdShared.h" />
     <ClInclude Include="Shaders\PickShared.h" />
+    <ClInclude Include="Shaders\FogMarch.h" />
     <ClInclude Include="Shaders\FogShared.h" />
+    <ClInclude Include="Shaders\HeightFog.h" />
     <ClInclude Include="Shaders\LightTrianglesShared.h" />
     <ClInclude Include="Shaders\SkyShared.h" />
     <ClInclude Include="Shaders\Sky.h" />
@@ -301,6 +303,7 @@
     <ClInclude Include="Shaders\Sampling.h" />
     <ClInclude Include="Shaders\LightTiles.h" />
     <ClInclude Include="Shaders\LightIes.h" />
+    <ClInclude Include="Shaders\LightPoint.h" />
     <ClInclude Include="Shaders\SceneLights.h" />
     <ClInclude Include="Shaders\SceneMaterial.h" />
     <ClInclude Include="Shaders\SwitchedLamps.h" />
@@ -406,7 +409,7 @@
       <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
       <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
     </CustomBuild>
-    <CustomBuild Include="Shaders\Fog_march.hlsl">
+    <CustomBuild Include="Shaders\Fog_height.hlsl">
       <FileType>Document</FileType>
       <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">dxc -E march -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
       <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compiling %(Filename).hlsl: dxc -E march -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
