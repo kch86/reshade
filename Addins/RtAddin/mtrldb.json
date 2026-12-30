@@ -47,7 +47,7 @@
 	// if several materials match a draw, the most specific one wins. from most to least specific:
 	//   index range, texture, vb, ib, constants, ps, vs
 	//
-	// type: standard, additive, coat, glass, headlight, emissive, rain or retroreflective
+	// type: standard, additive, coat, glass, headlight, emissive, rain, retroreflective or smoke
 	//   retroreflective sends light back to the lamp. needs metalness 1. roughness is how far the light spreads around the lamp
 	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not. those that are a decal in the
 	//   material data of the game stay standard
@@ -271,6 +271,14 @@
 			"emission" : 1.5,
 			"luminance" : 900, // about 5 candela for all lamps on one side. 4 to 17 are allowed in europe
 			"brake_light" : 4, // about as in real cars. the game only makes its glow a third brighter
+		},
+		{
+			// of the tires. the color comes from the vertices
+			"name" : "smoke",
+			"match" : [
+				{ "texture" : 3233259108892567894 },
+			],
+			"type" : "smoke",
 		},
 		{
 			// these shaders add a mirror image of the city, with the alpha of the texture as its strength. that is also where our
