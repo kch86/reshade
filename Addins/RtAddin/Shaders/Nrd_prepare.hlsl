@@ -1,5 +1,6 @@
 #include "Nrd.h"
 #include "Sampling.h"
+#include "SwitchedLamps.h"
 
 // inputs of NRD, see nrd::ResourceType
 RWTexture2D<float> g_viewZ : register(u0);
@@ -136,8 +137,10 @@ void prepare(uint3 tid : SV_DispatchThreadID)
 	// NRD adds this to the current position to get the last one
 	const float4 motion = g_motion[index];
 	float3 to_prev = -motion.xyz;
-	// a new object has no history. NRD has no input for that, so claim that it was far behind everything else
-	if (motion.a == 0.0 && !pixel.see_through)
+	// a new object has no history, and glass in front of a lamp that was just switched has the wrong one. NRD has no input for that,
+	// so claim that it was far behind everything else
+	const bool is_switched = pixel.glass && is_switched_lamp(g_constants.switchedLamps, g_constants.viewPos.xyz + pixel.dir * pixel.dist);
+	if ((motion.a == 0.0 && !pixel.see_through) || is_switched)
 		to_prev = pixel.dir * 1000.0;
 
 	const float4 diffuse = g_diffuse[index];

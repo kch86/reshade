@@ -2,6 +2,7 @@
 #include "Color.h"
 #include "Math.h"
 #include "Sampling.h"
+#include "SwitchedLamps.h"
 
 // raw path tracer outputs, see TraceOutput
 Texture2D<float4> g_diffuse : register(t0);
@@ -291,7 +292,11 @@ void temporal(uint3 tid : SV_DispatchThreadID)
 
 	float2 screen_motion;
 	uint history_flags;
-	const float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, screen_motion, history_flags);
+	float4 history = sample_history(index, float2(width, height), dist, dist_range, normal, see_through, moving, share_edges, motion, screen_motion, history_flags);
+
+	const float3 pos = g_constants.viewPos.xyz + get_ray_dir(float2(index) + 0.5 + g_constants.jitter, float2(width, height)) * dist;
+	if (is_glass(normal_roughness.a) && is_switched_lamp(g_constants.switchedLamps, pos))
+		history = 0.0;
 
 	// reflections don't move with the surface. keep less history on smooth surfaces that move
 	float max_history = g_constants.maxHistory;

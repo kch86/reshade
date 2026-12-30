@@ -19,6 +19,8 @@ struct NrdConstants
 	uint reset; // there is no history
 	uint maxHistory; // of the emission, in frames
 	uint frameIndex;
+
+	float4 switchedLamps[SWITCHED_LAMPS_COUNT]; // see is_switched_lamp
 };
 CHECK_CONSTANT_BUFFER(NrdConstants);
 

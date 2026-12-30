@@ -22,6 +22,8 @@ struct TemporalConstants
 
 	uint frameIndex;
 	uint3 pad;
+
+	float4 switchedLamps[SWITCHED_LAMPS_COUNT]; // see is_switched_lamp
 };
 CHECK_CONSTANT_BUFFER(TemporalConstants);
 

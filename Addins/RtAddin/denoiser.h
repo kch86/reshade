@@ -27,6 +27,10 @@ struct DenoiserFrame
 
 	// there is no usable history, for example after a camera cut
 	bool reset = false;
+
+	// spheres in the space of the world with lamps that were switched in this frame. a lamp behind glass is in the history of the
+	// glass, which has to start again there, or the lamp would fade over many frames. a: radius, 0 if there is none
+	DirectX::XMFLOAT4 switched_lamps[SWITCHED_LAMPS_COUNT] = {};
 };
 
 // turns the noisy path tracer outputs into the final image.
