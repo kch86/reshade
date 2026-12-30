@@ -245,7 +245,7 @@ namespace lightdb
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
 				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "pers_dist",
-				"fog", "fog_length", "fog_shadows", "fog_color", "height_fog" });
+				"fog_color", "height_fog" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -290,14 +290,6 @@ namespace lightdb
 				light.profile = add_profile(db, get_string(json, "profile"));
 			}
 
-			light.fog = get_float(json, "fog", 0.0f, 0.0f, 1e3f);
-			light.fog_length = get_float(json, "fog_length", 0.0f, 0.0f, 1e4f);
-			if ((light.fog > 0.0f) != (light.fog_length > 0.0f))
-				throw std::runtime_error("\"fog\" and \"fog_length\" need each other");
-			if (light.fog > 0.0f && light.shape == Shape::Disc && (!light.is_spot || light.outer_angle > 80.0f * deg_to_rad))
-				throw std::runtime_error("a disc needs an \"outer_angle\" of up to 80 to have \"fog\"");
-			if (light.fog > 0.0f && light.shape == Shape::Rect && (light.is_spot || light.profile != 0))
-				throw std::runtime_error("a rect with angles or a \"profile\" can't have \"fog\"");
 			std::copy(std::begin(light.color), std::end(light.color), light.fog_color);
 			if (find_member(json, "fog_color"))
 				get_floats(json, "fog_color", light.fog_color, 3);
@@ -306,13 +298,6 @@ namespace lightdb
 				if (color < 0.0f)
 					throw std::runtime_error("\"fog_color\" can't be negative");
 			}
-			if (const Json *value = find_member(json, "fog_shadows"))
-			{
-				if (!value->IsBool())
-					throw std::runtime_error("\"fog_shadows\" has to be true or false");
-				light.fog_shadows = value->GetBool();
-			}
-
 			light.height_fog = get_float(json, "height_fog", 1.0f, 0.0f, 1e3f);
 
 			for (const Json &match : get_array(json, "match").GetArray())
@@ -375,11 +360,6 @@ namespace lightdb
 	HeightFog &get_height_fog()
 	{
 		return s_db.height_fog;
-	}
-
-	std::vector<LightDef> &get_lights()
-	{
-		return s_db.lights;
 	}
 
 	bool load_db(const std::string &path)

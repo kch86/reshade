@@ -4,16 +4,10 @@
 #include "Sampling.h"
 #include "HeightFog.h"
 
-// filters the fog and adds it to the final image, which the height fog also dims. it's separate from the denoiser, because the fog is
+// filters the fog and adds it to the final image, which it also dims. it's separate from the denoiser, because the fog is
 // in front of the surface and doesn't move with it
 
-// the shader is compiled for the height fog and for the volumes. the height fog has more noise, because it takes fewer samples for more
-// lights, so it needs a wider filter
-#ifndef HEIGHT_FOG
-#define HEIGHT_FOG 0
-#endif
-
-Texture2D<float4> g_fog : register(t0); // from Fog_march.hlsl or Fog_height.hlsl, can be smaller than the others
+Texture2D<float4> g_fog : register(t0); // from Fog_height.hlsl, can be smaller than the others
 Texture2D<float> g_hitDistance : register(t1);
 Texture2D<float4> g_prevHistory : register(t2); // a: number of accumulated frames
 
@@ -37,17 +31,12 @@ float get_distance(int2 index)
 }
 
 #define GROUP_SIZE 8
-
-#if HEIGHT_FOG
 #define FILTER_RADIUS 2
 
 // the fog around the group, so that its pixels don't have to read the same texels over and over
 #define MAX_FOG_TILE (GROUP_SIZE + 2 * FILTER_RADIUS)
 groupshared float4 s_fog[MAX_FOG_TILE * MAX_FOG_TILE];
 groupshared float s_fog_surface[MAX_FOG_TILE * MAX_FOG_TILE]; // distance of the surface behind it
-#else
-#define FILTER_RADIUS 1
-#endif
 
 // the fog that was at this distance in the last frame. a is 0 if there is no history
 float4 sample_history(uint2 index, float fog_distance, float surface_distance, float2 size)
@@ -102,7 +91,6 @@ void resolve(uint3 tid : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint 
 	g_fog.GetDimensions(fog_size.x, fog_size.y);
 
 	const int scale = int(g_constants.scale);
-#if HEIGHT_FOG
 	const int tile_size = GROUP_SIZE / scale + 2 * FILTER_RADIUS;
 	const int2 tile_start = int2(group_id.xy) * (GROUP_SIZE / scale) - FILTER_RADIUS;
 	for (int i = int(group_index); i < tile_size * tile_size; i += GROUP_SIZE * GROUP_SIZE)
@@ -112,7 +100,6 @@ void resolve(uint3 tid : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint 
 		s_fog_surface[i] = get_distance(get_fog_pixel(p, uint2(width, height)));
 	}
 	GroupMemoryBarrierWithGroupSync();
-#endif
 
 	if (tid.x >= width || tid.y >= height)
 		return;
@@ -130,16 +117,10 @@ void resolve(uint3 tid : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint 
 	{
 		for (int x = -FILTER_RADIUS; x <= FILTER_RADIUS; x++)
 		{
-#if HEIGHT_FOG
 			const int2 tile_pos = center + int2(x, y) - tile_start;
 			const int tile_index = tile_pos.y * tile_size + tile_pos.x;
 			const float4 fog = s_fog[tile_index];
 			const float fog_surface = s_fog_surface[tile_index];
-#else
-			const int2 p = clamp(center + int2(x, y), 0, int2(fog_size) - 1);
-			const float4 fog = g_fog[p];
-			const float fog_surface = get_distance(get_fog_pixel(p, uint2(width, height)));
-#endif
 			// with smaller fog, it can happen that no neighbor is at this distance. then all of them count the same
 			const float weight = exp(-10.0 * abs(fog_surface - dist) / dist) + 1e-6;
 			wide_sum += float4(fog.rgb, 1.0) * weight;
@@ -166,11 +147,7 @@ void resolve(uint3 tid : SV_DispatchThreadID, uint3 group_id : SV_GroupID, uint 
 	g_history[index] = float4(radiance, count);
 
 	// what is behind the fog gets darker
-	float transmittance = 1.0;
-	if (HEIGHT_FOG)
-	{
-		const float3 dir = get_camera_ray_dir(float2(index) + 0.5 + g_constants.jitter, float2(width, height));
-		transmittance = exp(-get_optical_depth(g_constants.height, g_constants.viewPos.z, dir.z, dist));
-	}
+	const float3 dir = get_camera_ray_dir(float2(index) + 0.5 + g_constants.jitter, float2(width, height));
+	const float transmittance = exp(-get_optical_depth(g_constants.height, g_constants.viewPos.z, dir.z, dist));
 	g_target[index] = float4(g_target[index].rgb * transmittance + radiance, 1.0);
 }

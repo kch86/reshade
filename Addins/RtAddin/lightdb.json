@@ -15,8 +15,8 @@
 	},
 
 	// height fog: it is everywhere, and gets thinner with the height. the sun, the sky, all lights and the emissive materials with
-	// cast_light or height_fog in mtrldb.json shine on it, and it dims what is behind it. the overlay switches between this fog and the
-	// volumes around some of the lights, see "fog" of a light. it starts with these values too
+	// cast_light or height_fog in mtrldb.json shine on it, and it dims what is behind it. the overlay starts with these
+	// values too
 	// density: part of the light that is scattered or absorbed per meter, at the height below. 0 turns it off. real fog has 0.004 or
 	//   more, haze has about 0.0005
 	// color: how much of that is scattered, the rest is absorbed
@@ -44,13 +44,8 @@
 	//   it can be made for the lamp, or come from a manufacturer (IES LM-63, type A or C). intensity is the one of its brightest
 	//   direction. low_beam.ies is a headlight for driving on the right: the light ends lower on the left, where the oncoming cars are
 	// height_fog: optional, scales the light on the height fog. 1 is realistic and used if it is missing
-	// fog: optional, for the volumes. fills the cone of a disc with an outer_angle, or a box around a rect, which then counts as a
-	//   thin tube that shines to all sides. this is how much of the light the fog scatters per meter. thick fog in the real world has
-	//   about 0.05, but the lamps of the game are far too dim for that
-	// fog_length: meters from the light to where the fog ends. it gets thinner on the way there
-	// fog_color: optional, color of the light in both kinds of fog. same as color if it is missing. in the height fog it can't have a
-	//   part that color doesn't have
-	// fog_shadows: optional, true if solid objects cast shadows in the fog. costs a ray for each sample of the fog. false if it's missing
+	// fog_color: optional, color of its light in the height fog. same as color if it is missing. it can't have a part that color
+	//   doesn't have
 	//
 	// place: how to find the position. all positions and directions are in the space of the mesh
 	//   "car lamps": the draw is the glass of the lamps. they are discs that are about as large as the glass, one for each side:

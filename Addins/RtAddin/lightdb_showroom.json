@@ -31,8 +31,6 @@
 			"down_angle" : 3,
 			"glow" : 1,
 			"mirror_glow" : 3,
-			"fog" : 0.003,
-			"fog_length" : 5,
 		},
 		{
 			"name" : "street lamp",
@@ -48,8 +46,6 @@
 			"height_fog" : 2,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
-			"fog" : 0.12,
-			"fog_length" : 2.5,
 		},
 		{
 			"name" : "lamp at the end of the garage strip",
@@ -65,8 +61,6 @@
 			"height_fog" : 2,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
-			"fog" : 0.12,
-			"fog_length" : 2.5,
 		},
 		{
 			// the white part of the strip, shines away from the building
@@ -83,8 +77,6 @@
 			"color" : [1.0, 0.8, 0.8],
 			"intensity" : 8,
 			"height_fog" : 2,
-			"fog" : 0.3,
-			"fog_length" : 1.2,
 			"fog_color" : [1.0, 0.12, 0.1], // red like the light on the walls. the color above is the white middle of the strip
 		},
 		{
@@ -101,8 +93,6 @@
 			"color" : [1.0, 0.8, 0.8],
 			"intensity" : 6,
 			"height_fog" : 2,
-			"fog" : 0.3,
-			"fog_length" : 1.2,
 			"fog_color" : [1.0, 0.12, 0.1],
 		},
 		{

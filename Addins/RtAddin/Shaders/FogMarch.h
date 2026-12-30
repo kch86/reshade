@@ -10,7 +10,7 @@ float3 get_camera_ray_dir(float2 pixel, float2 size)
 	return normalize(worldpos.xyz / worldpos.w);
 }
 
-// noise that differs as much as possible between neighbors, which makes the 3x3 filter of Fog_resolve.hlsl work well.
+// noise that differs as much as possible between neighbors, which makes the filter of Fog_resolve.hlsl work well.
 // "Next Generation Post Processing in Call of Duty: Advanced Warfare", Jimenez 2014
 float get_jitter(uint2 index)
 {

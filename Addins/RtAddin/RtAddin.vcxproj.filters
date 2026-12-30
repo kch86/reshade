@@ -380,9 +380,6 @@
     <CustomBuild Include="Shaders\Pick.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
-    <CustomBuild Include="Shaders\Fog_march.hlsl">
-      <Filter>Shaders</Filter>
-    </CustomBuild>
     <CustomBuild Include="Shaders\Fog_height.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>

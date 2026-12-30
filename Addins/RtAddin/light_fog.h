@@ -8,8 +8,8 @@
 #include "raytracing.h"
 #include "Shaders/FogShared.h"
 
-// fog around the lights, or a fog everywhere that all lights shine on: marches through it and adds the result to the final image
-// after the denoiser. see Shaders/Fog_march.hlsl, Shaders/Fog_height.hlsl and Shaders/Fog_resolve.hlsl
+// height fog that all lights shine on: marches through it and adds the result to the final image after the denoiser.
+// see Shaders/Fog_height.hlsl and Shaders/Fog_resolve.hlsl
 class LightFog
 {
 public:
@@ -20,10 +20,8 @@ public:
 		uint32_t height = 0;
 
 		reshade::api::resource_view tlas = {};
-		bool is_height_fog = false; // or fog volumes
 
-		// RtFogVolumes, or RtLights for the height fog
-		reshade::api::resource_view lights = {};
+		reshade::api::resource_view lights = {}; // RtLights
 		uint32_t light_count = 0;
 		reshade::api::resource_view light_profiles = {}; // see SceneLights::upload_profiles
 		reshade::api::sampler sampler = {}; // bilinear
@@ -41,9 +39,6 @@ public:
 		DirectX::XMFLOAT2 jitter = { 0.0f, 0.0f }; // same as in DenoiserFrame
 		const std::vector<RtLight> *scene_lights = nullptr; // all of them, to see if one moves
 
-		float strength = 1.0f; // only for the volumes
-
-		// only for the height fog
 		HeightFog height_fog = {};
 		reshade::api::resource_view mesh_lights = {};
 		reshade::api::resource_view light_triangles = {};
@@ -84,10 +79,8 @@ private:
 	bool have_lights_moved(const std::vector<RtLight> &lights);
 
 	reshade::api::device *m_device = nullptr;
-	Pass m_march; // of the volumes
-	Pass m_height_march;
-	Pass m_resolve; // of the volumes
-	Pass m_height_resolve;
+	Pass m_march;
+	Pass m_resolve;
 
 	Texture m_fog; // of this frame
 	Texture m_history[2]; // one is read while the other is written, and they swap every frame

@@ -360,16 +360,9 @@ namespace
 	bool s_ui_random_lights = true;
 	bool s_ui_light_ranges = true; // only for random lights
 	bool s_ui_light_tiles = true; // same
-	enum FogType : int
-	{
-		Fog_None = 0,
-		Fog_Volumes, // around some of the lights, see "fog" of the lights in lightdb.json
-		Fog_Height, // everywhere, see "fog" at the top of lightdb.json
-	};
-	int s_ui_fog_type = Fog_Height;
-	float s_ui_fog_strength = 1.0f; // of the volumes
-	bool s_ui_height_fog_shadows = true;
-	bool s_ui_height_fog_half_size = true;
+	bool s_ui_fog = true; // see "fog" in lightdb.json
+	bool s_ui_fog_shadows = true;
+	bool s_ui_fog_half_size = true;
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	float s_ui_unseen_light_weight = 0.03f; // only for light tiles
 	int s_ui_light_candidates = 4;
@@ -2377,7 +2370,7 @@ static void update_rt()
 
 	s_bvh_manager.enable_mesh_lights(s_ui_local_lights && s_ui_local_light_brightness > 0.0f);
 	s_bvh_manager.hide_fake_fog(should_draw_fog());
-	s_bvh_manager.enable_fog_lights(should_draw_fog() && s_ui_fog_type == Fog_Height);
+	s_bvh_manager.enable_fog_lights(should_draw_fog());
 	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
 	s_lights.find_braking_cars();
 	s_tlas = s_bvh_manager.build_tlas(
@@ -2557,13 +2550,11 @@ static Denoiser *get_active_denoiser()
 	return s_ui_show_debug == DebugView_None ? s_denoisers[s_ui_denoiser] : nullptr;
 }
 
-// one of the kinds of fog is part of this frame
+// the fog is part of this frame
 static bool should_draw_fog()
 {
 	const Denoiser *denoiser = get_active_denoiser();
-	const bool has_volumes = s_ui_fog_type == Fog_Volumes && s_ui_local_lights && s_ui_local_light_brightness > 0.0f;
-	const bool has_height_fog = s_ui_fog_type == Fog_Height && lightdb::get_height_fog().density > 0.0f;
-	return (has_volumes || has_height_fog) && !s_ui_furnace &&
+	return s_ui_fog && lightdb::get_height_fog().density > 0.0f && !s_ui_furnace &&
 		s_ui_show_debug == DebugView_None && !(denoiser && denoiser->shows_debug_view());
 }
 
@@ -2712,23 +2703,19 @@ struct LightViews
 
 static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, const LightViews &views)
 {
-	const bool is_height_fog = s_ui_fog_type == Fog_Height;
-	const uint32_t light_count = static_cast<uint32_t>(is_height_fog ? s_lights.get_lights().size() : s_lights.get_fog().size());
-
 	// always time this, same as the denoiser
 	timing::start_timer(s_d3d12cmdlist, s_fog_timer);
-	// the sky shines on the height fog too, and it dims what is behind it
-	if (should_draw_fog() && (is_height_fog || light_count > 0))
+	if (should_draw_fog())
 	{
+		// the sky shines on the fog too
 		const float sky_brightness = s_ui_sky_brightness;
 		s_light_fog.draw({
 			.cmd_list = s_d3d12cmdlist,
 			.width = width,
 			.height = height,
 			.tlas = tlas,
-			.is_height_fog = is_height_fog,
-			.lights = is_height_fog ? views.lights : s_lights.upload_fog(s_d3d12device),
-			.light_count = light_count,
+			.lights = views.lights,
+			.light_count = static_cast<uint32_t>(s_lights.get_lights().size()),
 			.light_profiles = views.profiles,
 			.sampler = s_texture_sampler,
 			.hit_distance = s_trace_outputs[TraceOutput_HitDistance].handle(),
@@ -2739,7 +2726,6 @@ static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, const 
 			.view_pos = getViewPos(),
 			.jitter = get_jitter(),
 			.scene_lights = &s_lights.get_lights(),
-			.strength = s_ui_fog_strength,
 			.height_fog = lightdb::get_height_fog(),
 			.mesh_lights = views.mesh_lights,
 			.light_triangles = views.light_triangles,
@@ -2747,8 +2733,8 @@ static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, const 
 			.has_sky = s_sky.is_visible(),
 			.sky_color = s_sky.is_visible() ? XMFLOAT3(sky_brightness, sky_brightness, sky_brightness) :
 				XMFLOAT3(s_ui_sky_color[0], s_ui_sky_color[1], s_ui_sky_color[2]),
-			.shadows = s_ui_height_fog_shadows,
-			.half_size = s_ui_height_fog_half_size,
+			.shadows = s_ui_fog_shadows,
+			.half_size = s_ui_fog_half_size,
 		});
 	}
 	else
@@ -3177,19 +3163,9 @@ static void draw_light_db(reshade::api::effect_runtime *)
 	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
 	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 	// this also shows or hides the fog of the game, which is in the history of the denoiser
-	lights_changed |= ImGui::Combo("Fog", &s_ui_fog_type, "None\0Volumes Around Lights\0Height Fog\0");
+	lights_changed |= ImGui::Checkbox("Fog", &s_ui_fog);
 	bool fog_changed = false;
-	if (s_ui_fog_type == Fog_Volumes)
-	{
-		fog_changed |= ImGui::SliderFloat("Fog Strength", &s_ui_fog_strength, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-		// "fog_shadows" of each light in lightdb.json
-		for (lightdb::LightDef &light : lightdb::get_lights())
-		{
-			if (light.fog > 0.0f)
-				fog_changed |= ImGui::Checkbox(("Fog Shadows: " + light.name).c_str(), &light.fog_shadows);
-		}
-	}
-	else if (s_ui_fog_type == Fog_Height)
+	if (s_ui_fog)
 	{
 		// starts with the values in lightdb.json, same as the sun
 		HeightFog &fog = lightdb::get_height_fog();
@@ -3200,8 +3176,8 @@ static void draw_light_db(reshade::api::effect_runtime *)
 		fog_changed |= ImGui::SliderFloat("Fog Forward Scattering", &fog.forward, -0.95f, 0.95f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		fog_changed |= ImGui::SliderFloat("Fog Back Scattering", &fog.back, -0.95f, 0.95f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		fog_changed |= ImGui::SliderFloat("Fog Back Share", &fog.back_share, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-		fog_changed |= ImGui::Checkbox("Fog Shadow Rays", &s_ui_height_fog_shadows);
-		fog_changed |= ImGui::Checkbox("Fog Half Size", &s_ui_height_fog_half_size);
+		fog_changed |= ImGui::Checkbox("Fog Shadow Rays", &s_ui_fog_shadows);
+		fog_changed |= ImGui::Checkbox("Fog Half Size", &s_ui_fog_half_size);
 	}
 	if (fog_changed)
 		s_light_fog.reset();

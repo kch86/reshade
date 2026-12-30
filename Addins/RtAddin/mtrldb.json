@@ -183,7 +183,7 @@
 			"fake_fog" : true,
 		},
 		{
-			// the same around the lamps in the city. most of them have no fog in lightdb.json, so nothing would replace these
+			// the same around the lamps in the city. it stays visible with the fog, because the fog has no star shapes
 			"name" : "light flare",
 			"match" : [
 				{ "texture" : 5787560210838247504 }, // SFX_FLARE_GLOWA in the game

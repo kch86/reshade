@@ -264,7 +264,7 @@ bool light_ray_is_free(float3 pos, float3 dir, float t)
 	ray.TMax = max(t, 2e-3);
 	ray.Direction = dir;
 
-	// only solid objects, same as in Fog_march.hlsl
+	// only solid objects. cutouts would need their textures, and shadows of a fence wouldn't show up in the fog anyway
 	RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
 	query.TraceRayInline(g_rtScene, 0, InstanceMask_opaque, ray);
 	query.Proceed();
