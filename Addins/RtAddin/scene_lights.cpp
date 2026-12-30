@@ -167,6 +167,7 @@ void SceneLights::add_neon_tube(const light_placement::NeonTube &tube)
 			const float hue = std::pow(tube.color[i] / max_color, 2.2f);
 			draw.light.color[i] *= hue;
 			draw.light.color_end[i] *= hue;
+			draw.light.fog_color[i] *= hue;
 		}
 		m_draws.push_back(std::move(draw));
 	}
@@ -176,6 +177,7 @@ void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radi
 {
 	RtLight light = {};
 	light.type = Light_Sun;
+	light.fog_scale = { 1.0f, 1.0f, 1.0f };
 	light.dir = direction;
 	light.radius = radius;
 	// the intensity is the radiance leaving a white diffuse surface that faces the sun.
@@ -298,6 +300,9 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 			light.cos_inner = def.is_spot ? cosf(def.inner_angle) : -1.0f;
 			light.cos_outer = def.is_spot ? cosf(def.outer_angle) : -2.0f;
 			light.profile = def.profile;
+			// relative to the color of the light, which can't add a color that the light doesn't have
+			auto get_fog_scale = [&](int i) { return def.color[i] > 0.0f ? def.height_fog * def.fog_color[i] / def.color[i] : 0.0f; };
+			light.fog_scale = { get_fog_scale(0), get_fog_scale(1), get_fog_scale(2) };
 			if (light.profile != 0 && light.type == Light_Disc)
 			{
 				// the left side of a car is at y. seen from its rear lamps, that is on the right
@@ -346,11 +351,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 					XMVectorGetX(XMVector3LengthSq(delta)) < 0.05f * 0.05f;
 			}
 			if (!exists)
-			{
 				m_lights.push_back(light);
-				if (def.fog > 0.0f)
-					add_fog(def, light, brightness);
-			}
 		}
 	}
 	for (const PersistentLight &other : m_persistent_lights)
@@ -358,31 +359,6 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 
 	// the draws stay the same during a pause, so don't keep the ones from update_car
 	m_draws.resize(draw_count);
-}
-
-void SceneLights::add_fog(const lightdb::LightDef &def, const RtLight &light, float brightness)
-{
-	RtFogVolume volume = {};
-	volume.light = light;
-	volume.end_distance = def.fog_length;
-	volume.shadows = def.fog_shadows;
-
-	// the fog scatters the same amount in all directions
-	float scale = def.fog * def.intensity * brightness / (4.0f * XM_PI);
-	if (light.type == Light_Rect)
-	{
-		scale /= 2.0f * light.half_length;
-	}
-	else
-	{
-		volume.lamp_distance = light.radius / tanf(def.outer_angle);
-		volume.end_distance += volume.lamp_distance;
-		XMStoreFloat3(&volume.apex, XMVectorSubtract(XMLoadFloat3(&light.pos), XMVectorScale(XMLoadFloat3(&light.dir), volume.lamp_distance)));
-	}
-	volume.scattering = { def.fog_color[0] * scale, def.fog_color[1] * scale, def.fog_color[2] * scale };
-	// the shader divides by its brightness
-	if (volume.scattering.x + volume.scattering.y + volume.scattering.z > 0.0f)
-		m_fog.push_back(volume);
 }
 
 SceneLights::MeshBounds SceneLights::find_bounds(device *device, const BlasBuildDesc &geometry)
@@ -509,12 +485,16 @@ void SceneLights::find_switched_lamp(const CarLamp &lamp, float movement, bool i
 	}
 }
 
-void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness)
+void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness, bool only_fog)
 {
 	for (const bvh_manager::MeshLight &mesh : meshes)
 	{
+		if (mesh.only_fog != only_fog)
+			continue;
+
 		RtLight light = {};
 		light.type = Light_Mesh;
+		light.fog_scale = { mesh.fog_scale, mesh.fog_scale, mesh.fog_scale };
 		light.color = { mesh.scale * brightness, mesh.scale * brightness, mesh.scale * brightness };
 		light.mesh_index = static_cast<uint32_t>(m_mesh_lights.size());
 
@@ -562,10 +542,8 @@ void SceneLights::free()
 	m_prev_car_lamps.clear();
 	m_mesh_bounds.clear();
 	m_mesh_lights.clear();
-	m_fog.clear();
 	m_buffer.free();
 	m_mesh_buffer.free();
-	m_fog_buffer.free();
 	m_profiles.free();
 	m_profiles_srv.free();
 	m_profiles_version = 0;
@@ -585,14 +563,6 @@ resource_view SceneLights::upload_mesh_lights(device *device)
 		return {};
 
 	return m_mesh_buffer.upload(device, m_mesh_lights.data(), static_cast<uint32_t>(m_mesh_lights.size()), sizeof(RtMeshLight));
-}
-
-resource_view SceneLights::upload_fog(device *device)
-{
-	if (m_fog.empty())
-		return {};
-
-	return m_fog_buffer.upload(device, m_fog.data(), static_cast<uint32_t>(m_fog.size()), sizeof(RtFogVolume));
 }
 
 resource_view SceneLights::upload_profiles(command_list *cmd_list)

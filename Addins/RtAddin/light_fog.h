@@ -1,13 +1,15 @@
 #pragma once
 
+#include <vector>
+
 #include <DirectXMath.h>
 #include <reshade.hpp>
 
 #include "raytracing.h"
-#include "Shaders/RtShared.h"
+#include "Shaders/FogShared.h"
 
-// fog around the lights: marches through it and adds the result to the final image after the denoiser.
-// see Shaders/Fog_march.hlsl and Shaders/Fog_resolve.hlsl
+// height fog that all lights shine on: marches through it and adds the result to the final image after the denoiser.
+// see Shaders/Fog_height.hlsl and Shaders/Fog_resolve.hlsl
 class LightFog
 {
 public:
@@ -18,8 +20,9 @@ public:
 		uint32_t height = 0;
 
 		reshade::api::resource_view tlas = {};
-		reshade::api::resource_view volumes = {}; // RtFogVolumes
-		uint32_t volume_count = 0;
+
+		reshade::api::resource_view lights = {}; // RtLights
+		uint32_t light_count = 0;
 		reshade::api::resource_view light_profiles = {}; // see SceneLights::upload_profiles
 		reshade::api::sampler sampler = {}; // bilinear
 
@@ -34,14 +37,22 @@ public:
 		DirectX::XMMATRIX viewproj;
 		DirectX::XMVECTOR view_pos;
 		DirectX::XMFLOAT2 jitter = { 0.0f, 0.0f }; // same as in DenoiserFrame
+		const std::vector<RtLight> *scene_lights = nullptr; // all of them, to see if one moves
 
-		float strength = 1.0f;
+		HeightFog height_fog = {};
+		reshade::api::resource_view mesh_lights = {};
+		reshade::api::resource_view light_triangles = {};
+		reshade::api::resource_view sky = {}; // see Sky
+		bool has_sky = false;
+		DirectX::XMFLOAT3 sky_color = {}; // see FogConstants
+		bool shadows = true;
+		bool half_size = true; // march one of 4 pixels
 	};
 
 	// creates the pipelines again when it is called again
 	void load(reshade::api::device *device);
 	void draw(const Frame &frame);
-	// the next frame starts without a history. call this when there is no fog, or when it changed
+	// the next frame starts without a history. call this when there is no fog, or when it changed. draw() does it for another size
 	void reset() { m_has_history = false; }
 	void free();
 
@@ -51,13 +62,21 @@ private:
 		reshade::api::pipeline_layout layout = {};
 		reshade::api::pipeline pipeline = {};
 	};
+	struct LightPos
+	{
+		uint32_t type; // LightType
+		DirectX::XMFLOAT3 pos;
+	};
 	struct Texture
 	{
 		scopedresource res;
 		scopedresourceview srv, uav;
 	};
 
-	void create_textures(uint32_t width, uint32_t height);
+	void create_textures(uint32_t width, uint32_t height, uint32_t scale);
+	// compares with the last frame, and remembers this one
+	bool has_camera_moved(const Frame &frame);
+	bool have_lights_moved(const std::vector<RtLight> &lights);
 
 	reshade::api::device *m_device = nullptr;
 	Pass m_march;
@@ -65,9 +84,13 @@ private:
 
 	Texture m_fog; // of this frame
 	Texture m_history[2]; // one is read while the other is written, and they swap every frame
+	Texture m_surface[2]; // distance of the surfaces behind the fog of m_history
 	uint32_t m_current = 0;
 	uint32_t m_width = 0, m_height = 0;
+	uint32_t m_scale = 0; // see FogConstants
 	uint32_t m_frame_index = 0; // only for random numbers
 	bool m_has_history = false;
 	DirectX::XMMATRIX m_prev_viewproj = DirectX::XMMatrixIdentity();
+	DirectX::XMVECTOR m_prev_view_pos = DirectX::XMVectorZero();
+	std::vector<LightPos> m_prev_lights;
 };

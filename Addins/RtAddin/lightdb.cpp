@@ -13,10 +13,23 @@ namespace lightdb
 	{
 		using namespace dbjson;
 
+		// there is none, but the other values are fine if it gets a density
+		HeightFog get_default_height_fog()
+		{
+			HeightFog fog = {};
+			fog.color = { 1.0f, 1.0f, 1.0f };
+			fog.falloff = 20.0f;
+			fog.forward = 0.6f;
+			fog.back = -0.3f;
+			fog.back_share = 0.3f;
+			return fog;
+		}
+
 		struct Database
 		{
 			std::vector<LightDef> lights;
 			Sun sun;
+			HeightFog height_fog = get_default_height_fog();
 			std::vector<std::string> profile_names;
 			std::vector<std::vector<float>> profiles; // texels, in the same order
 			uint32_t used_fields = 0;
@@ -176,6 +189,33 @@ namespace lightdb
 			return sun;
 		}
 
+		HeightFog read_height_fog(const Json &json)
+		{
+			if (!json.IsObject())
+				throw std::runtime_error("\"fog\" has to be an object");
+			check_members(json, { "density", "color", "height", "falloff", "forward", "back", "back_share" });
+
+			HeightFog fog = get_default_height_fog();
+			fog.density = get_float(json, "density", fog.density, 0.0f, 10.0f);
+			fog.height = get_float(json, "height", fog.height, -1e5f, 1e5f);
+			fog.falloff = get_float(json, "falloff", fog.falloff, 0.1f, 1e6f);
+			fog.forward = get_float(json, "forward", fog.forward, -0.95f, 0.95f);
+			fog.back = get_float(json, "back", fog.back, -0.95f, 0.95f);
+			fog.back_share = get_float(json, "back_share", fog.back_share, 0.0f, 1.0f);
+			if (find_member(json, "color"))
+			{
+				float color[3];
+				get_floats(json, "color", color, 3);
+				for (float c : color)
+				{
+					if (c < 0.0f || c > 1.0f)
+						throw std::runtime_error("the \"color\" of the fog has to be from 0 to 1");
+				}
+				fog.color = { color[0], color[1], color[2] };
+			}
+			return fog;
+		}
+
 		// returns its number in the db plus 1. lights can share a profile
 		uint32_t add_profile(Database &db, const std::string &name)
 		{
@@ -205,7 +245,7 @@ namespace lightdb
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
 				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "pers_dist",
-				"fog", "fog_length", "fog_shadows", "fog_color" });
+				"fog_color", "height_fog" });
 
 			LightDef light;
 			light.name = get_string(json, "name");
@@ -250,14 +290,6 @@ namespace lightdb
 				light.profile = add_profile(db, get_string(json, "profile"));
 			}
 
-			light.fog = get_float(json, "fog", 0.0f, 0.0f, 1e3f);
-			light.fog_length = get_float(json, "fog_length", 0.0f, 0.0f, 1e4f);
-			if ((light.fog > 0.0f) != (light.fog_length > 0.0f))
-				throw std::runtime_error("\"fog\" and \"fog_length\" need each other");
-			if (light.fog > 0.0f && light.shape == Shape::Disc && (!light.is_spot || light.outer_angle > 80.0f * deg_to_rad))
-				throw std::runtime_error("a disc needs an \"outer_angle\" of up to 80 to have \"fog\"");
-			if (light.fog > 0.0f && light.shape == Shape::Rect && (light.is_spot || light.profile != 0))
-				throw std::runtime_error("a rect with angles or a \"profile\" can't have \"fog\"");
 			std::copy(std::begin(light.color), std::end(light.color), light.fog_color);
 			if (find_member(json, "fog_color"))
 				get_floats(json, "fog_color", light.fog_color, 3);
@@ -266,12 +298,7 @@ namespace lightdb
 				if (color < 0.0f)
 					throw std::runtime_error("\"fog_color\" can't be negative");
 			}
-			if (const Json *value = find_member(json, "fog_shadows"))
-			{
-				if (!value->IsBool())
-					throw std::runtime_error("\"fog_shadows\" has to be true or false");
-				light.fog_shadows = value->GetBool();
-			}
+			light.height_fog = get_float(json, "height_fog", 1.0f, 0.0f, 1e3f);
 
 			for (const Json &match : get_array(json, "match").GetArray())
 			{
@@ -291,9 +318,11 @@ namespace lightdb
 					throw std::runtime_error("can't open the file");
 
 				const rapidjson::Document json = parse(text);
-				check_members(json, { "sun", "lights" });
+				check_members(json, { "sun", "fog", "lights" });
 				if (const Json *sun = find_member(json, "sun"))
 					db.sun = read_sun(*sun);
+				if (const Json *fog = find_member(json, "fog"))
+					db.height_fog = read_height_fog(*fog);
 
 				// a level replaces the lights that have the same name in the common file
 				Database file;
@@ -328,9 +357,9 @@ namespace lightdb
 		return s_db.sun;
 	}
 
-	std::vector<LightDef> &get_lights()
+	HeightFog &get_height_fog()
 	{
-		return s_db.lights;
+		return s_db.height_fog;
 	}
 
 	bool load_db(const std::string &path)

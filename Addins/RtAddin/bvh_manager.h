@@ -28,6 +28,7 @@ struct Material
 	bool fixed_roughness = false; // the texture doesn't change the roughness
 	float metalness = 0.0f;
 	bool is_fake_fog = false; // see MaterialDef
+	float height_fog = 0.0f; // same
 	MaterialType type = MaterialType::Material_Standard;
 };
 
@@ -110,6 +111,8 @@ public:
 		RtMeshLight data;
 		BlasBuildDesc geometry;
 		float scale;
+		float fog_scale; // see RtLight
+		bool only_fog; // not a light for other surfaces
 	};
 	const std::vector<MeshLight> &get_mesh_lights() const { return m_mesh_lights; }
 	// the last tlas has rain in it
@@ -118,6 +121,8 @@ public:
 	void enable_mesh_lights(bool enable) { m_enable_mesh_lights = enable; }
 	// leaves out the fog that the game draws in the cones of its lights
 	void hide_fake_fog(bool hide) { m_hide_fake_fog = hide; }
+	// adds the emissive instances that only shine on the fog to the mesh lights
+	void enable_fog_lights(bool enable) { m_enable_fog_lights = enable; }
 	// marks the instances of a draw in the next tlas, 0 for none
 	void set_highlighted_draw(uint32_t draw_id) { m_highlighted_draw = draw_id; }
 public:
@@ -218,6 +223,7 @@ public:
 	std::vector<MeshLight> m_mesh_lights;
 	bool m_enable_mesh_lights = true;
 	bool m_hide_fake_fog = false;
+	bool m_enable_fog_lights = false;
 	uint32_t m_highlighted_draw = 0;
 	bool m_has_rain = false;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;

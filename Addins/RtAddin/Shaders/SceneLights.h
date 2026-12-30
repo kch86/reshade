@@ -3,7 +3,8 @@
 
 // picks lights for a surface, and works out how much of their light it reflects.
 // the shader that includes this has to declare these before:
-//   g_lights, g_mesh_lights, g_light_triangles: all lights of the scene
+//   g_lights: all lights of the scene
+//   g_mesh_lights, g_light_triangles: see LightPoint.h
 //   g_light_profiles, g_texture_sampler: see LightIes.h
 //   g_rtScene, g_constants
 //   VisitorShadow: decides which surfaces block the light
@@ -15,6 +16,7 @@
 #include "Sampling.h"
 #include "Raytracing.h"
 #include "LightIes.h"
+#include "LightPoint.h"
 
 struct Shade
 {
@@ -26,44 +28,6 @@ struct Shade
 
 // reflections of emissive meshes are traced below this roughness, and sampled like the other lights above it
 #define MESH_LIGHT_MIN_ROUGHNESS 0.3
-
-// point on a light. a direction for the sun
-struct LightPoint
-{
-	float3 pos;
-	float solid_angle; // of the whole light if the point was picked by solid angle, 0 if it was picked by area
-
-	// for meshes
-	float3 normal;
-	float3 emission;
-	float triangle_area;
-};
-
-LightPoint sample_mesh(RtLight source, float2 random)
-{
-	const RtMeshLight mesh = g_mesh_lights[source.mesh_index];
-
-	// every triangle has the same chance
-	const float scaled = random.x * mesh.triangle_count;
-	const uint triangle_index = min(uint(scaled), mesh.triangle_count - 1);
-	random.x = saturate(scaled - triangle_index);
-	const RtLightTriangle light_triangle = g_light_triangles[mesh.first_triangle + triangle_index];
-
-	// even over the triangle
-	const float root = sqrt(random.x);
-	const float2 baries = float2(root * (1.0 - random.y), root * random.y);
-
-	const float3 n = cross(light_triangle.edge0, light_triangle.edge1);
-	const float double_area = length(n);
-
-	LightPoint result;
-	result.solid_angle = 0.0;
-	result.pos = light_triangle.pos + light_triangle.edge0 * baries.x + light_triangle.edge1 * baries.y;
-	result.normal = n / max(double_area, 1e-12);
-	result.triangle_area = 0.5 * double_area;
-	result.emission = light_triangle.emission * mesh.triangle_count;
-	return result;
-}
 
 // picks points evenly over the solid angle that a rect covers. points that are picked by area are very noisy close to the rect.
 // "An Area-Preserving Parametrization for Spherical Rectangles", Urena et al. 2013
@@ -122,14 +86,11 @@ LightPoint get_light_point(RtLight source, float2 random, float3 pos)
 		if (dot(to_light, to_light) < pow2(8.0 * source.half_length))
 			return sample_rect_solid_angle(source, random, pos);
 
-		const float2 side = (random * 2.0 - 1.0) * float2(source.half_length, source.half_width);
-		result.pos = source.pos + source.axis * side.x + cross(source.dir, source.axis) * side.y;
+		result.pos = sample_rect(source, random);
 		return result;
 	}
 
-	const float2 xy = sample_disk(random) * source.radius;
-	const float3x3 basis = create_basis_fast(source.dir);
-	const float3 offset = basis[0] * xy.x + basis[1] * xy.y;
+	const float3 offset = sample_disc(source, random);
 	result.pos = source.type == Light_Sun ? normalize(source.dir + offset) : source.pos + offset;
 	return result;
 }
@@ -139,12 +100,6 @@ LightPoint get_light_point(RtLight source, float2 random, float3 pos)
 float get_lamp_fade(RtLight source, float3 pos)
 {
 	return source.glow_radius > 0.0 ? smoothstep(0.3, 0.8, distance(source.pos, pos)) : 1.0;
-}
-
-float3 get_rect_color(RtLight source, float3 pos)
-{
-	const float side = dot(pos - source.pos, cross(source.dir, source.axis)) / source.half_width;
-	return max(source.color + source.glow * clamp(side, -1.0, 1.0), 0.0);
 }
 
 // radiance of the rects that a sharp reflection sees. they are not part of the scene.
