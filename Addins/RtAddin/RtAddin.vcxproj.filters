@@ -218,6 +218,9 @@
     <ClInclude Include="temporal_denoiser.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\SwitchedLamps.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="Shaders\TemporalShared.h">
       <Filter>Shaders</Filter>
     </ClInclude>

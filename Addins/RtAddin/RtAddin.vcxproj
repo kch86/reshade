@@ -303,6 +303,7 @@
     <ClInclude Include="Shaders\LightIes.h" />
     <ClInclude Include="Shaders\SceneLights.h" />
     <ClInclude Include="Shaders\SceneMaterial.h" />
+    <ClInclude Include="Shaders\SwitchedLamps.h" />
     <ClInclude Include="Shaders\TemporalShared.h" />
     <ClInclude Include="state_tracking.hpp" />
     <ClInclude Include="temporal_denoiser.h" />

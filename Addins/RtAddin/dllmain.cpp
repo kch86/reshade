@@ -2664,6 +2664,7 @@ static void run_denoiser(uint32_t width, uint32_t height)
 		frame.view_pos = getViewPos();
 		frame.jitter = get_jitter();
 		frame.reset = s_frame_id == 0 || !s_denoiser_has_history;
+		std::copy(std::begin(s_lights.get_switched_lamps()), std::end(s_lights.get_switched_lamps()), frame.switched_lamps);
 
 		std::vector<resource> resources;
 		for (uint32_t i = 0; i < TraceOutput_Count; i++)

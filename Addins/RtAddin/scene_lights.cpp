@@ -5,11 +5,13 @@
 
 #include <reshade.hpp>
 
+#include <DirectXCollision.h>
 #include <DirectXPackedVector.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 using namespace DirectX;
 using namespace reshade::api;
@@ -433,6 +435,16 @@ const SceneLights::MeshBounds &SceneLights::get_bounds(device *device, const Bla
 	return bounds->second;
 }
 
+void SceneLights::find_braking_cars()
+{
+	m_braking_cars = brake_lights::find_braking_cars(m_tail_glows);
+
+	std::swap(m_car_lamps, m_prev_car_lamps);
+	m_car_lamps.clear();
+	for (XMFLOAT4 &sphere : m_switched_lamps)
+		sphere = {};
+}
+
 void SceneLights::apply_brakes(device *device, const BlasBuildDesc &geometry, const XMMATRIX &world, float movement, Material &mtrl)
 {
 	const MeshBounds &bounds = get_bounds(device, geometry);
@@ -445,7 +457,10 @@ void SceneLights::apply_brakes(device *device, const BlasBuildDesc &geometry, co
 	// the lamps of both sides can be in one mesh, which is wider
 	const bool is_middle = std::abs(bounds.center.y) < 0.1f && bounds.half_width < 0.5f;
 
-	switch (brake_lights::find_lamp_state(m_braking_cars, center, movement, is_middle))
+	const brake_lights::Lamp state = brake_lights::find_lamp_state(m_braking_cars, center, movement, is_middle);
+	find_switched_lamp({ &bounds, center, state }, movement, is_middle);
+
+	switch (state)
 	{
 	case brake_lights::Lamp::Brighter:
 		// scales how it looks and the light on other surfaces. the third brake light has the same brightness as the other lamps
@@ -460,6 +475,37 @@ void SceneLights::apply_brakes(device *device, const BlasBuildDesc &geometry, co
 		break;
 	default:
 		break;
+	}
+}
+
+void SceneLights::find_switched_lamp(const CarLamp &lamp, float movement, bool is_middle)
+{
+	m_car_lamps.push_back(lamp);
+
+	for (const CarLamp &prev : m_prev_car_lamps)
+	{
+		// cars of the same model share their meshes
+		if (prev.mesh != lamp.mesh || light_placement::length(lamp.center - prev.center) > movement + 0.1f)
+			continue;
+		if (prev.state == lamp.state)
+			return;
+
+		// the glass is a bit in front of the lamp
+		const float radius = lamp.mesh->radius + 0.1f;
+		XMFLOAT4 &sphere = m_switched_lamps[is_middle ? 1 : 0];
+		if (sphere.w > 0.0f)
+		{
+			// make it large enough for both
+			BoundingSphere merged;
+			BoundingSphere::CreateMerged(merged, BoundingSphere({ sphere.x, sphere.y, sphere.z }, sphere.w),
+				BoundingSphere({ lamp.center.x, lamp.center.y, lamp.center.z }, radius));
+			sphere = { merged.Center.x, merged.Center.y, merged.Center.z, merged.Radius };
+		}
+		else
+		{
+			sphere = { lamp.center.x, lamp.center.y, lamp.center.z, radius };
+		}
+		return;
 	}
 }
 
@@ -512,6 +558,8 @@ void SceneLights::free()
 	m_lights.clear();
 	clear_persistent_lights();
 	m_placements.clear();
+	m_car_lamps.clear(); // these point to the bounds
+	m_prev_car_lamps.clear();
 	m_mesh_bounds.clear();
 	m_mesh_lights.clear();
 	m_fog.clear();
