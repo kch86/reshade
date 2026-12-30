@@ -9,6 +9,7 @@ namespace game_weather
 		// 0 to 1. goes up within seconds in the rain, and takes about a minute to go back down.
 		// the game only uses it for the reflections of light flares on the road
 		float wetness = 0.0f;
+		bool is_driving = false; // not in a menu or a garage. false for an unknown exe
 	};
 
 	// dry if the player isn't driving, or if the exe is another version and the addresses are unknown

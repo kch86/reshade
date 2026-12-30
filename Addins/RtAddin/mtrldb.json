@@ -66,8 +66,9 @@
 	// cast_light: how much brighter the light of an emissive material is on other surfaces than it looks. 1 is realistic, but
 	//   the lamps of the game look far darker than real ones. it only glows if this is missing
 	// opacity: 0 to 1, for rain. scales the opacity that it has in the game, lower is more transparent. 1 if this is missing
-	// wet_roughness, wet_color: 0 to 1, for standard. what is left of the roughness and color when the surface is wet from the rain.
-	//   it doesn't change in the rain if they are missing
+	// dry_roughness, wet_roughness: 0 to 4, for standard. scales of the roughness on top of the pattern in the texture, while driving.
+	//   menus and garages don't use them. dry is 1 if it is missing, and wet is the same as dry
+	// wet_color: 0 to 1, for standard. what is left of the color when the surface is wet from the rain. 1 if this is missing
 	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog cones of lightdb.json are on
 	"materials" : [
 		{
@@ -266,7 +267,8 @@
 		},
 		{
 			// these shaders add a mirror image of the city, with the alpha of the texture as its strength. that is also where our
-			// roughness comes from, so the puddles stay the smoothest parts. the game reflects the same in all weather
+			// roughness comes from, so the puddles stay the smoothest parts, dry or wet. the game reflects the same in all weather.
+			// the floors of the menu and the garages have the same shaders
 			"name" : "road",
 			"match" : [
 				{ "ps" : 15515149745201750349 },
@@ -275,6 +277,7 @@
 				{ "ps" : 10143179283154039210 },
 			],
 			"type" : "standard",
+			"dry_roughness" : 1.5,
 			"wet_roughness" : 0.4,
 			"wet_color" : 0.6,
 		},

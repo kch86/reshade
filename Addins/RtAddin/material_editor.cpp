@@ -485,7 +485,9 @@ void MaterialEditor::draw_selection()
 			changed |= ImGui::SliderFloat("Entry Opacity", &edited.opacity, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		if (edited.type == Material_Standard)
 		{
-			changed |= ImGui::SliderFloat("Entry Wet Roughness", &edited.wet_roughness, 0.0f, 1.0f, edited.wet_roughness < 1.0f ? "%.2f" : "same as dry", ImGuiSliderFlags_AlwaysClamp);
+			// scales on top of the texture, only used while driving
+			changed |= ImGui::SliderFloat("Entry Dry Roughness", &edited.dry_roughness, 0.0f, 4.0f, "x%.2f", ImGuiSliderFlags_AlwaysClamp);
+			changed |= ImGui::SliderFloat("Entry Wet Roughness", &edited.wet_roughness, 0.0f, 4.0f, "x%.2f", ImGuiSliderFlags_AlwaysClamp);
 			changed |= ImGui::SliderFloat("Entry Wet Color", &edited.wet_color, 0.0f, 1.0f, edited.wet_color < 1.0f ? "%.2f" : "same as dry", ImGuiSliderFlags_AlwaysClamp);
 		}
 		if (changed)

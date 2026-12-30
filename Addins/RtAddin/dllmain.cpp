@@ -653,11 +653,12 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 		mtrl.roughness = *material->roughness;
 		mtrl.fixed_roughness = true;
 	}
-	if (material->type == Material_Standard)
+	// the floors of the menu and the garages have the same shaders as the roads, but no weather
+	if (material->type == Material_Standard && s_weather.is_driving)
 	{
 		// water fills the bumps of the surface, and the light bounces around under it, so more is absorbed
 		const float wetness = s_ui_game_wetness ? s_weather.wetness : s_ui_wetness;
-		mtrl.roughness *= std::lerp(1.0f, material->wet_roughness, wetness);
+		mtrl.roughness *= std::lerp(material->dry_roughness, material->wet_roughness, wetness);
 		// the shader converts the color from srgb
 		const float color_scale = powf(std::lerp(1.0f, material->wet_color, wetness), 1.0f / 2.2f);
 		mtrl.diffuse = XMVectorSetW(XMVectorScale(mtrl.diffuse, color_scale), XMVectorGetW(mtrl.diffuse));

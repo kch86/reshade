@@ -55,11 +55,13 @@ namespace game_weather
 		// the game keeps the wetness at 1 in the menus
 		if (!is_known_exe() || *reinterpret_cast<const uint32_t *>(GameState) != GameState_driving)
 			return {};
-		const auto rain = *reinterpret_cast<const uint8_t *const *>(PlayerView + ViewRain);
-		if (!rain)
-			return {};
 
 		Weather weather;
+		weather.is_driving = true;
+		const auto rain = *reinterpret_cast<const uint8_t *const *>(PlayerView + ViewRain);
+		if (!rain)
+			return weather;
+
 		memcpy(&weather.rain, rain + RainAmount, sizeof(float));
 		memcpy(&weather.wetness, rain + RainWetness, sizeof(float));
 		// this order also turns nan into 0
