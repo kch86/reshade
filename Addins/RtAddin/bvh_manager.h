@@ -124,7 +124,7 @@ public:
 	{
 		uint32_t instance_id;
 		uint32_t index_count;
-		uint32_t draw_id;
+		uint32_t draw_order;
 	};
 	const std::vector<SmokeDraw> &get_smoke_draws() const { return m_smoke_draws; }
 	// without them, the emissive instances are only visible
@@ -170,6 +170,7 @@ public:
 		Material mtrl;
 		uint32_t last_visible;
 		uint32_t draw_id;
+		uint32_t draw_order; // in the frame that it was last visible in
 		// transform holds the wvp when the draw is recorded and is replaced by the world matrix in build_tlas
 		bool transform_is_world = false;
 		// prev_transform holds last frame's world matrix of this slot. false for new or reappearing slots.
@@ -235,6 +236,7 @@ public:
 	bool m_hide_fake_fog = false;
 	bool m_enable_fog_lights = false;
 	uint32_t m_highlighted_draw = 0;
+	uint32_t m_draw_order = 0;
 	bool m_has_rain = false;
 	bool m_has_glow = false;
 	std::vector<SmokeDraw> m_smoke_draws;

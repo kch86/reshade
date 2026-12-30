@@ -98,6 +98,7 @@ void bvh_manager::update()
 
 	prune_stale_geo();
 	m_frame_id++;
+	m_draw_order = 0;
 }
 
 void bvh_manager::destroy()
@@ -338,6 +339,8 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			.stream_hash = m_current_draw_stream_hash
 	};
 
+	const uint32_t draw_order = m_draw_order++;
+
 	// combine the stream and draw data into one hash
 	// use this to track instance count per frame
 	XXH64_hash_t combined_hash = XXH3_64bits(&combinedHashData, sizeof(combinedHashData));
@@ -383,6 +386,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			.mtrl = desc.material,
 			.last_visible = m_frame_id,
 			.draw_id = desc.draw_id,
+			.draw_order = draw_order,
 		});
 
 		m_geometry.push_back(desc.blas_desc);
@@ -448,6 +452,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			instance.mtrl = desc.material;
 			instance.last_visible = m_frame_id;
 			instance.draw_id = desc.draw_id;
+			instance.draw_order = draw_order;
 		}
 		else
 		{
@@ -457,6 +462,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 				.mtrl = desc.material,
 				.last_visible = m_frame_id,
 				.draw_id = desc.draw_id,
+				.draw_order = draw_order,
 			});
 		}
 	}
@@ -684,7 +690,7 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyB
 
 				instance.instance_id = totalInstanceCount;
 				if (is_smoke)
-					m_smoke_draws.push_back({ instance.instance_id, static_cast<uint32_t>(blas_desc.ib.count), instanceData.draw_id });
+					m_smoke_draws.push_back({ instance.instance_id, static_cast<uint32_t>(blas_desc.ib.count), instanceData.draw_order });
 				totalInstanceCount++;
 
 				(is_additive || is_smoke ? glow_instances : instances).push_back(instance);
@@ -740,7 +746,7 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyB
 			}
 		}
 
-		std::sort(m_smoke_draws.begin(), m_smoke_draws.end(), [](const SmokeDraw &a, const SmokeDraw &b) { return a.draw_id < b.draw_id; });
+		std::sort(m_smoke_draws.begin(), m_smoke_draws.end(), [](const SmokeDraw &a, const SmokeDraw &b) { return a.draw_order < b.draw_order; });
 
 		m_instances_flat = std::move(instances);
 		m_glow_instances_flat = std::move(glow_instances);
