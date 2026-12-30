@@ -3258,8 +3258,9 @@ static void draw_light_db(reshade::api::effect_runtime *)
 	lights_changed |= ImGui::Checkbox("Sky Tint Of The Game", &s_ui_sky_tint);
 	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
-	// the exposure. a level or F11 loads the one of the light db again
-	lights_changed |= ImGui::DragFloat("White (cd/m2)", &lightdb::get_white_luminance(), 0.1f, 0.01f, 10000.0f, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+	// a level or F11 loads the one of the light db again
+	lights_changed |= ImGui::SliderFloat("Exposure (EV100, higher is darker)", &lightdb::get_exposure(), -4.0f, 16.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::Text("white is %.1f cd/m2", lightdb::get_white_luminance());
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
 	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
 	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))

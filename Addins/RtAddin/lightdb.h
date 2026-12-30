@@ -91,9 +91,11 @@ namespace lightdb
 	// the overlay changes it directly, until the db is loaded again
 	Sun &get_sun();
 
-	// how bright a surface has to be to show up white, in candela per square meter. this is the exposure of the level. the lights are
-	// divided by it before the shaders get them, so there 1 is always white
-	float &get_white_luminance();
+	// exposure of the level as EV100, higher is darker. the overlay changes it directly, like the sun
+	float &get_exposure();
+	// how bright a surface has to be to show up white with this exposure, in candela per square meter. the lights are divided by it
+	// before the shaders get them, so there 1 is always white
+	float get_white_luminance();
 
 	// same for this one. there is no fog if its density is 0
 	HeightFog &get_height_fog();

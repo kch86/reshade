@@ -2,7 +2,7 @@
 {
 	// the light above the cars is as bright as in a photo studio, so the exposure is far shorter than in the city.
 	// the career garage has the same one
-	"white" : 200,
+	"ev100" : 7.4,
 
 	"fog" : {
 		"density" : 0.01,

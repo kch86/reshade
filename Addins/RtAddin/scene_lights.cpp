@@ -186,7 +186,7 @@ void SceneLights::add_sun(const XMFLOAT3 &direction, float intensity, float radi
 	m_lights.push_back(light);
 }
 
-void SceneLights::add_persistent_light(const RtLight &light, float pers_dist)
+void SceneLights::add_persistent_light(const RtLight &light, float pers_dist, float white_luminance)
 {
 	// the position is a bit different in every frame, and between the near and the far version of a lamp
 	const float max_distance = 0.5f;
@@ -195,11 +195,11 @@ void SceneLights::add_persistent_light(const RtLight &light, float pers_dist)
 		const XMVECTOR delta = XMVectorSubtract(XMLoadFloat3(&other.light.pos), XMLoadFloat3(&light.pos));
 		if (XMVectorGetX(XMVector3LengthSq(delta)) < max_distance * max_distance)
 		{
-			other = { light, pers_dist };
+			other = { light, pers_dist, white_luminance };
 			return;
 		}
 	}
-	m_persistent_lights.push_back({ light, pers_dist });
+	m_persistent_lights.push_back({ light, pers_dist, white_luminance });
 }
 
 void SceneLights::update_car(const XMMATRIX &viewproj, const game_car::Place &car)
@@ -338,7 +338,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 
 			if (def.pers_dist > 0.0f)
 			{
-				add_persistent_light(light, def.pers_dist);
+				add_persistent_light(light, def.pers_dist, white_luminance);
 				continue;
 			}
 
@@ -355,7 +355,14 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 		}
 	}
 	for (const PersistentLight &other : m_persistent_lights)
-		m_lights.push_back(other.light);
+	{
+		// for a rect, the glow is the change of its color across the width. the others here have none
+		RtLight light = other.light;
+		const float scale = other.white_luminance / white_luminance;
+		light.color = { light.color.x * scale, light.color.y * scale, light.color.z * scale };
+		light.glow = { light.glow.x * scale, light.glow.y * scale, light.glow.z * scale };
+		m_lights.push_back(light);
+	}
 
 	// the draws stay the same during a pause, so don't keep the ones from update_car
 	m_draws.resize(draw_count);

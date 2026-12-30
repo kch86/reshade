@@ -145,10 +145,11 @@ private:
 	{
 		RtLight light;
 		float pers_dist;
+		float white_luminance; // that the light was divided by. the exposure can change while the lamp is out of view
 	};
 	// the game doesn't draw lamps that are out of view, but they still light what is in view. adds a light that stays until the
 	// camera is farther away than its persistent distance
-	void add_persistent_light(const RtLight &light, float pers_dist);
+	void add_persistent_light(const RtLight &light, float pers_dist, float white_luminance);
 
 	const MeshBounds &get_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);

@@ -1,7 +1,7 @@
 // the career garage. lightdb.json describes the members
 {
 	// same as in lightdb_showroom.json
-	"white" : 200,
+	"ev100" : 7.4,
 
 	"lights" : [],
 }

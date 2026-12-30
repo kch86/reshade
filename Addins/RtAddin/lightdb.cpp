@@ -31,7 +31,7 @@ namespace lightdb
 		{
 			std::vector<LightDef> lights;
 			Sun sun;
-			float white_luminance = 1.0f;
+			float ev100 = 0.0f;
 			HeightFog height_fog = get_default_height_fog();
 			std::vector<std::string> profile_names;
 			std::vector<std::vector<float>> profiles; // texels, in the same order
@@ -356,8 +356,8 @@ namespace lightdb
 					throw std::runtime_error("can't open the file");
 
 				const rapidjson::Document json = parse(text);
-				check_members(json, { "sun", "white", "fog", "lights" });
-				db.white_luminance = get_float(json, "white", db.white_luminance, 1e-3f, 1e6f);
+				check_members(json, { "sun", "ev100", "fog", "lights" });
+				db.ev100 = get_float(json, "ev100", db.ev100, -20.0f, 20.0f);
 				if (const Json *sun = find_member(json, "sun"))
 					db.sun = read_sun(*sun);
 				if (const Json *fog = find_member(json, "fog"))
@@ -396,9 +396,15 @@ namespace lightdb
 		return s_db.sun;
 	}
 
-	float &get_white_luminance()
+	float &get_exposure()
 	{
-		return s_db.white_luminance;
+		return s_db.ev100;
+	}
+
+	float get_white_luminance()
+	{
+		// the usual formula for cameras, from the saturation based speed of ISO 12232 and a lens that loses a third of the light
+		return 1.2f * std::exp2(s_db.ev100);
 	}
 
 	HeightFog &get_height_fog()
