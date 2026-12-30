@@ -32,7 +32,7 @@ namespace light_placement
 	struct Lamp
 	{
 		Vec3 center;	// of the glass
-		Vec3 outside;	// in front of all of the glass
+		Vec3 outside;	// in front of the center of the glass
 		Vec3 direction;	// away from the car
 		float radius = 0.0f; // of a sphere around the center that holds all of the glass
 		float disc_radius = 0.0f; // of a disc that faces the direction, about as large as the glass looks from there
@@ -48,13 +48,33 @@ namespace light_placement
 		float half_width = 0.0f;
 	};
 
+	// finds the triangle that is the furthest away from the car at the y and z of pos, and returns its x there times front.
+	// returns -INFINITY if there is none
+	inline float find_surface(const std::vector<Vec3> &vertices, const Vec3 &pos, float front)
+	{
+		float surface = -INFINITY;
+		for (size_t i = 0; i + 2 < vertices.size(); i += 3)
+		{
+			const Vec3 a = vertices[i] - pos, b = vertices[i + 1] - pos, c = vertices[i + 2] - pos;
+			// twice the areas of the triangles between pos and each edge, seen from the front. they have the same sign if pos is inside
+			const float wa = b.y * c.z - b.z * c.y;
+			const float wb = c.y * a.z - c.z * a.y;
+			const float wc = a.y * b.z - a.z * b.y;
+			const float sum = wa + wb + wc;
+			if (!(std::fabs(sum) > 1e-9f) || wa * sum < 0.0f || wb * sum < 0.0f || wc * sum < 0.0f)
+				continue;
+			surface = std::max(surface, (pos.x + (a.x * wa + b.x * wb + c.x * wc) / sum) * front);
+		}
+		return surface;
+	}
+
 	// one mesh has the glass of both sides, and sometimes the glass of both ends.
 	// returns one lamp for each side that has glass at that end. get_vertex(i) returns the position of vertex i
 	template<typename GetVertex>
 	std::vector<Lamp> find_lamps(const uint32_t *indices, size_t index_count, End end, GetVertex &&get_vertex)
 	{
 		const float front = end == End::Front ? 1.0f : -1.0f;
-		const float outside_distance = 0.03f;
+		const float outside_distance = 0.01f;
 
 		struct Side
 		{
@@ -97,8 +117,13 @@ namespace light_placement
 
 			Lamp lamp;
 			lamp.center = { side.sum.x / side.area, side.sum.y / side.area, side.sum.z / side.area };
-			// light that starts inside of the car would be blocked by it
-			lamp.outside = { (side.outermost + outside_distance) * front, lamp.center.y, lamp.center.z };
+			// light that starts inside of the car would be blocked by it. most glass is swept back, so in front of all of it would be
+			// far away from its center. the disc can cut through the glass, which doesn't block light
+			float surface = find_surface(side.vertices, lamp.center, front);
+			// the center can be between two lamps
+			if (!std::isfinite(surface))
+				surface = side.outermost;
+			lamp.outside = { (surface + outside_distance) * front, lamp.center.y, lamp.center.z };
 			lamp.direction = { front, 0.0f, 0.0f };
 			Vec3 min = side.vertices[0];
 			Vec3 max = side.vertices[0];
