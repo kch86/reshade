@@ -5,11 +5,13 @@
 
 #include <reshade.hpp>
 
+#include <DirectXCollision.h>
 #include <DirectXPackedVector.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 using namespace DirectX;
 using namespace reshade::api;
@@ -421,9 +423,95 @@ SceneLights::MeshBounds SceneLights::find_bounds(device *device, const BlasBuild
 	MeshBounds bounds;
 	bounds.center = (low + high) * 0.5f;
 	bounds.radius = 0.5f * light_placement::length(high - low);
+	bounds.half_width = 0.5f * (high.y - low.y);
 	for (size_t i = 0; i + 2 < vertices.size(); i += 3)
 		bounds.area += 0.5f * light_placement::length(light_placement::cross(vertices[i + 1] - vertices[i], vertices[i + 2] - vertices[i]));
 	return bounds;
+}
+
+const SceneLights::MeshBounds &SceneLights::get_bounds(device *device, const BlasBuildDesc &geometry)
+{
+	const uint64_t id[] = {
+		geometry.vb.res, geometry.ib.res, geometry.vb.offset, geometry.ib.offset, geometry.ib.count, geometry.vb.stride, uint64_t(geometry.ib.fmt) };
+	const uint64_t hash = hash::hash(id, sizeof(id));
+	auto bounds = m_mesh_bounds.find(hash);
+	if (bounds == m_mesh_bounds.end())
+		bounds = m_mesh_bounds.emplace(hash, find_bounds(device, geometry)).first;
+	return bounds->second;
+}
+
+void SceneLights::find_braking_cars()
+{
+	m_braking_cars = brake_lights::find_braking_cars(m_tail_glows);
+
+	std::swap(m_car_lamps, m_prev_car_lamps);
+	m_car_lamps.clear();
+	for (XMFLOAT4 &sphere : m_switched_lamps)
+		sphere = {};
+}
+
+void SceneLights::apply_brakes(device *device, const BlasBuildDesc &geometry, const XMMATRIX &world, float movement, Material &mtrl)
+{
+	const MeshBounds &bounds = get_bounds(device, geometry);
+	if (!(bounds.area > 0.0f))
+		return;
+
+	const XMVECTOR local = XMVectorSet(bounds.center.x, bounds.center.y, bounds.center.z, 1.0f);
+	const light_placement::Vec3 center = {
+		XMVectorGetX(XMVector4Dot(world.r[0], local)), XMVectorGetX(XMVector4Dot(world.r[1], local)), XMVectorGetX(XMVector4Dot(world.r[2], local)) };
+	// the lamps of both sides can be in one mesh, which is wider
+	const bool is_middle = std::abs(bounds.center.y) < 0.1f && bounds.half_width < 0.5f;
+
+	const brake_lights::Lamp state = brake_lights::find_lamp_state(m_braking_cars, center, movement, is_middle);
+	find_switched_lamp({ &bounds, center, state }, movement, is_middle);
+
+	switch (state)
+	{
+	case brake_lights::Lamp::Brighter:
+		// scales how it looks and the light on other surfaces. the third brake light has the same brightness as the other lamps
+		mtrl.emissive = XMVectorSetW(mtrl.emissive, XMVectorGetW(mtrl.emissive) * mtrl.brake_light);
+		break;
+	case brake_lights::Lamp::Off:
+		// red plastic
+		mtrl.type = Material_Standard;
+		mtrl.cast_light = 0.0f;
+		mtrl.roughness = 0.2f;
+		mtrl.fixed_roughness = true;
+		break;
+	default:
+		break;
+	}
+}
+
+void SceneLights::find_switched_lamp(const CarLamp &lamp, float movement, bool is_middle)
+{
+	m_car_lamps.push_back(lamp);
+
+	for (const CarLamp &prev : m_prev_car_lamps)
+	{
+		// cars of the same model share their meshes
+		if (prev.mesh != lamp.mesh || light_placement::length(lamp.center - prev.center) > movement + 0.1f)
+			continue;
+		if (prev.state == lamp.state)
+			return;
+
+		// the glass is a bit in front of the lamp
+		const float radius = lamp.mesh->radius + 0.1f;
+		XMFLOAT4 &sphere = m_switched_lamps[is_middle ? 1 : 0];
+		if (sphere.w > 0.0f)
+		{
+			// make it large enough for both
+			BoundingSphere merged;
+			BoundingSphere::CreateMerged(merged, BoundingSphere({ sphere.x, sphere.y, sphere.z }, sphere.w),
+				BoundingSphere({ lamp.center.x, lamp.center.y, lamp.center.z }, radius));
+			sphere = { merged.Center.x, merged.Center.y, merged.Center.z, merged.Radius };
+		}
+		else
+		{
+			sphere = { lamp.center.x, lamp.center.y, lamp.center.z, radius };
+		}
+		return;
+	}
 }
 
 void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness, bool only_fog)
@@ -440,24 +528,19 @@ void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager:
 		light.mesh_index = static_cast<uint32_t>(m_mesh_lights.size());
 
 		const BlasBuildDesc &geometry = mesh.geometry;
-		const uint64_t id[] = {
-			geometry.vb.res, geometry.ib.res, geometry.vb.offset, geometry.ib.offset, geometry.ib.count, geometry.vb.stride, uint64_t(geometry.ib.fmt) };
-		const uint64_t hash = hash::hash(id, sizeof(id));
-		auto bounds = m_mesh_bounds.find(hash);
-		if (bounds == m_mesh_bounds.end())
-			bounds = m_mesh_bounds.emplace(hash, find_bounds(device, geometry)).first;
-		if (!(bounds->second.area > 0.0f))
+		const MeshBounds &bounds = get_bounds(device, geometry);
+		if (!(bounds.area > 0.0f))
 			continue;
 
 		// row major with column vectors, and without scale
 		const auto &to_world = mesh.data.toWorld;
-		const light_placement::Vec3 &center = bounds->second.center;
+		const light_placement::Vec3 &center = bounds.center;
 		const auto transform_row = [&](int row) {
 			return to_world.m[row][0] * center.x + to_world.m[row][1] * center.y + to_world.m[row][2] * center.z + to_world.m[row][3];
 		};
 		light.pos = { transform_row(0), transform_row(1), transform_row(2) };
-		light.radius = bounds->second.radius;
-		light.area = bounds->second.area;
+		light.radius = bounds.radius;
+		light.area = bounds.area;
 		m_lights.push_back(light);
 
 		RtMeshLight data = mesh.data;
@@ -469,6 +552,7 @@ void SceneLights::add_mesh_lights(device *device, const std::vector<bvh_manager:
 void SceneLights::clear()
 {
 	m_draws.clear();
+	m_tail_glows.clear();
 }
 
 void SceneLights::reload()
@@ -483,6 +567,8 @@ void SceneLights::free()
 	m_lights.clear();
 	clear_persistent_lights();
 	m_placements.clear();
+	m_car_lamps.clear(); // these point to the bounds
+	m_prev_car_lamps.clear();
 	m_mesh_bounds.clear();
 	m_mesh_lights.clear();
 	m_fog.clear();

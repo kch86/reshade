@@ -221,6 +221,9 @@
     <ClInclude Include="temporal_denoiser.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\SwitchedLamps.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="Shaders\TemporalShared.h">
       <Filter>Shaders</Filter>
     </ClInclude>
@@ -294,6 +297,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="lightdb.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="brake_lights.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="game_car.h">

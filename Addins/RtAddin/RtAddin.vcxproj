@@ -269,6 +269,7 @@
     <ClInclude Include="light_placement.h" />
     <ClInclude Include="ies_profile.h" />
     <ClInclude Include="level_detection.h" />
+    <ClInclude Include="brake_lights.h" />
     <ClInclude Include="game_car.h" />
     <ClInclude Include="camera_keyframes.h" />
     <ClInclude Include="lightdb.h" />
@@ -305,6 +306,7 @@
     <ClInclude Include="Shaders\LightPoint.h" />
     <ClInclude Include="Shaders\SceneLights.h" />
     <ClInclude Include="Shaders\SceneMaterial.h" />
+    <ClInclude Include="Shaders\SwitchedLamps.h" />
     <ClInclude Include="Shaders\TemporalShared.h" />
     <ClInclude Include="state_tracking.hpp" />
     <ClInclude Include="temporal_denoiser.h" />

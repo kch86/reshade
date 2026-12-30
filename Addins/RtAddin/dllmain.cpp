@@ -422,6 +422,8 @@ namespace
 	const uint64_t FilterTintPsHash = 0xd77f94c1b3976135;
 	const uint64_t FilterDesaturatePsHash = 0x3ccf6fd99538d3eb;
 
+	const uint64_t LampGlowTextureHash = 0xd6af9256aee29f81; // of car lamps and street lamps
+
 	const uint64_t SkyFadePsHash = 0xc2bfd30c18caca18; // from one sky texture to another
 
 	const uint64_t UiVsHash = 9844442386646808009;
@@ -647,6 +649,7 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	mtrl.coat_roughness = material->coat_roughness;
 	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
 	mtrl.cast_light = material->cast_light;
+	mtrl.brake_light = material->brake_light;
 	mtrl.is_fake_fog = material->is_fake_fog;
 	mtrl.height_fog = material->height_fog;
 	if (material->type == Material_Rain)
@@ -1924,8 +1927,9 @@ static void apply_debug_camera(command_list *cmd_list)
 	}
 }
 
-// the neon tubes under the cars are drawn with vertices in the memory of the game, that are in the space of the world already
-static void add_neon_light(command_list *cmd_list, uint32_t vertices)
+// the neon tubes under the cars and the glow of tail lamps are drawn with vertices in the memory of the game, that are in the
+// space of the world already
+static void read_glow_quad(command_list *cmd_list, uint32_t vertices)
 {
 	if (vertices != 4 || !s_frame_state.blend_enable || s_frame_state.dst_blend != blend_factor::one || !s_frame_state.got_viewproj || s_ui_pause)
 		return;
@@ -1963,15 +1967,31 @@ static void add_neon_light(command_list *cmd_list, uint32_t vertices)
 	const mtrldb::DrawKey key = {
 		.vs = find_hash(s_vs_hash_map, s_frame_state.vs.handle),
 		.ps = find_hash(s_ps_hash_map, s_frame_state.ps.handle),
-		.texture = needs_draw_key_field(mtrldb::MatchField_texture) ? find_content_hash(s_frame_state.bindings.slots[0].handle) : 0,
+		.texture = find_content_hash(s_frame_state.bindings.slots[0].handle),
 	};
-	s_lights.on_draw_quad(key, [&](uint32_t index, light_placement::Vec3 &pos, float (&uv)[2], float (&color)[3]) {
+	const auto get_vertex = [&](uint32_t index, light_placement::Vec3 &pos, float (&uv)[2], float (&color)[3]) {
 		const uint8_t *const vertex = static_cast<const uint8_t *>(source->data) + size_t(index) * source->stride;
 		memcpy(&pos, vertex + info.pos.offset, sizeof(pos));
 		memcpy(uv, vertex + info.uv.offset, sizeof(uv));
 		for (int i = 0; i < 3; i++)
 			color[i] = vertex[info.color.offset + 2 - i] / 255.0f;
-	});
+	};
+	s_lights.on_draw_quad(key, get_vertex);
+
+	if (key.texture == LampGlowTextureHash)
+	{
+		light_placement::Vec3 center;
+		float uv[2], color[3];
+		for (uint32_t i = 0; i < 4; i++)
+		{
+			light_placement::Vec3 pos;
+			get_vertex(i, pos, uv, color);
+			center = center + pos * 0.25f;
+		}
+		// street lamps have the same texture
+		if (color[0] > 2.0f * color[1] && color[0] > 2.0f * color[2])
+			s_lights.add_tail_glow(center);
+	}
 }
 
 // the game tints its picture at the end, for example red or green, depending on the area. the sky gets the same tint
@@ -2047,7 +2067,7 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 	}
 
 	apply_debug_camera(cmd_list);
-	add_neon_light(cmd_list, vertices);
+	read_glow_quad(cmd_list, vertices);
 	read_color_filter();
 
 	// we filtered out this rtv at some point
@@ -2359,8 +2379,10 @@ static void update_rt()
 	s_bvh_manager.hide_fake_fog(should_draw_fog());
 	s_bvh_manager.enable_fog_lights(should_draw_fog() && s_ui_fog_type == Fog_Height);
 	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
+	s_lights.find_braking_cars();
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
+		[](const BlasBuildDesc &geometry, const XMMATRIX &world, float movement, Material &mtrl) { s_lights.apply_brakes(s_d3d12device, geometry, world, movement, mtrl); },
 		s_d3d12cmdlist,
 		s_d3d12cmdqueue);
 
@@ -2654,6 +2676,7 @@ static void run_denoiser(uint32_t width, uint32_t height)
 		frame.view_pos = getViewPos();
 		frame.jitter = get_jitter();
 		frame.reset = s_frame_id == 0 || !s_denoiser_has_history;
+		std::copy(std::begin(s_lights.get_switched_lamps()), std::end(s_lights.get_switched_lamps()), frame.switched_lamps);
 
 		std::vector<resource> resources;
 		for (uint32_t i = 0; i < TraceOutput_Count; i++)

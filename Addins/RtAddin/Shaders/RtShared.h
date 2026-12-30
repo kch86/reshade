@@ -72,6 +72,9 @@ enum TraceOutput : uint
 	TraceOutput_Count,
 };
 
+// see DenoiserFrame::switched_lamps
+#define SWITCHED_LAMPS_COUNT 2
+
 // a of TraceOutput_NormalRoughness, which only has 2 bits
 inline bool is_see_through(float a)
 {

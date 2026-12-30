@@ -143,6 +143,9 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 	cb.fireflyLimit = m_firefly_limit;
 	cb.frameIndex = m_frame_index++;
 
+	for (uint32_t i = 0; i < SWITCHED_LAMPS_COUNT; i++)
+		cb.switchedLamps[i] = DirectX::XMLoadFloat4(&frame.switched_lamps[i]);
+
 	cb.cameraMoved = memcmp(&cb.prevViewProj, &frame.viewproj, sizeof(frame.viewproj)) != 0;
 
 	m_prev_viewproj = frame.viewproj;
