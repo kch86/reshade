@@ -33,7 +33,7 @@ cbuffer constants : register(b0)
 #include "FogMarch.h"
 
 // each candidate is a random light and a random position on the camera ray
-#define FOG_CANDIDATES 8
+#define FOG_CANDIDATES 12
 // how many of them are kept, by how much light they add without shadows. they get a shadow ray each
 #define FOG_SAMPLES 2
 
@@ -134,7 +134,11 @@ float estimate_light(RtLight light, float3 dir, float max_t)
 	AngularSegment segment;
 	segment.init(light.pos, dir, range, 0.05 + 0.5 * max(light.radius, light.half_length));
 
-	const uint steps = 4;
+	// a wrong estimate makes the fog noisy, because the lights that it favors take the samples of the others.
+	// the beam of a headlight is so narrow that fewer steps can miss it
+	uint steps = 8;
+	if (light.type == Light_Disc && light.profile != 0)
+		steps = 16;
 	float sum = 0.0;
 	for (uint i = 0; i < steps; i++)
 	{
@@ -145,8 +149,8 @@ float estimate_light(RtLight light, float3 dir, float max_t)
 		float brightness = 0.5; // of a mesh, the other half is the back of it
 		if (light.type != Light_Mesh)
 			brightness = saturate(-dot(to_light, light.dir)) * get_spot_falloff(light, -to_light);
-		// other pixels or steps can be inside of the light when this one isn't
-		sum += (brightness + 0.05) * get_phase(g_constants.height, dot(to_light, dir)) *
+		// other pixels or steps can be inside of the light when this one isn't. more than this takes too many samples from other lights
+		sum += (brightness + 0.02) * get_phase(g_constants.height, dot(to_light, dir)) *
 			get_fog_density(g_constants.height, pos.z) * get_transmittance(g_constants.viewPos, dir, t);
 	}
 
