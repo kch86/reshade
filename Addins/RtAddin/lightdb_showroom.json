@@ -1,7 +1,7 @@
 // lights of the garage in the main menu and the car selection. lightdb.json describes the members
 {
 	// the lamps of the game are far too dim for how bright they look, and the headlights are far brighter than them. so most lights
-	// have a height_fog that makes their fog look about as strong as the fog volumes
+	// have a height_fog that makes up for it
 	"fog" : {
 		"density" : 0.01,
 		"color" : [1, 1, 1],
