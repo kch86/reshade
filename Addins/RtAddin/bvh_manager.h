@@ -90,7 +90,7 @@ public:
 	struct Tlas
 	{
 		scopedresource scene;
-		scopedresource glow; // the additive instances, which only add light to what is behind them. empty if there are none
+		scopedresource glow; // additive instances, and the smoke so that it can be picked in the material editor. empty if there are none
 	};
 	// changes the material of a car lamp, given its mesh, its transform to the world and how far it moved since the last frame
 	using ApplyBrakes = std::function<void(const BlasBuildDesc &geometry, const DirectX::XMMATRIX &world, float movement, Material &mtrl)>;
@@ -117,6 +117,16 @@ public:
 	const std::vector<MeshLight> &get_mesh_lights() const { return m_mesh_lights; }
 	// the last tlas has rain in it
 	bool has_rain() const { return m_has_rain; }
+	// Tlas::glow has additive instances or smoke in it
+	bool has_glow() const { return m_has_glow; }
+	// the smoke in the last tlas, in the order in which the game draws it
+	struct SmokeDraw
+	{
+		uint32_t instance_id;
+		uint32_t index_count;
+		uint32_t draw_order;
+	};
+	const std::vector<SmokeDraw> &get_smoke_draws() const { return m_smoke_draws; }
 	// without them, the emissive instances are only visible
 	void enable_mesh_lights(bool enable) { m_enable_mesh_lights = enable; }
 	// leaves out the fog that the game draws in the cones of its lights
@@ -160,6 +170,7 @@ public:
 		Material mtrl;
 		uint32_t last_visible;
 		uint32_t draw_id;
+		uint32_t draw_order; // in the frame that it was last visible in
 		// transform holds the wvp when the draw is recorded and is replaced by the world matrix in build_tlas
 		bool transform_is_world = false;
 		// prev_transform holds last frame's world matrix of this slot. false for new or reappearing slots.
@@ -225,7 +236,10 @@ public:
 	bool m_hide_fake_fog = false;
 	bool m_enable_fog_lights = false;
 	uint32_t m_highlighted_draw = 0;
+	uint32_t m_draw_order = 0;
 	bool m_has_rain = false;
+	bool m_has_glow = false;
+	std::vector<SmokeDraw> m_smoke_draws;
 	std::unordered_map<uint64_t, uint32_t> m_per_frame_instance_counts;
 
 	// scratch memory for match_instances
