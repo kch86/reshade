@@ -619,8 +619,18 @@ static float get_wetness()
 static bool changes_in_rain(const mtrldb::DrawKey &key)
 {
 	const mtrldb::MaterialDef *material = mtrldb::find_material(key);
-	return material && material->type == Material_Standard &&
-		(material->wet_roughness != material->dry_roughness || material->wet_color != 1.0f);
+	return material && material->type == Material_Standard && material->wet_roughness != material->dry_roughness;
+}
+
+// how much of its diffuse color a surface keeps under a film of water. the water reflects about half of the light that comes back up
+// from the surface down again, and the surface absorbs a part of it each time (Lekner and Dorf 1988).
+// their factor for the light that the film reflects from above isn't in here, because the shader already takes that off (1 - F)
+static constexpr float get_wet_albedo_scale(float albedo)
+{
+	constexpr float water_ior = 1.33f;
+	constexpr float reflected_outside = 0.066f; // of diffuse light that hits water from above
+	constexpr float reflected_inside = 1.0f - (1.0f - reflected_outside) / (water_ior * water_ior);
+	return (1.0f - reflected_inside) / (1.0f - reflected_inside * albedo);
 }
 
 // 3 vertices for each triangle, or empty if they can't be read
@@ -720,12 +730,17 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	// the floors of the menu and the garages have the same shaders as the roads, but no weather
 	if (material->type == Material_Standard && s_weather.is_driving)
 	{
-		// water fills the bumps of the surface, and the light bounces around under it, so more is absorbed
+		// water fills the bumps of the surface
 		const float wetness = get_wetness() * sky_visibility;
 		mtrl.roughness *= std::lerp(material->dry_roughness, material->wet_roughness, wetness);
-		// the shader converts the color from srgb
-		const float color_scale = powf(std::lerp(1.0f, material->wet_color, wetness), 1.0f / 2.2f);
-		mtrl.diffuse = XMVectorSetW(XMVectorScale(mtrl.diffuse, color_scale), XMVectorGetW(mtrl.diffuse));
+		if (material->wet_roughness != material->dry_roughness)
+		{
+			// asphalt has an albedo of 0.1 to 0.2, where the scale only goes from 0.55 to 0.58
+			constexpr float wet_scale = get_wet_albedo_scale(0.15f);
+			// the shader converts the color from srgb
+			const float color_scale = powf(std::lerp(1.0f, wet_scale, wetness), 1.0f / 2.2f);
+			mtrl.diffuse = XMVectorSetW(XMVectorScale(mtrl.diffuse, color_scale), XMVectorGetW(mtrl.diffuse));
+		}
 	}
 	if (material->paint_coat_roughness > 0.0f && frame.has_mtrl_constants)
 	{

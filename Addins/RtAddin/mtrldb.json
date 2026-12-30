@@ -69,8 +69,8 @@
 	//   car is off then, unless it's the third brake light and the car brakes. all lamps stay the same if this is missing
 	// opacity: 0 to 1, for rain. scales the opacity that it has in the game, lower is more transparent. 1 if this is missing
 	// dry_roughness, wet_roughness: 0 to 4, for standard. scales of the roughness on top of the pattern in the texture, while driving.
-	//   menus and garages don't use them. dry is 1 if it is missing, and wet is the same as dry
-	// wet_color: 0 to 1, for standard. what is left of the color when the surface is wet from the rain. 1 if this is missing
+	//   menus and garages don't use them. dry is 1 if it is missing, and wet is the same as dry. if they differ, the surface also gets
+	//   darker in the rain, see get_wet_albedo_scale
 	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog cones of lightdb.json are on
 	"materials" : [
 		{
@@ -282,7 +282,6 @@
 			"type" : "standard",
 			"dry_roughness" : 1.5,
 			"wet_roughness" : 0.4,
-			"wet_color" : 0.6,
 		},
 		{
 			"name" : "rain",
