@@ -10,6 +10,8 @@
 #define SMOKE_SHADOW_RAYS 4
 // points on each emissive mesh
 #define SMOKE_MESH_SAMPLES 4
+// angle that each ray to the surfaces around the smoke stands for. their textures are blurred by it, or the light would flicker
+#define SMOKE_RAY_WIDTH 1.0
 
 struct SmokeVertex
 {
@@ -25,26 +27,32 @@ uint get_smoke_instance()
 	return asuint(g_constants.pad); // set for each draw
 }
 
+// smoke has no normal and gets the light from all sides. surfaces only get it from the side of their normal
+float3 get_received_light(Light light, float3 normal)
+{
+	return light.color * (any(normal != 0.0) ? saturate(dot(normal, light.sample_dir)) : 1.0);
+}
+
 // one light that arrives at a point, without shadows
-float3 get_smoke_light(uint index, float3 pos)
+float3 get_smoke_light(uint index, float3 pos, float3 normal)
 {
 	const RtLight source = g_lights[index];
 	if (source.type == Light_Mesh)
 	{
 		float3 color = 0.0;
 		for (uint i = 0; i < SMOKE_MESH_SAMPLES; i++)
-			color += get_light_of_type(index, Light_Mesh, float2((i + 0.5) / SMOKE_MESH_SAMPLES, 0.5), pos).color;
+			color += get_received_light(get_light_of_type(index, Light_Mesh, float2((i + 0.5) / SMOKE_MESH_SAMPLES, 0.5), pos), normal);
 		return color / SMOKE_MESH_SAMPLES;
 	}
 	if (source.type == Light_Rect)
-		return get_light_of_type(index, Light_Rect, 0.5, pos).color;
+		return get_received_light(get_light_of_type(index, Light_Rect, 0.5, pos), normal);
 	if (source.type == Light_Disc)
-		return get_light_of_type(index, Light_Disc, 0.0, pos).color;
-	return get_light_of_type(index, Light_Sun, 0.0, pos).color;
+		return get_received_light(get_light_of_type(index, Light_Disc, 0.0, pos), normal);
+	return get_received_light(get_light_of_type(index, Light_Sun, 0.0, pos), normal);
 }
 
-// light that white smoke at this position sends to the camera
-float3 get_smoke_radiance(float3 pos)
+// all lights that arrive at a point, with shadows. the normal is 0 for smoke
+float3 get_smoke_lights(float3 pos, float3 normal)
 {
 	float3 colors[SMOKE_SHADOW_RAYS];
 	float weights[SMOKE_SHADOW_RAYS];
@@ -59,7 +67,7 @@ float3 get_smoke_radiance(float3 pos)
 	float3 others = 0.0;
 	for (uint i = 0; i < g_constants.lightCount; i++)
 	{
-		float3 color = get_smoke_light(i, pos);
+		float3 color = get_smoke_light(i, pos, normal);
 		float weight = get_luminance(color);
 		if (!(weight > 0.0))
 			continue;
@@ -92,6 +100,8 @@ float3 get_smoke_radiance(float3 pos)
 
 	Surface surface = (Surface)0;
 	surface.pos = pos;
+	surface.geom_normal = normal;
+	surface.shading_normal = normal;
 	float3 visible = 0.0;
 	float total_weight = 0.0;
 	float visible_weight = 0.0;
@@ -109,13 +119,39 @@ float3 get_smoke_radiance(float3 pos)
 	if (total_weight > 0.0)
 		visible += others * visible_weight / total_weight;
 
-	// smoke sends the light evenly in all directions
-	float3 radiance = visible / (4.0 * M_PI);
+	return visible;
+}
 
-	// the sky fills the upper half of the directions
-	const float3 sky_dirs[] = { float3(0.8, 0.0, 0.6), float3(-0.8, 0.0, 0.6), float3(0.0, 0.8, 0.6), float3(0.0, -0.8, 0.6) };
-	for (uint d = 0; d < 4; d++)
-		radiance += get_sky(sky_dirs[d]) * 0.5 / 4.0;
+// light that white smoke at this position sends to the camera. smoke sends the light evenly in all directions
+float3 get_smoke_radiance(float3 pos)
+{
+	float3 radiance = get_smoke_lights(pos, 0.0) / (4.0 * M_PI);
+
+	// what the smoke sees around it: the sky, or the light that the road, walls and cars reflect. these are three axes at right
+	// angles, so they are spread evenly
+	const float3 axes[] = { float3(0.8165, 0.0, 0.5774), float3(-0.4082, 0.7071, 0.5774), float3(-0.4082, -0.7071, 0.5774) };
+	for (uint d = 0; d < 6; d++)
+	{
+		RayDesc ray;
+		ray.TMin = 1e-5;
+		ray.TMax = g_constants.max_t;
+		ray.Origin = pos;
+		ray.Direction = d < 3 ? axes[d] : -axes[d - 3];
+
+		// glass is not in this mask
+		const RayHit hit = trace_ray_closest_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest);
+		if (hit.hitT < 0.0)
+		{
+			radiance += get_sky(ray.Direction) / 6.0;
+			continue;
+		}
+
+		// emissive surfaces are left out. most of them are in the light list already, and the others are too small for so few rays
+		Material mtrl;
+		Surface surface;
+		fetchMaterialAndSurface(ray, hit, SMOKE_RAY_WIDTH, mtrl, surface);
+		radiance += diffuse_reflectance(mtrl.base_color, mtrl.metalness) / M_PI * get_smoke_lights(surface.pos, surface.shading_normal) / 6.0;
+	}
 	return radiance;
 }
 
