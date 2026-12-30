@@ -89,7 +89,7 @@
 			"place" : "car lamps",
 			"end" : "front",
 			"color" : [1.0, 0.93, 0.82],
-			"lumens" : 1500, // about 20000 candela at the brightest point
+			"lumens" : 4500, // about 60000 candela at the brightest point, as strong as a high beam. a real low beam has about 1500
 			"profile" : "low_beam.ies",
 			"glow" : 1,
 			"mirror_glow" : 3,
