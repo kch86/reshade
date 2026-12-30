@@ -91,6 +91,10 @@ namespace mtrldb
 		// for the red lamps of cars. how much brighter they are while the car brakes. 0 if they always stay the same
 		float brake_light = 0.0f;
 		float opacity = 1.0f; // 0 to 1, for rain and smoke. scales the opacity that it has in the game
+		// scales of the roughness while driving, on top of the pattern in the texture. menus and garages don't use them.
+		// the rain only changes a material if they differ
+		float dry_roughness = 1.0f;
+		float wet_roughness = 1.0f;
 		// the game draws fog with it that lightdb.json has a real version of. it's hidden while the fog of lightdb.json is on
 		bool is_fake_fog = false;
 		// how much of the light of an emissive material shines on the height fog of lightdb.json, relative to cast_light. without

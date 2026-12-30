@@ -68,6 +68,8 @@
 	// brake_light: for the emissive red lamps of cars, how much brighter they are while the car brakes. a lamp in the middle of the
 	//   car is off then, unless it's the third brake light and the car brakes. all lamps stay the same if this is missing
 	// opacity: 0 to 1, for rain. scales the opacity that it has in the game, lower is more transparent. 1 if this is missing
+	// dry_roughness, wet_roughness: 0 to 4, for standard. scales of the roughness on top of the pattern in the texture, while driving.
+	//   menus and garages don't use them. dry is 1 if it is missing, and wet is the same as dry
 	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog of lightdb.json is on
 	// height_fog: scales the light of an emissive material on the height fog of lightdb.json. it's relative to cast_light, and 1 if it is
 	//   missing. a material without cast_light doesn't shine on the fog if it is missing. 1 is as bright as it looks then
@@ -277,6 +279,21 @@
 				{ "texture" : 3233259108892567894 },
 			],
 			"type" : "smoke",
+		},
+		{
+			// these shaders add a mirror image of the city, with the alpha of the texture as its strength. that is also where our
+			// roughness comes from, so the puddles stay the smoothest parts, dry or wet. the game reflects the same in all weather.
+			// the floors of the menu and the garages have the same shaders
+			"name" : "road",
+			"match" : [
+				{ "ps" : 15515149745201750349 },
+				{ "ps" : 18145474154868874092 }, // in the headlights
+				{ "ps" : 5645844800935513746 }, // the same two with depth of field
+				{ "ps" : 10143179283154039210 },
+			],
+			"type" : "standard",
+			"dry_roughness" : 2,
+			"wet_roughness" : 0.4,
 		},
 		{
 			"name" : "rain",
