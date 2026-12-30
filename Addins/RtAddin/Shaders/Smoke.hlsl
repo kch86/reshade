@@ -1,5 +1,6 @@
 // the smoke uses the scene, lights and rays of the path tracer
 #include "Raytracing_inline.hlsl"
+#include "Color.h"
 
 // the smoke of the tires. the game draws it as a few dozen puffs, each a quad that faces the camera. they are blended over the final
 // image like in the game, because up to 19 of them cover a pixel, each with its own normal and depth, which a denoiser can't follow.
@@ -10,8 +11,11 @@
 #define SMOKE_SHADOW_RAYS 4
 // points on each emissive mesh
 #define SMOKE_MESH_SAMPLES 4
-// angle that each ray to the surfaces around the smoke stands for. their textures are blurred by it, or the light would flicker
-#define SMOKE_RAY_WIDTH 1.0
+// rays to the sky and the surfaces around the smoke, and how many lights get a shadow ray there
+#define SMOKE_BOUNCE_RAYS 16
+#define SMOKE_BOUNCE_SHADOW_RAYS 2
+// angle that each of them stands for. the textures are blurred by it, or the light would flicker
+#define SMOKE_RAY_WIDTH 0.9
 
 struct SmokeVertex
 {
@@ -51,8 +55,8 @@ float3 get_smoke_light(uint index, float3 pos, float3 normal)
 	return get_received_light(get_light_of_type(index, Light_Sun, 0.0, pos), normal);
 }
 
-// all lights that arrive at a point, with shadows. the normal is 0 for smoke
-float3 get_smoke_lights(float3 pos, float3 normal)
+// all lights that arrive at a point, with shadows. the normal is 0 for smoke. there can be up to SMOKE_SHADOW_RAYS shadow rays
+float3 get_smoke_lights(float3 pos, float3 normal, uint shadow_rays)
 {
 	float3 colors[SMOKE_SHADOW_RAYS];
 	float weights[SMOKE_SHADOW_RAYS];
@@ -105,7 +109,7 @@ float3 get_smoke_lights(float3 pos, float3 normal)
 	float3 visible = 0.0;
 	float total_weight = 0.0;
 	float visible_weight = 0.0;
-	for (uint s = 0; s < SMOKE_SHADOW_RAYS && weights[s] > 0.0; s++)
+	for (uint s = 0; s < shadow_rays && weights[s] > 0.0; s++)
 	{
 		const RtLight source = g_lights[lights[s]];
 		const float2 center = source.type == Light_Mesh || source.type == Light_Rect ? 0.5 : 0.0;
@@ -116,6 +120,8 @@ float3 get_smoke_lights(float3 pos, float3 normal)
 			visible_weight += weights[s];
 		}
 	}
+	for (uint s = shadow_rays; s < SMOKE_SHADOW_RAYS; s++)
+		others += colors[s];
 	if (total_weight > 0.0)
 		visible += others * visible_weight / total_weight;
 
@@ -125,24 +131,24 @@ float3 get_smoke_lights(float3 pos, float3 normal)
 // light that white smoke at this position sends to the camera. smoke sends the light evenly in all directions
 float3 get_smoke_radiance(float3 pos)
 {
-	float3 radiance = get_smoke_lights(pos, 0.0) / (4.0 * M_PI);
+	float3 radiance = get_smoke_lights(pos, 0.0, SMOKE_SHADOW_RAYS) / (4.0 * M_PI);
 
-	// what the smoke sees around it: the sky, or the light that the road, walls and cars reflect. these are three axes at right
-	// angles, so they are spread evenly
-	const float3 axes[] = { float3(0.8165, 0.0, 0.5774), float3(-0.4082, 0.7071, 0.5774), float3(-0.4082, -0.7071, 0.5774) };
-	for (uint d = 0; d < 6; d++)
+	// what the smoke sees around it: the sky, or the light that the road, walls and cars reflect. the directions are spread evenly
+	for (uint d = 0; d < SMOKE_BOUNCE_RAYS; d++)
 	{
 		RayDesc ray;
 		ray.TMin = 1e-5;
 		ray.TMax = g_constants.max_t;
 		ray.Origin = pos;
-		ray.Direction = d < 3 ? axes[d] : -axes[d - 3];
+		const float z = 1.0 - (2.0 * d + 1.0) / SMOKE_BOUNCE_RAYS;
+		const float azimuth = d * 2.3999632; // golden angle
+		ray.Direction = float3(sqrt(1.0 - z * z) * float2(cos(azimuth), sin(azimuth)), z);
 
 		// glass is not in this mask
 		const RayHit hit = trace_ray_closest_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest);
 		if (hit.hitT < 0.0)
 		{
-			radiance += get_sky(ray.Direction) / 6.0;
+			radiance += get_sky(ray.Direction) / SMOKE_BOUNCE_RAYS;
 			continue;
 		}
 
@@ -150,7 +156,7 @@ float3 get_smoke_radiance(float3 pos)
 		Material mtrl;
 		Surface surface;
 		fetchMaterialAndSurface(ray, hit, SMOKE_RAY_WIDTH, mtrl, surface);
-		radiance += diffuse_reflectance(mtrl.base_color, mtrl.metalness) / M_PI * get_smoke_lights(surface.pos, surface.shading_normal) / 6.0;
+		radiance += diffuse_reflectance(mtrl.base_color, mtrl.metalness) / M_PI * get_smoke_lights(surface.pos, surface.shading_normal, SMOKE_BOUNCE_SHADOW_RAYS) / SMOKE_BOUNCE_RAYS;
 	}
 	return radiance;
 }
@@ -209,6 +215,35 @@ SmokeVertex smoke_vs(uint id : SV_VertexID)
 	return result;
 }
 
+// the texture of a puff only has 32x32 texels, and a puff can cover half of the screen. bilinear filtering shows them as squares, so
+// this uses a cubic b-spline. it only needs 4 bilinear reads
+float4 sample_smoke_texture(Texture2D<float4> tex, float2 uv)
+{
+	if (tex.CalculateLevelOfDetail(g_texture_sampler, uv) > 0.5)
+		return tex.Sample(g_texture_sampler, uv);
+
+	float2 size;
+	tex.GetDimensions(size.x, size.y);
+	const float2 pos = uv * size - 0.5;
+	const float2 f = frac(pos);
+	const float2 base = floor(pos) + 0.5;
+
+	const float2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+	const float2 w1 = (4.0 - 3.0 * f * f * (2.0 - f)) / 6.0;
+	const float2 w3 = f * f * f / 6.0;
+	const float2 w2 = 1.0 - w0 - w1 - w3;
+	const float2 low_weight = w0 + w1;
+	const float2 high_weight = w2 + w3;
+	const float2 low = (base - 1.0 + w1 / low_weight) / size;
+	const float2 high = (base + 1.0 + w3 / high_weight) / size;
+
+	return
+		tex.SampleLevel(g_texture_sampler, low, 0.0) * low_weight.x * low_weight.y +
+		tex.SampleLevel(g_texture_sampler, float2(high.x, low.y), 0.0) * high_weight.x * low_weight.y +
+		tex.SampleLevel(g_texture_sampler, float2(low.x, high.y), 0.0) * low_weight.x * high_weight.y +
+		tex.SampleLevel(g_texture_sampler, high, 0.0) * high_weight.x * high_weight.y;
+}
+
 float4 smoke_ps(SmokeVertex input) : SV_Target
 {
 	// only what is in front of the surface
@@ -224,13 +259,15 @@ float4 smoke_ps(SmokeVertex input) : SV_Target
 	if (att.tex0.id != 0x7FFFFFFF)
 	{
 		Texture2D<float4> tex0 = ResourceDescriptorHeap[att.tex0.id];
-		tex = tex0.Sample(g_texture_sampler, input.uv);
+		tex = sample_smoke_texture(tex0, input.uv);
 	}
 
 	float3 albedo = tex.rgb * to_linear_from_srgb(data.diffuse.rgb) * pow(max(input.color.rgb, 0.0), 2.2);
 	albedo /= max(1.0, max(albedo.r, max(albedo.g, albedo.b)));
 
-	float3 radiance = input.light * albedo;
+	// the opacity in the texture is made for blending colors that are at most white. in the beam of a headlight the smoke is a hundred
+	// times brighter than that, and even its thinnest parts would be solid white. so it gets the brightness that it has on the screen
+	float3 radiance = tone_map_neutral(input.light * albedo);
 	if (instance_is_highlighted(data))
 		radiance += float3(1.0, 0.35, 0.0);
 
