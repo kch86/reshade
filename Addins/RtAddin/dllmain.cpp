@@ -7,6 +7,7 @@
 
 // std
 #include <assert.h>
+#include <cmath>
 #include <shared_mutex>
 #include <unordered_set>
 #include <vector>
@@ -46,6 +47,8 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "game_material.h"
 #include "game_material_table.h"
 #include "game_view.h"
+#include "game_weather.h"
+#include "rain_cover.h"
 #include "timing.h"
 #include "sample_gen.h"
 #include "profiling.h"
@@ -340,6 +343,10 @@ namespace
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	bool s_ui_sky_tint = true;
+	bool s_ui_game_wetness = true;
+	float s_ui_wetness = 0.0f; // instead of the one of the game
+	bool s_ui_force_rain = false;
+	bool s_ui_dry_under_roofs = true;
 	float s_ui_sky_brightness = 1.0f; // of the sky that the game draws, the color is for levels without one
 	float s_ui_max_t = 10000.0f; // buildings at the skyline of the city are up to 7000 away
 	int s_ui_drawCallBegin = 0;
@@ -431,6 +438,9 @@ namespace
 	Sky s_sky;
 	GameCamera s_game_camera;
 	game_car::Place s_player_car; // only valid if there is one
+	game_weather::Weather s_weather; // of the current frame
+	std::vector<rain_cover::Zone> s_covered_places; // of the level
+	std::unordered_map<uint64_t, std::vector<rain_cover::Run>> s_rain_runs; // by the contents of the mesh
 	bool s_has_player_car = false;
 	FpsCamera s_camera;
 	CameraKeyframes s_keyframes;
@@ -600,7 +610,63 @@ static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::Att
 }
 
 // sets everything that comes from the material db
-static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &key, Material &mtrl)
+static float get_wetness()
+{
+	if (!s_weather.is_driving)
+		return 0.0f;
+	return s_ui_game_wetness ? s_weather.wetness : s_ui_wetness;
+}
+
+static bool changes_in_rain(const mtrldb::DrawKey &key)
+{
+	const mtrldb::MaterialDef *material = mtrldb::find_material(key);
+	return material && material->type == Material_Standard && material->wet_roughness != material->dry_roughness;
+}
+
+// 3 vertices for each triangle, or empty if they can't be read
+static std::vector<rain_cover::Vec3> read_triangles(const BlasBuildDesc &desc, const StreamData::stream &pos, uint32_t index_stride)
+{
+	// the copies of the buffers are in upload heaps. reading those is slow, but it only happens once for each mesh
+	std::vector<uint32_t> indices(desc.ib.count);
+	void *ptr = nullptr;
+	if (indices.empty() || !s_d3d12device->map_buffer_region({ desc.ib.res }, desc.ib.offset, uint64_t(desc.ib.count) * index_stride, map_access::read_only, &ptr))
+		return {};
+	for (uint32_t i = 0; i < desc.ib.count; i++)
+		indices[i] = index_stride == 2 ? static_cast<const uint16_t *>(ptr)[i] : static_cast<const uint32_t *>(ptr)[i];
+	s_d3d12device->unmap_buffer_region({ desc.ib.res });
+
+	const uint64_t offset = uint64_t(desc.vb.offset) + pos.elem_offset;
+	const uint64_t used_size = uint64_t(*std::max_element(indices.begin(), indices.end())) * desc.vb.stride + sizeof(rain_cover::Vec3);
+	if (offset + used_size > pos.size_bytes || !s_d3d12device->map_buffer_region({ desc.vb.res }, offset, used_size, map_access::read_only, &ptr))
+		return {};
+	std::vector<rain_cover::Vec3> vertices(indices.size());
+	for (size_t i = 0; i < indices.size(); i++)
+		memcpy(&vertices[i], static_cast<const uint8_t *>(ptr) + size_t(indices[i]) * desc.vb.stride, sizeof(vertices[i]));
+	s_d3d12device->unmap_buffer_region({ desc.vb.res });
+	return vertices;
+}
+
+// null if the whole draw is equally wet, and in the open. the vertices of the roads are in the space of the world
+static const std::vector<rain_cover::Run> *find_rain_runs(const mtrldb::DrawKey &key, const BlasBuildDesc &desc, const StreamData::stream &pos, uint32_t index_stride)
+{
+	if (!s_ui_dry_under_roofs || s_covered_places.empty() || get_wetness() <= 0.0f || pos.fmt != format::r32g32b32_float || !changes_in_rain(key))
+		return nullptr;
+	// the buffers don't have all of their data yet
+	if (key.vb == 0 || key.ib == 0)
+		return nullptr;
+
+	const uint64_t id[] = { key.vb, key.ib, desc.vb.offset, desc.ib.offset, desc.ib.count };
+	const uint64_t hash = hash::hash(id, sizeof(id));
+	auto runs = s_rain_runs.find(hash);
+	if (runs == s_rain_runs.end())
+		runs = s_rain_runs.emplace(hash, rain_cover::split_mesh(s_covered_places, read_triangles(desc, pos, index_stride))).first;
+
+	const bool in_the_open = runs->second.empty() || (runs->second.size() == 1 && runs->second[0].sky_visibility == 1.0f);
+	return in_the_open ? nullptr : &runs->second;
+}
+
+// sky_visibility is how much of the rain gets there, 0 to 1
+static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &key, Material &mtrl, float sky_visibility = 1.0f)
 {
 	const mtrldb::MaterialDef *material = mtrldb::find_material(key);
 	if (!material)
@@ -651,6 +717,13 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	{
 		mtrl.roughness = *material->roughness;
 		mtrl.fixed_roughness = true;
+	}
+	// the floors of the menu and the garages have the same shaders as the roads, but no weather
+	if (material->type == Material_Standard && s_weather.is_driving)
+	{
+		// water fills the bumps of the surface
+		const float wetness = get_wetness() * sky_visibility;
+		mtrl.roughness *= std::lerp(material->dry_roughness, material->wet_roughness, wetness);
 	}
 	if (material->paint_coat_roughness > 0.0f && frame.has_mtrl_constants)
 	{
@@ -2258,7 +2331,39 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 
 	if (!s_ui_pause)
 	{
-		s_bvh_manager.on_geo_draw(draw_desc);
+		const std::vector<rain_cover::Run> *runs = dynamic_resource ? nullptr :
+			find_rain_runs(draw_key, desc, s_frame_state.stream_data.pos, s_frame_state.stream_data.index.stride);
+		if (runs)
+		{
+			// the parts under a roof stay dry, so they need their own material
+			for (const rain_cover::Run &run : *runs)
+			{
+				BlasBuildDesc run_blas = desc;
+				run_blas.ib.offset += run.first_index * s_frame_state.stream_data.index.stride;
+				run_blas.ib.count = run.index_count;
+				attachments[0] = get_attach_desc(s_frame_state.stream_data.index, run.index_count, first_index + run.first_index, false);
+				Material run_mtrl = s_frame_state.mtrl;
+				apply_material_db(s_frame_state, draw_key, run_mtrl, run.sky_visibility);
+
+				bvh_manager::DrawDesc run_desc = {
+					.d3d9device = draw_desc.d3d9device,
+					.cmd_list = draw_desc.cmd_list,
+					.cmd_queue = draw_desc.cmd_queue,
+					.blas_desc = run_blas,
+					.transform = draw_desc.transform,
+					.attachments = attachments,
+					.material = run_mtrl,
+					.draw_id = draw_desc.draw_id,
+					.dynamic = draw_desc.dynamic,
+					.is_static = draw_desc.is_static,
+				};
+				s_bvh_manager.on_geo_draw(run_desc);
+			}
+		}
+		else
+		{
+			s_bvh_manager.on_geo_draw(draw_desc);
+		}
 
 		// the positions of the vertices are needed to place the lights
 		if (s_frame_state.stream_data.pos.fmt == format::r32g32b32_float)
@@ -2309,6 +2414,14 @@ static void on_present(effect_runtime *runtime)
 	{
 		game_car::forget();
 		s_lights.clear_persistent_lights();
+	}
+	const bool was_driving = s_weather.is_driving;
+	s_weather = game_weather::get_weather();
+	if (s_weather.is_driving != was_driving)
+	{
+		// each race has its own list, which is loaded by the time that the driving starts
+		s_covered_places = s_weather.is_driving ? game_weather::read_covered_places() : std::vector<rain_cover::Zone>{};
+		s_rain_runs.clear();
 	}
 	update_keyframes(runtime);
 
@@ -3187,6 +3300,14 @@ static void draw_light_db(reshade::api::effect_runtime *)
 		// the old light would take seconds to fade out of the history
 		s_denoiser_has_history = false;
 	}
+	ImGui::Text("rain: %.2f, wetness: %.2f", s_weather.rain, s_weather.wetness);
+	ImGui::Text("covered places: %zu", s_covered_places.size());
+	ImGui::Checkbox("Dry Under Roofs", &s_ui_dry_under_roofs);
+	ImGui::Checkbox("Wetness Of The Game", &s_ui_game_wetness);
+	if (!s_ui_game_wetness)
+		ImGui::SliderFloat("Wetness", &s_ui_wetness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	if (ImGui::Checkbox("Force Rain", &s_ui_force_rain))
+		game_weather::force_rain(s_ui_force_rain);
 	ImGui::Text("level: %s", lightdb::get_level().c_str());
 	for (const RtLight &light : s_lights.get_lights())
 	{
