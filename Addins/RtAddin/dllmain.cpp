@@ -642,7 +642,7 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
 	mtrl.cast_light = material->cast_light;
 	mtrl.is_fake_fog = material->is_fake_fog;
-	if (material->type == Material_Rain)
+	if (material->type == Material_Rain || material->type == Material_Smoke)
 		mtrl.diffuse = XMVectorSetW(mtrl.diffuse, XMVectorGetW(mtrl.diffuse) * material->opacity);
 	if (material->roughness)
 	{
@@ -2880,7 +2880,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		}
 	};
 
-	auto dispatch = [&](pipeline pass)
+	auto dispatch = [&](pipeline pass, uint32_t group_size = 8)
 	{
 		s_d3d12cmdlist->bind_pipeline_layout(pipeline_stage::compute_shader, s_pipeline_layout);
 		s_d3d12cmdlist->bind_pipeline(pipeline_stage::compute_shader, pass);
@@ -2893,8 +2893,8 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 
 		s_d3d12cmdlist->push_constants(shader_stage::compute, s_pipeline_layout, param_index, 0, sizeof(RtConstants) / sizeof(int), &cb);
 
-		const uint32_t groupX = (width + 7) / 8;
-		const uint32_t groupY = (height + 7) / 8;
+		const uint32_t groupX = (width + group_size - 1) / group_size;
+		const uint32_t groupY = (height + group_size - 1) / group_size;
 		s_d3d12cmdlist->dispatch(groupX, groupY, 1);
 	};
 
@@ -2912,7 +2912,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		const resource written[] = { s_output.handle(), s_trace_outputs[TraceOutput_HitDistance].handle() };
 		const resource_usage uav_state[] = { resource_usage::unordered_access, resource_usage::unordered_access };
 		s_d3d12cmdlist->barrier(ARRAYSIZE(written), written, uav_state, uav_state);
-		dispatch(s_smoke_pipeline);
+		dispatch(s_smoke_pipeline, 16); // the size of its tiles
 		s_d3d12cmdlist->barrier(s_output.handle(), resource_usage::unordered_access, resource_usage::unordered_access);
 	}
 	timing::stop_timer(s_d3d12cmdlist, s_smoke_timer);

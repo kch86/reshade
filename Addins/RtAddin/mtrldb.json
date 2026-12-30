@@ -269,6 +269,7 @@
 				{ "texture" : 3233259108892567894 },
 			],
 			"type" : "smoke",
+			"opacity" : 0.5, // for the same reason as the rain below
 		},
 		{
 			"name" : "rain",
