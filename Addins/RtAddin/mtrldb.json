@@ -284,7 +284,7 @@
 				{ "ps" : 10143179283154039210 },
 			],
 			"type" : "standard",
-			"dry_roughness" : 1.5,
+			"dry_roughness" : 2,
 			"wet_roughness" : 0.4,
 		},
 		{
