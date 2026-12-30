@@ -410,6 +410,16 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 		GeometryState &geostate = m_geo_state[index];
 		geostate.last_visible = m_frame_id;
 
+		// the game puts a different number of puffs, sparks or drops into the same buffer each time
+		if (desc.dynamic)
+		{
+			const BlasBuildDesc &old = m_geometry[index];
+			geostate.needs_rebuild |=
+				old.vb.count != desc.blas_desc.vb.count || old.vb.offset != desc.blas_desc.vb.offset ||
+				old.ib.count != desc.blas_desc.ib.count || old.ib.offset != desc.blas_desc.ib.offset;
+			m_geometry[index] = desc.blas_desc;
+		}
+
 		//update the attachments in case they've changed
 		Attachment &attachment = m_attachments[index];
 		if (attachment_is_dirty(attachment, desc.attachments) && instanceIndex == 0)

@@ -138,23 +138,34 @@ namespace
 		}
 	};
 
-	// wrapper for updatable buffers
-	// if a map_discard comes along, then we create a 2nd resource to ping pong with
+	// wrapper for updatable buffers. the game can fill the same one several times in a frame and draw it each time, like the rain, smoke
+	// and sparks. the gpu only reads them at the end of the frame, so once a map_discard comes along, each new content gets its own copy
 	struct DynamicResource
 	{
-		scopedresource res[2];
-		scopedresourceview view[2];
+		// copies that the last frames used can still be read by the gpu
+		static constexpr uint32_t FramesInFlight = 4;
+		static constexpr size_t MaxCopies = 32;
+
+		struct Copy
+		{
+			scopedresource res;
+			scopedresourceview view;
+			uint32_t last_used = 0; // frame in which the next copy replaced it
+			bool was_used = false;
+		};
+
+		std::vector<Copy> copies; // a ring, so the one after the current one is the oldest
 		resource_desc desc;
 		resource_view_desc view_desc;
-		device *dev;
-		uint32_t map_index = 0;
+		device *dev = nullptr;
+		size_t current = 0;
+		bool is_dynamic = false;
 
 		DynamicResource() = default;
 
 		DynamicResource(device* _dev, resource _res, const resource_desc& _desc, resource_view _view, const resource_view_desc& _view_desc)
 		{
-			res[0] = std::move(scopedresource(_dev, _res));
-			view[0] = std::move(scopedresourceview(_dev, _view));
+			copies.push_back({ .res = scopedresource(_dev, _res), .view = scopedresourceview(_dev, _view) });
 			desc = _desc;
 			view_desc = _view_desc;
 			dev = _dev;
@@ -164,73 +175,56 @@ namespace
 		{
 			// only supported by buffers
 			assert(desc.type == resource_type::buffer);
-			if (res[1].handle().handle == 0)
-			{
-				resource d3d12res;
-				dev->create_resource(
-					desc,
-					nullptr, resource_usage::cpu_access, &d3d12res);
-
-				res[1] = std::move(scopedresource(dev, d3d12res));
-
-				resource_view srv{};
-				dev->create_resource_view(d3d12res, resource_usage::shader_resource, view_desc, &srv);
-
-				view[1] = std::move(scopedresourceview(dev, srv));
-			}
+			is_dynamic = true;
 		}
 
-		resource get_map_resource()
+		// the copy that an update writes to. it is the current one from then on
+		resource get_map_resource(uint32_t frame, bool new_content)
 		{
-			if (res[1].handle().handle)
+			if (is_dynamic && new_content)
 			{
-				uint32_t index = map_index & 1;
-				assert(index == 0 || index == 1);
-				map_index++;
-				return res[index].handle();
+				copies[current].last_used = frame;
+				copies[current].was_used = true;
+
+				size_t next = (current + 1) % copies.size();
+				const bool in_use = copies[next].was_used && frame - copies[next].last_used < FramesInFlight;
+				if (in_use && copies.size() < MaxCopies)
+				{
+					resource d3d12res;
+					ThrowIfFailed(dev->create_resource(desc, nullptr, resource_usage::cpu_access, &d3d12res));
+
+					resource_view srv{};
+					ThrowIfFailed(dev->create_resource_view(d3d12res, resource_usage::shader_resource, view_desc, &srv));
+
+					next = current + 1;
+					copies.insert(copies.begin() + next, Copy{ .res = scopedresource(dev, d3d12res), .view = scopedresourceview(dev, srv) });
+				}
+				current = next;
 			}
 
-			return res[0].handle();
+			return copies[current].res.handle();
 		}
 
 		resource handle()
 		{
-			if (res[1].handle().handle)
-			{
-				uint32_t index = map_index & 1;
-				assert(index == 0 || index == 1);
-				return res[1-index].handle();
-			}
-
-			return res[0].handle();
+			return copies.empty() ? resource{} : copies[current].res.handle();
 		}
 
 		resource_view srv()
 		{
-			if (view[1].handle().handle)
-			{
-				uint32_t index = map_index & 1;
-				assert(index == 0 || index == 1);
-				return view[1 - index].handle();
-			}
-
-			return view[0].handle();
+			return copies.empty() ? resource_view{} : copies[current].view.handle();
 		}
 
 		void destroy(bvh_manager& bvh)
 		{
-			if (res[0].handle().handle)
+			for (Copy &copy : copies)
 			{
-				bvh.on_resource_destroy(view[0].handle());
-				res[0].free();
-				view[0].free();
+				bvh.on_resource_destroy(copy.view.handle());
+				copy.res.free();
+				copy.view.free();
 			}
-			if (res[1].handle().handle)
-			{
-				bvh.on_resource_destroy(view[1].handle());
-				res[1].free();
-				view[1].free();
-			}
+			copies.clear();
+			current = 0;
 		}
 	};
 
@@ -1472,7 +1466,9 @@ map_range on_unmap_buffer_region(device *device, resource handle)
 
 			auto iter = s_shadow_resources.find(handle.handle);
 			assert(iter != s_shadow_resources.end());
-			resource d3d12res = iter->second.get_map_resource();
+			// the other maps add to what's already in the buffer, so they have to stay in the same copy
+			const bool new_content = region.buffer.flags == map_access::write_discard || region.buffer.size == desc.buffer.size;
+			resource d3d12res = iter->second.get_map_resource(s_frame_id, new_content);
 
 			void *ptr;
 			s_d3d12device->map_buffer_region(d3d12res, region.buffer.offset, region.buffer.size, map_access::write_only, &ptr);
