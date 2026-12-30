@@ -261,9 +261,9 @@
 				{ "texture" : 7446880098628053559 }, // the ford focus uses other constants for most of its lamps
 			],
 			"type" : "emissive",
-			"emission" : 3,
-			"cast_light" : 60,
-			"brake_light" : 1.9, // looks about a third brighter in the game, which blends its glow after the gamma curve
+			"emission" : 1.5,
+			"cast_light" : 120,
+			"brake_light" : 4, // about as in real cars. the game only makes its glow a third brighter
 		},
 		{
 			"name" : "rain",
