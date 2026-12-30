@@ -295,7 +295,7 @@ namespace
 	pipeline s_blit_pipeline;
 
 	scopedresource s_output;
-	scopedresourceview s_output_uav, s_output_srv;
+	scopedresourceview s_output_uav, s_output_srv, s_output_rtv;
 
 	// textures for the path tracer outputs, bound from u1 in this order. they only exist while something needs them
 	constexpr format s_trace_output_formats[] = {
@@ -709,6 +709,51 @@ static pipeline load_compute_pipeline(pipeline_layout layout, const char *file_n
 	return result;
 }
 
+// see Smoke.hlsl. blends over the image like the game does
+static pipeline load_smoke_pipeline(pipeline_layout layout)
+{
+	std::ifstream vs_file("Shaders/Smoke_vs.cso", std::ios::binary);
+	const std::vector<char> vs_code((std::istreambuf_iterator<char>(vs_file)), std::istreambuf_iterator<char>());
+	std::ifstream ps_file("Shaders/Smoke_ps.cso", std::ios::binary);
+	const std::vector<char> ps_code((std::istreambuf_iterator<char>(ps_file)), std::istreambuf_iterator<char>());
+
+	shader_desc vs_desc = {
+		.code = vs_code.data(),
+		.code_size = vs_code.size(),
+	};
+	shader_desc ps_desc = {
+		.code = ps_code.data(),
+		.code_size = ps_code.size(),
+	};
+	format fmt = format::r16g16b16a16_float;
+	rasterizer_desc raster = {
+		.cull_mode = cull_mode::none,
+	};
+	depth_stencil_desc ds = {
+		.depth_enable = false
+	};
+	blend_desc blend = {};
+	blend.blend_enable[0] = true;
+	blend.source_color_blend_factor[0] = blend_factor::source_alpha;
+	blend.dest_color_blend_factor[0] = blend_factor::one_minus_source_alpha;
+	// keep the alpha of the image
+	blend.source_alpha_blend_factor[0] = blend_factor::zero;
+	blend.dest_alpha_blend_factor[0] = blend_factor::one;
+
+	const pipeline_subobject objects[] = {
+		{ pipeline_subobject_type::vertex_shader, 1, &vs_desc },
+		{ pipeline_subobject_type::pixel_shader, 1, &ps_desc },
+		{ pipeline_subobject_type::render_target_formats, 1, &fmt },
+		{ pipeline_subobject_type::rasterizer_state, 1, &raster },
+		{ pipeline_subobject_type::depth_stencil_state, 1, &ds },
+		{ pipeline_subobject_type::blend_state, 1, &blend },
+	};
+
+	pipeline result;
+	ThrowIfFailed(s_d3d12device->create_pipeline(layout, ARRAYSIZE(objects), objects, &result));
+	return result;
+}
+
 static void load_rt_pipeline()
 {
 #if INCLUDE_RT_SHADERS == 0
@@ -763,7 +808,7 @@ static void load_rt_pipeline()
 	ThrowIfFailed(s_d3d12device->create_pipeline(_layout, ARRAYSIZE(objects), objects, &_pipeline));
 	const pipeline rain_pipeline = load_compute_pipeline(_layout, "Shaders/Rain.cso");
 	const pipeline glow_pipeline = load_compute_pipeline(_layout, "Shaders/Glow.cso");
-	const pipeline smoke_pipeline = load_compute_pipeline(_layout, "Shaders/Smoke.cso");
+	const pipeline smoke_pipeline = load_smoke_pipeline(_layout);
 
 	if (s_pipeline_layout.handle)
 	{
@@ -2487,9 +2532,10 @@ bool create_trace_resources(uint32_t width, uint32_t height, resource_desc src_d
 			s_output.free();
 			s_output_srv.free();
 			s_output_uav.free();
+			s_output_rtv.free();
 
 			resource_desc desc = src_desc;
-			desc.usage = resource_usage::unordered_access | resource_usage::shader_resource;
+			desc.usage = resource_usage::unordered_access | resource_usage::shader_resource | resource_usage::render_target;
 			desc.heap = memory_heap::gpu_only;
 			desc.texture.format = format::r16g16b16a16_float;
 
@@ -2499,12 +2545,14 @@ bool create_trace_resources(uint32_t width, uint32_t height, resource_desc src_d
 
 			resource_view_desc view_desc(desc.texture.format);
 
-			resource_view srv, uav;
+			resource_view srv, uav, rtv;
 			s_d3d12device->create_resource_view(res, resource_usage::unordered_access, view_desc, &uav);
 			s_d3d12device->create_resource_view(res, resource_usage::shader_resource, view_desc, &srv);
+			s_d3d12device->create_resource_view(res, resource_usage::render_target, view_desc, &rtv);
 
 			s_output_srv = scopedresourceview(s_d3d12device, srv);
 			s_output_uav = scopedresourceview(s_d3d12device, uav);
+			s_output_rtv = scopedresourceview(s_d3d12device, rtv);
 		}
 
 		// create_trace_outputs makes new ones with the right size
@@ -2556,7 +2604,7 @@ static bool should_draw_glow()
 static bool should_draw_smoke()
 {
 	const Denoiser *denoiser = get_active_denoiser();
-	return s_bvh_manager.has_smoke() && s_ui_show_debug == DebugView_None && !(denoiser && denoiser->shows_debug_view());
+	return !s_bvh_manager.get_smoke_draws().empty() && s_ui_show_debug == DebugView_None && !(denoiser && denoiser->shows_debug_view());
 }
 
 // TraceOutputs that have to be written this frame, one bit each
@@ -2880,7 +2928,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		}
 	};
 
-	auto dispatch = [&](pipeline pass, uint32_t group_size = 8)
+	auto dispatch = [&](pipeline pass)
 	{
 		s_d3d12cmdlist->bind_pipeline_layout(pipeline_stage::compute_shader, s_pipeline_layout);
 		s_d3d12cmdlist->bind_pipeline(pipeline_stage::compute_shader, pass);
@@ -2893,9 +2941,42 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 
 		s_d3d12cmdlist->push_constants(shader_stage::compute, s_pipeline_layout, param_index, 0, sizeof(RtConstants) / sizeof(int), &cb);
 
-		const uint32_t groupX = (width + group_size - 1) / group_size;
-		const uint32_t groupY = (height + group_size - 1) / group_size;
+		const uint32_t groupX = (width + 7) / 8;
+		const uint32_t groupY = (height + 7) / 8;
 		s_d3d12cmdlist->dispatch(groupX, groupY, 1);
+	};
+
+	auto draw_smoke = [&]()
+	{
+		render_pass_render_target_desc rt_desc = {
+			.view = s_output_rtv.handle(),
+		};
+		s_d3d12cmdlist->begin_render_pass(1, &rt_desc, nullptr);
+		const viewport viewport = { 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f };
+		s_d3d12cmdlist->bind_viewports(0, 1, &viewport);
+		const rect scissor_rect = { 0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height) };
+		s_d3d12cmdlist->bind_scissor_rects(0, 1, &scissor_rect);
+
+		s_d3d12cmdlist->bind_pipeline_layout(pipeline_stage::all_graphics, s_pipeline_layout);
+		s_d3d12cmdlist->bind_pipeline(pipeline_stage::all_graphics, s_smoke_pipeline);
+		uint32_t param_index = 0;
+		for (param_index = 0; param_index < ARRAYSIZE(updates); param_index++)
+		{
+			if (((uint64_t *)updates[param_index].descriptors)[0] != 0)
+				s_d3d12cmdlist->push_descriptors(shader_stage::all_graphics, s_pipeline_layout, param_index, updates[param_index]);
+		}
+
+		// the root signature has no space for more constants, and the smoke doesn't use the light tiles
+		RtConstants smoke_cb = cb;
+		smoke_cb.prevViewProj = get_active_viewproj();
+		for (const bvh_manager::SmokeDraw &draw : s_bvh_manager.get_smoke_draws())
+		{
+			static_assert(sizeof(smoke_cb.pad) == sizeof(draw.instance_id));
+			memcpy(&smoke_cb.pad, &draw.instance_id, sizeof(smoke_cb.pad));
+			s_d3d12cmdlist->push_constants(shader_stage::all_graphics, s_pipeline_layout, param_index, 0, sizeof(smoke_cb) / sizeof(int), &smoke_cb);
+			s_d3d12cmdlist->draw(draw.index_count, 1, 0, 0); // the shader reads the indices
+		}
+		s_d3d12cmdlist->end_render_pass();
 	};
 
 	timing::start_timer(s_d3d12cmdlist, s_rt_timer);
@@ -2911,9 +2992,10 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	{
 		const resource written[] = { s_output.handle(), s_trace_outputs[TraceOutput_HitDistance].handle() };
 		const resource_usage uav_state[] = { resource_usage::unordered_access, resource_usage::unordered_access };
-		s_d3d12cmdlist->barrier(ARRAYSIZE(written), written, uav_state, uav_state);
-		dispatch(s_smoke_pipeline, 16); // the size of its tiles
-		s_d3d12cmdlist->barrier(s_output.handle(), resource_usage::unordered_access, resource_usage::unordered_access);
+		const resource_usage draw_state[] = { resource_usage::render_target, resource_usage::unordered_access };
+		s_d3d12cmdlist->barrier(ARRAYSIZE(written), written, uav_state, draw_state);
+		draw_smoke();
+		s_d3d12cmdlist->barrier(s_output.handle(), resource_usage::render_target, resource_usage::unordered_access);
 	}
 	timing::stop_timer(s_d3d12cmdlist, s_smoke_timer);
 

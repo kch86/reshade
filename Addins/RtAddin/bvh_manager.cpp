@@ -4,6 +4,7 @@
 #include "camera.h"
 
 #include <reshade.hpp>
+#include <algorithm>
 #include "hash.h"
 #include "profiling.h"
 
@@ -579,7 +580,7 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list
 		m_mesh_lights.clear();
 		m_has_rain = false;
 		m_has_glow = false;
-		m_has_smoke = false;
+		m_smoke_draws.clear();
 
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
@@ -670,9 +671,10 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list
 				instance.instance_mask = is_rain ? InstanceMask_rain : is_smoke ? InstanceMask_smoke : get_instance_mask(blas_desc);
 				m_has_rain |= is_rain;
 				m_has_glow |= is_additive;
-				m_has_smoke |= is_smoke;
 
 				instance.instance_id = totalInstanceCount;
+				if (is_smoke)
+					m_smoke_draws.push_back({ instance.instance_id, static_cast<uint32_t>(blas_desc.ib.count), instanceData.draw_id });
 				totalInstanceCount++;
 
 				(is_additive || is_smoke ? glow_instances : instances).push_back(instance);
@@ -715,6 +717,8 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list
 				m_instance_draws_flat.push_back(instanceData.draw_id);
 			}
 		}
+
+		std::sort(m_smoke_draws.begin(), m_smoke_draws.end(), [](const SmokeDraw &a, const SmokeDraw &b) { return a.draw_id < b.draw_id; });
 
 		m_instances_flat = std::move(instances);
 		m_glow_instances_flat = std::move(glow_instances);
