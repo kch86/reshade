@@ -17,6 +17,7 @@ namespace game_weather
 		constexpr uintptr_t PlayerView = 0x832de0 + 0x70; // view of the first player, see game_view.cpp
 		constexpr uintptr_t GameState = 0x8654a4;
 		constexpr uintptr_t ForceRain = 0x8a1d38;
+		constexpr uintptr_t TrackZones = 0x88f298 + 0x438; // size in bytes, then the pointer to the zones, see 0x5d9b30
 
 		constexpr uint32_t GameState_driving = 6;
 
@@ -68,6 +69,36 @@ namespace game_weather
 		weather.rain = std::min(std::max(0.0f, weather.rain), 1.0f);
 		weather.wetness = std::min(std::max(0.0f, weather.wetness), 1.0f);
 		return weather;
+	}
+
+	std::vector<rain_cover::Zone> read_covered_places()
+	{
+		if (!is_known_exe())
+			return {};
+
+		struct
+		{
+			uint32_t size;
+			uint32_t data;
+		} list;
+		static_assert(sizeof(list) == 8);
+		memcpy(&list, reinterpret_cast<const void *>(TrackZones), sizeof(list));
+
+		constexpr uint32_t MaxSize = 4 * 1024 * 1024; // 70 kB in the city
+		if (list.data == 0 || list.size == 0 || list.size > MaxSize)
+			return {};
+
+		// fails instead of crashing if the game has freed it
+		std::vector<uint8_t> data(list.size);
+		SIZE_T read_size = 0;
+		std::vector<rain_cover::Zone> zones;
+		if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(uintptr_t(list.data)), data.data(), data.size(), &read_size) ||
+			read_size != data.size() || !rain_cover::read_zones(data.data(), data.size(), zones))
+		{
+			reshade::log_message(2, "game weather: can't read the covered places, roads in tunnels get wet too");
+			return {};
+		}
+		return zones;
 	}
 
 	void force_rain(bool force)

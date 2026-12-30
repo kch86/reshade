@@ -1,5 +1,9 @@
 #pragma once
 
+#include "rain_cover.h"
+
+#include <vector>
+
 // reads the rain from the memory of the game. the city has showers that start and stop by themselves
 namespace game_weather
 {
@@ -14,6 +18,9 @@ namespace game_weather
 
 	// dry if the player isn't driving, or if the exe is another version and the addresses are unknown
 	Weather get_weather();
+
+	// the places under tunnels and bridges of the level that the player drives in. empty if there are none or if they can't be read
+	std::vector<rain_cover::Zone> read_covered_places();
 
 	// to test the rain without waiting for it. uses a debug switch of the game
 	void force_rain(bool force);

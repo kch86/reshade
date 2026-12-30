@@ -296,6 +296,9 @@
     <ClInclude Include="game_weather.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="rain_cover.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="level_detection.h">
       <Filter>Header Files</Filter>
     </ClInclude>

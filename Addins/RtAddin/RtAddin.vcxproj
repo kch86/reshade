@@ -272,6 +272,7 @@
     <ClInclude Include="level_detection.h" />
     <ClInclude Include="game_car.h" />
     <ClInclude Include="game_weather.h" />
+    <ClInclude Include="rain_cover.h" />
     <ClInclude Include="camera_keyframes.h" />
     <ClInclude Include="lightdb.h" />
     <ClInclude Include="light_tiles.h" />
