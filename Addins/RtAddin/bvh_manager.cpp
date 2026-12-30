@@ -371,7 +371,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 	if (result == m_geometry.end())
 	{
 		PROFILE_SCOPE("new_geo");
-		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, true, m_blas_pool, m_scratch_buffer));
+		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, !desc.is_animated, desc.is_animated, m_blas_pool, m_scratch_buffer));
 
 		//keep track of instance visible as well. drawing non-visible instances can result in artifacts
 		assert(instanceIndex == 0);
@@ -390,9 +390,10 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			.last_rebuild = m_frame_id,
 			.needs_rebuild = false,
 			.dynamic = !desc.is_static,
-			.compaction_id = m_next_compaction_id
+			.compaction_id = desc.is_animated ? 0 : m_next_compaction_id
 		});
-		m_compaction_queue.push_back(m_next_compaction_id++);
+		if (!desc.is_animated)
+			m_compaction_queue.push_back(m_next_compaction_id++);
 
 		//TODO: add attachments to instance data
 		Attachment gpuattach = build_attachment(desc.cmd_list, desc.attachments);
@@ -421,7 +422,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 		if (geostate.needs_rebuild)
 		{
 			m_blas_pool.free(m_bvhs[index]);
-			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, m_blas_pool, m_scratch_buffer);
+			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, desc.is_animated, m_blas_pool, m_scratch_buffer);
 			geostate.compaction_id = 0; // it changes, so it isn't static
 			geostate.needs_rebuild = false;
 			geostate.last_rebuild = m_frame_id;

@@ -136,6 +136,7 @@ reshade::api::buffer_range buildBlas(reshade::api::device* d3d9On12Device,
 				   reshade::api::command_queue* cmdqueue,
 				   const BlasBuildDesc& desc,
 				   bool allow_compaction,
+				   bool prefer_fast_build,
 				   BlasPool &pool,
 				   ScratchBuffer &scratch_buffer);
 

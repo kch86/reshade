@@ -305,6 +305,7 @@ buffer_range buildBlas(device* device9,
 				   command_queue *cmdqueue,
 				   const BlasBuildDesc &desc,
 				   bool allow_compaction,
+				   bool prefer_fast_build,
 				   BlasPool &pool,
 				   ScratchBuffer &scratch_buffer)
 {
@@ -340,7 +341,7 @@ buffer_range buildBlas(device* device9,
 	// Get the size requirements for the scratch and AS buffers
 	rt_build_acceleration_structure_inputs inputs = {};
 	inputs.descs_layout = rt_elements_layout::array;
-	inputs.flags = rt_acceleration_structure_build_flags::prefer_fast_trace;
+	inputs.flags = prefer_fast_build ? rt_acceleration_structure_build_flags::prefer_fast_build : rt_acceleration_structure_build_flags::prefer_fast_trace;
 	if (allow_compaction)
 		inputs.flags |= rt_acceleration_structure_build_flags::allow_compaction;
 	inputs.desc_count = 1;

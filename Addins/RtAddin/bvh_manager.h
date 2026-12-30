@@ -75,6 +75,7 @@ public:
 		uint32_t draw_id = 0; // see MaterialEditor
 		bool dynamic = false;
 		bool is_static = false;
+		bool is_animated = false; // the vertices change in most frames
 	};
 public:
 	bvh_manager() = default;
