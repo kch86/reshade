@@ -280,7 +280,7 @@ namespace
 	std::unordered_map<uint64_t, MapRegion> s_mapped_resources;
 	std::unordered_set<uint64_t> s_dynamic_resources;
 	std::unordered_map<uint64_t, StreamInfo> s_inputLayoutPipelines;
-	scopedresource s_tlas;
+	bvh_manager::Tlas s_tlas;
 	resource_view s_attachments_srv;
 	resource_view s_instance_data_srv;
 	scopedresource s_samples_buffer;
@@ -288,6 +288,7 @@ namespace
 	pipeline_layout s_pipeline_layout;
 	pipeline s_pipeline;
 	pipeline s_rain_pipeline;
+	pipeline s_glow_pipeline;
 
 	pipeline_layout s_blit_layout;
 	pipeline s_blit_pipeline;
@@ -445,6 +446,7 @@ namespace
 	uint32_t s_denoiser_timer = 0;
 	uint32_t s_fog_timer = 0;
 	uint32_t s_rain_timer = 0;
+	uint32_t s_glow_timer = 0;
 
 	bool s_d3d_debug_enabled = false;
 }
@@ -756,7 +758,7 @@ static void load_rt_pipeline()
 
 	pipeline_layout_param params[] = {
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::sampler}),
-			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
+			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 0, .count = 2, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .dx_register_space = 1, .count = 10, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view}),
 			pipeline_layout_param(descriptor_range{.binding = 0, .count = 2 + TraceOutput_Count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view}),
 			pipeline_layout_param(constant_range{.binding = 0, .count = sizeof(RtConstants) / sizeof(int), .visibility = shader_stage::compute}),
@@ -767,17 +769,20 @@ static void load_rt_pipeline()
 	ThrowIfFailed(s_d3d12device->create_pipeline_layout(ARRAYSIZE(params), params, &_layout));
 	ThrowIfFailed(s_d3d12device->create_pipeline(_layout, ARRAYSIZE(objects), objects, &_pipeline));
 	const pipeline rain_pipeline = load_compute_pipeline(_layout, "Shaders/Rain.cso");
+	const pipeline glow_pipeline = load_compute_pipeline(_layout, "Shaders/Glow.cso");
 
 	if (s_pipeline_layout.handle)
 	{
 		s_d3d12device->destroy_pipeline_layout(s_pipeline_layout);
 		s_d3d12device->destroy_pipeline(s_pipeline);
 		s_d3d12device->destroy_pipeline(s_rain_pipeline);
+		s_d3d12device->destroy_pipeline(s_glow_pipeline);
 	}
 
 	s_pipeline_layout = _layout;
 	s_pipeline = _pipeline;
 	s_rain_pipeline = rain_pipeline;
+	s_glow_pipeline = glow_pipeline;
 
 	for (Denoiser *denoiser : s_denoisers)
 	{
@@ -916,6 +921,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_denoiser_timer = timing::alloc_timer_handle();
 			s_fog_timer = timing::alloc_timer_handle();
 			s_rain_timer = timing::alloc_timer_handle();
+			s_glow_timer = timing::alloc_timer_handle();
 		}
 	}
 }
@@ -2346,7 +2352,8 @@ static bool should_draw_fog();
 
 static void update_rt()
 {
-	s_tlas.free();
+	s_tlas.scene.free();
+	s_tlas.glow.free();
 
 	s_bvh_manager.enable_mesh_lights(s_ui_local_lights && s_ui_local_light_brightness > 0.0f);
 	s_bvh_manager.hide_fake_fog(should_draw_fog());
@@ -2418,7 +2425,7 @@ static void update_keyframes(effect_runtime *runtime)
 {
 	s_keyframes.set_level(lightdb::get_level());
 
-	const uint32_t instance_count = static_cast<uint32_t>(s_bvh_manager.get_instances().size());
+	const uint32_t instance_count = s_bvh_manager.get_instance_count();
 	const bool was_replaying = s_keyframes.is_replaying();
 
 	CameraKeyframes::Stats stats;
@@ -2544,14 +2551,21 @@ static bool should_draw_rain()
 	return s_bvh_manager.has_rain() && s_ui_show_debug == DebugView_None && !(denoiser && denoiser->shows_debug_view());
 }
 
+// sparks and light flares are added to the final image, see Glow.hlsl. the debug views don't show them
+static bool should_draw_glow()
+{
+	const Denoiser *denoiser = get_active_denoiser();
+	return s_tlas.glow.handle().handle != 0 && s_ui_show_debug == DebugView_None && !(denoiser && denoiser->shows_debug_view());
+}
+
 // TraceOutputs that have to be written this frame, one bit each
 static uint32_t get_trace_output_mask()
 {
 	const Denoiser *denoiser = get_active_denoiser();
 	uint32_t mask = denoiser ? denoiser->required_outputs() : 0;
 
-	// only the fog and rain in front of the surface are visible
-	if (should_draw_fog() || should_draw_rain())
+	// only the glow, fog and rain in front of the surface are visible
+	if (should_draw_glow() || should_draw_fog() || should_draw_rain())
 		mask |= 1u << TraceOutput_HitDistance;
 
 	if (s_ui_write_all_outputs)
@@ -2737,16 +2751,20 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	const uint32_t output_mask = get_trace_output_mask();
 	create_trace_outputs(output_mask, src_desc);
 
-	resource_view tlas_srv;
-	{
-		resource_view_desc tlas_srv_desc;
-		tlas_srv_desc.type = resource_view_type::acceleration_structure;
-		tlas_srv_desc.acceleration_structure.offset = 0;
-		tlas_srv_desc.acceleration_structure.resource = s_tlas.handle();
+	const auto create_tlas_view = [](resource tlas) {
+		resource_view_desc desc;
+		desc.type = resource_view_type::acceleration_structure;
+		desc.acceleration_structure.offset = 0;
+		desc.acceleration_structure.resource = tlas;
 
-		s_d3d12device->create_resource_view(s_tlas.handle(), resource_usage::acceleration_structure, tlas_srv_desc, &tlas_srv);
-		scopedresourceview scoped_tlas_view(s_d3d12device, tlas_srv);
-	}
+		resource_view srv;
+		s_d3d12device->create_resource_view(tlas, resource_usage::acceleration_structure, desc, &srv);
+		scopedresourceview scoped_view(s_d3d12device, srv);
+		return srv;
+	};
+	const resource_view tlas_srv = create_tlas_view(s_tlas.scene.handle());
+	// the second one always needs a valid view
+	const resource_view tlas_srvs[] = { tlas_srv, s_tlas.glow.handle().handle != 0 ? create_tlas_view(s_tlas.glow.handle()) : tlas_srv };
 	resource_view spec_srv;
 	{
 		DynamicResource &res = s_shadow_resources[s_spec_cube_resource.handle];
@@ -2877,9 +2895,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 			.descriptors = samplers, // bind sampler
 		},
 		{
-			.count = 1,
+			.count = ARRAYSIZE(tlas_srvs),
 			.type = descriptor_type::acceleration_structure,
-			.descriptors = &tlas_srv, // bind tlas srv
+			.descriptors = tlas_srvs, // bind tlas srvs
 		},
 		{
 			.count = ARRAYSIZE(srvs),
@@ -2917,6 +2935,19 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	s_light_tiles.end_frame(s_d3d12cmdlist, get_active_viewproj());
 
 	run_denoiser(width, height);
+
+	// always time this too. it comes before the fog, which is also in front of the light flares
+	timing::start_timer(s_d3d12cmdlist, s_glow_timer);
+	if (should_draw_glow())
+	{
+		const resource written[] = { s_output.handle(), s_trace_outputs[TraceOutput_HitDistance].handle() };
+		const resource_usage uav_state[] = { resource_usage::unordered_access, resource_usage::unordered_access };
+		s_d3d12cmdlist->barrier(ARRAYSIZE(written), written, uav_state, uav_state);
+		dispatch(s_glow_pipeline);
+		s_d3d12cmdlist->barrier(s_output.handle(), resource_usage::unordered_access, resource_usage::unordered_access);
+	}
+	timing::stop_timer(s_d3d12cmdlist, s_glow_timer);
+
 	draw_fog(width, height, tlas_srv, {
 		.lights = get_srv2(lights_srv),
 		.mesh_lights = get_srv2(mesh_lights_srv),
@@ -2939,7 +2970,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 
 	s_material_editor.update({
 		.cmd_list = s_d3d12cmdlist,
-		.tlas = tlas_srv,
+		.tlas = tlas_srvs,
 		.inv_viewproj = cb.viewMatrix,
 		.view_pos = getViewPos(),
 		.width = width,
@@ -3051,7 +3082,7 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 
 	update_rt();
 
-	if (s_tlas.handle() == 0)
+	if (s_tlas.scene.handle() == 0)
 	{
 		return false;
 	}
@@ -3305,6 +3336,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
 	ImGui::Text("fog: %.2fms", timing::get_timer_value(s_fog_timer));
 	ImGui::Text("rain: %.2fms", timing::get_timer_value(s_rain_timer));
+	ImGui::Text("glow: %.2fms", timing::get_timer_value(s_glow_timer));
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
 	{
@@ -3346,7 +3378,8 @@ static void do_init()
 
 static void do_shutdown()
 {
-	s_tlas.free();
+	s_tlas.scene.free();
+	s_tlas.glow.free();
 	s_light_tiles.free();
 	s_light_triangles.free();
 	s_light_fog.free();

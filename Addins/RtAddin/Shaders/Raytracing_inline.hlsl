@@ -194,7 +194,7 @@ struct ShadeRayResult
 // the light is without its shadow, the caller has to trace the light_ray
 ShadeRayResult shade_ray_unshadowed(RayDesc ray, RayHit hit, Material mtrl, Surface surface, uint light_candidates, uint4 likely_lights, float3 throughput, inout Rng rng)
 {
-	const float3 to_view = normalize(ray.Origin - surface.pos);
+	const float3 to_view = get_reflection_view(mtrl, surface.shading_normal, normalize(ray.Origin - surface.pos));
 
 	uint visible_light;
 	RayDesc light_ray;
@@ -469,7 +469,8 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 				}
 				else
 				{
-					ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, V, throughput, path_roughness, is_specular, rng);
+					const float3 reflection_view = get_reflection_view(shade.mtrl, shade.surface.shading_normal, V);
+					ray.Direction = get_indirect_ray(shade.surface, shade.mtrl, shade.shade, reflection_view, throughput, path_roughness, is_specular, rng);
 				}
 				throughput *= rcp(reflect_pdf);
 				sees_mesh_lights = is_specular && shade.mtrl.roughness < MESH_LIGHT_MIN_ROUGHNESS;

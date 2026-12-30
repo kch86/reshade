@@ -545,7 +545,7 @@ void bvh_manager::match_instances(std::vector<RtInstance> &instances)
 	}
 }
 
-scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* cmd_list, command_queue* cmd_queue)
+bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* cmd_list, command_queue* cmd_queue)
 {
 	PROFILE_SCOPE("bvh_manager::build_tlas");
 
@@ -557,6 +557,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 
 		std::vector<rt_instance_desc> instances;
 		instances.reserve(m_bvhs.size());
+		std::vector<rt_instance_desc> glow_instances;
 
 		std::array<RtInstanceAttachElem, 10> per_instance_attachment;
 		assert(m_attachments.empty() == false);
@@ -662,13 +663,14 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 				memcpy(&toPrevWorldTransform, &toPrevWorldTransform4x4, sizeof(XMFLOAT3X4));
 
 				const bool is_rain = instanceData.mtrl.type == Material_Rain;
+				const bool is_additive = instanceData.mtrl.type == Material_Standard_Additive && blas_desc.transparent;
 				instance.instance_mask = is_rain ? InstanceMask_rain : get_instance_mask(blas_desc);
 				m_has_rain |= is_rain;
 
 				instance.instance_id = totalInstanceCount;
 				totalInstanceCount++;
 
-				instances.push_back(instance);
+				(is_additive ? glow_instances : instances).push_back(instance);
 				attachments.insert(
 					attachments.end(),
 					per_instance_attachment.begin(),
@@ -715,6 +717,7 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		}
 
 		m_instances_flat = std::move(instances);
+		m_glow_instances_flat = std::move(glow_instances);
 		m_attachments_flat = std::move(attachments);
 		m_instance_data_flat = std::move(instance_data);
 
@@ -726,7 +729,15 @@ scopedresource bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* c
 		TlasBuildDesc desc = {
 			.instances = {m_instances_flat.data(), m_instances_flat.size() }
 		};
-		scopedresource tlas = buildTlas(cmd_list, cmd_queue, desc, m_scratch_buffer);
+		Tlas tlas;
+		tlas.scene = buildTlas(cmd_list, cmd_queue, desc, m_scratch_buffer);
+		if (!m_glow_instances_flat.empty())
+		{
+			TlasBuildDesc glow_desc = {
+				.instances = {m_glow_instances_flat.data(), m_glow_instances_flat.size() }
+			};
+			tlas.glow = buildTlas(cmd_list, cmd_queue, glow_desc, m_scratch_buffer);
+		}
 
 		// the new tlas still uses the old BLASes, the next one uses the compacted ones
 		compact_blases(cmd_list);

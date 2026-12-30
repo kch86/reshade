@@ -268,6 +268,13 @@ float3 diffuse_transmission(Material mtrl, float3 normal, float3 V)
 	return 1.0 - enironment_term_ross(f0, saturate(dot(normal, V)), mtrl.roughness);
 }
 
+// the view direction for the reflections. a retroreflector sends light back to the lamp instead of the mirror direction. that is the
+// same as a normal reflection for someone at the mirrored place, so everything else stays the same
+float3 get_reflection_view(Material mtrl, float3 normal, float3 V)
+{
+	return mtrl.type == Material_Retroreflective ? reflect(-V, normal) : V;
+}
+
 float estimate_specular_probability_ross(Material mtrl, float3 normal, float3 V)
 {
 	float3 albedo = diffuse_reflectance(mtrl.base_color, mtrl.metalness);

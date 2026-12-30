@@ -155,6 +155,46 @@
 			"outer_angle" : 60,
 			"pers_dist" : 100,
 		},
+		// the lamps of the tunnels are named like their meshes in the game
+		{
+			"name" : "XO_TreeSpotlightOrange",
+			"match" : [
+				{ "vb" : 2868798360630962067, "ib" : 3059074188331359449, "index_offset" : 0, "index_count" : 60 },
+			],
+			"place" : "fixed",
+			"position" : [0, 0, 0.6], // in front of its glass
+			"direction" : [0, 0, 1],
+			"size" : 0.2,
+			"color" : [1.0, 0.83, 0.45],
+			"intensity" : 30,
+			"pers_dist" : 40, // a tunnel has more than 80 within 100 m. see MAX_TILE_LIGHTS
+		},
+		{
+			"name" : "XO_Tunnel_Light_A",
+			"match" : [
+				{ "vb" : 15724282201374345785, "ib" : 15222560056722872216, "index_offset" : 0, "index_count" : 306 },
+			],
+			"place" : "fixed",
+			"position" : [0, 0, -2], // below the bowl
+			"direction" : [0, 0, -1],
+			"size" : 1.4,
+			"color" : [1.0, 0.76, 0.37],
+			"intensity" : 160,
+			"pers_dist" : 100,
+		},
+		{
+			"name" : "XO_Tunnel_Light_A, to the ceiling",
+			"match" : [
+				{ "vb" : 15724282201374345785, "ib" : 15222560056722872216, "index_offset" : 0, "index_count" : 306 },
+			],
+			"place" : "fixed",
+			"position" : [0, 0, -1.2], // just above the rim of the bowl
+			"direction" : [0, 0, 1],
+			"size" : 3.6,
+			"color" : [1.0, 0.83, 0.47],
+			"intensity" : 15, // a guess from how bright the ceiling is in the game
+			"pers_dist" : 100,
+		},
 		{
 			"name" : "wall lamp",
 			"match" : [
@@ -168,6 +208,21 @@
 			"intensity" : 120,
 			"inner_angle" : 40,
 			"outer_angle" : 80,
+			"pers_dist" : 100,
+		},
+		{
+			"name" : "XO_CeilingLitA", // on the ceiling of underpasses. the name of the mesh in the game
+			"match" : [
+				{ "vb" : 12290872959766107168, "ib" : 17410648705890125596, "index_offset" : 0, "index_count" : 30 },
+			],
+			"place" : "fixed",
+			"position" : [0, 0, -0.2], // just below its glass
+			"direction" : [0, 0, -1],
+			"size" : 0.9,
+			"color" : [1.0, 0.72, 0.39],
+			"intensity" : 70, // rough fit to the road below them
+			"inner_angle" : 60,
+			"outer_angle" : 85,
 			"pers_dist" : 100,
 		},
 		{

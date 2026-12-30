@@ -220,13 +220,6 @@ void SceneLights::update_car(const XMMATRIX &viewproj, const game_car::Place &ca
 		const XMVECTOR delta = XMVectorSetW(XMVectorSubtract(axes.r[3], car_pos), 0.0f);
 		if (XMVectorGetX(XMVector3Length(delta)) > max_distance)
 			continue;
-		// in the hood camera, the lamps are drawn twice. the second time, their transform doesn't fit the car
-		bool is_aligned = true;
-		for (int i = 0; i < 3; i++)
-			is_aligned &= XMVectorGetX(XMVector3Dot(XMVector3Normalize(axes.r[i]), car_axes[i])) > 0.95f;
-		if (!is_aligned)
-			continue;
-
 		if (!is_drawn)
 			m_car_draws.clear();
 		is_drawn = true;
