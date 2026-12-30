@@ -7,6 +7,7 @@
 
 // std
 #include <assert.h>
+#include <cmath>
 #include <shared_mutex>
 #include <unordered_set>
 #include <vector>
@@ -46,6 +47,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "game_material.h"
 #include "game_material_table.h"
 #include "game_view.h"
+#include "game_weather.h"
 #include "timing.h"
 #include "sample_gen.h"
 #include "profiling.h"
@@ -340,6 +342,9 @@ namespace
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	bool s_ui_sky_tint = true;
+	bool s_ui_game_wetness = true;
+	float s_ui_wetness = 0.0f; // instead of the one of the game
+	bool s_ui_force_rain = false;
 	float s_ui_sky_brightness = 1.0f; // of the sky that the game draws, the color is for levels without one
 	float s_ui_max_t = 10000.0f; // buildings at the skyline of the city are up to 7000 away
 	int s_ui_drawCallBegin = 0;
@@ -428,6 +433,7 @@ namespace
 	Sky s_sky;
 	GameCamera s_game_camera;
 	game_car::Place s_player_car; // only valid if there is one
+	game_weather::Weather s_weather; // of the current frame
 	bool s_has_player_car = false;
 	FpsCamera s_camera;
 	CameraKeyframes s_keyframes;
@@ -646,6 +652,15 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	{
 		mtrl.roughness = *material->roughness;
 		mtrl.fixed_roughness = true;
+	}
+	if (material->type == Material_Standard)
+	{
+		// water fills the bumps of the surface, and the light bounces around under it, so more is absorbed
+		const float wetness = s_ui_game_wetness ? s_weather.wetness : s_ui_wetness;
+		mtrl.roughness *= std::lerp(1.0f, material->wet_roughness, wetness);
+		// the shader converts the color from srgb
+		const float color_scale = powf(std::lerp(1.0f, material->wet_color, wetness), 1.0f / 2.2f);
+		mtrl.diffuse = XMVectorSetW(XMVectorScale(mtrl.diffuse, color_scale), XMVectorGetW(mtrl.diffuse));
 	}
 	if (material->paint_coat_roughness > 0.0f && frame.has_mtrl_constants)
 	{
@@ -2288,6 +2303,7 @@ static void on_present(effect_runtime *runtime)
 		game_car::forget();
 		s_lights.clear_persistent_lights();
 	}
+	s_weather = game_weather::get_weather();
 	update_keyframes(runtime);
 
 	// move the camera between the frames, so the game and the path tracer draw with the same one
@@ -3119,6 +3135,12 @@ static void draw_light_db(reshade::api::effect_runtime *)
 		// the old light would take seconds to fade out of the history
 		s_denoiser_has_history = false;
 	}
+	ImGui::Text("rain: %.2f, wetness: %.2f", s_weather.rain, s_weather.wetness);
+	ImGui::Checkbox("Wetness Of The Game", &s_ui_game_wetness);
+	if (!s_ui_game_wetness)
+		ImGui::SliderFloat("Wetness", &s_ui_wetness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	if (ImGui::Checkbox("Force Rain", &s_ui_force_rain))
+		game_weather::force_rain(s_ui_force_rain);
 	ImGui::Text("level: %s", lightdb::get_level().c_str());
 	for (const RtLight &light : s_lights.get_lights())
 	{

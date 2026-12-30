@@ -182,6 +182,7 @@
     <ClCompile Include="materialdb.cpp" />
     <ClCompile Include="level_detection.cpp" />
     <ClCompile Include="game_car.cpp" />
+    <ClCompile Include="game_weather.cpp" />
     <ClCompile Include="camera_keyframes.cpp" />
     <ClCompile Include="lightdb.cpp" />
     <ClCompile Include="light_tiles.cpp" />
@@ -270,6 +271,7 @@
     <ClInclude Include="ies_profile.h" />
     <ClInclude Include="level_detection.h" />
     <ClInclude Include="game_car.h" />
+    <ClInclude Include="game_weather.h" />
     <ClInclude Include="camera_keyframes.h" />
     <ClInclude Include="lightdb.h" />
     <ClInclude Include="light_tiles.h" />

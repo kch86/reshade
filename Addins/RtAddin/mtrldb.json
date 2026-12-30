@@ -66,6 +66,8 @@
 	// cast_light: how much brighter the light of an emissive material is on other surfaces than it looks. 1 is realistic, but
 	//   the lamps of the game look far darker than real ones. it only glows if this is missing
 	// opacity: 0 to 1, for rain. scales the opacity that it has in the game, lower is more transparent. 1 if this is missing
+	// wet_roughness, wet_color: 0 to 1, for standard. what is left of the roughness and color when the surface is wet from the rain.
+	//   it doesn't change in the rain if they are missing
 	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog cones of lightdb.json are on
 	"materials" : [
 		{
@@ -261,6 +263,20 @@
 			"type" : "emissive",
 			"emission" : 3,
 			"cast_light" : 60,
+		},
+		{
+			// these shaders add a mirror image of the city, with the alpha of the texture as its strength. that is also where our
+			// roughness comes from, so the puddles stay the smoothest parts. the game reflects the same in all weather
+			"name" : "road",
+			"match" : [
+				{ "ps" : 15515149745201750349 },
+				{ "ps" : 18145474154868874092 }, // in the headlights
+				{ "ps" : 5645844800935513746 }, // the same two with depth of field
+				{ "ps" : 10143179283154039210 },
+			],
+			"type" : "standard",
+			"wet_roughness" : 0.4,
+			"wet_color" : 0.6,
 		},
 		{
 			"name" : "rain",

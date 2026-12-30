@@ -483,6 +483,11 @@ void MaterialEditor::draw_selection()
 		}
 		if (edited.type == Material_Rain)
 			changed |= ImGui::SliderFloat("Entry Opacity", &edited.opacity, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		if (edited.type == Material_Standard)
+		{
+			changed |= ImGui::SliderFloat("Entry Wet Roughness", &edited.wet_roughness, 0.0f, 1.0f, edited.wet_roughness < 1.0f ? "%.2f" : "same as dry", ImGuiSliderFlags_AlwaysClamp);
+			changed |= ImGui::SliderFloat("Entry Wet Color", &edited.wet_color, 0.0f, 1.0f, edited.wet_color < 1.0f ? "%.2f" : "same as dry", ImGuiSliderFlags_AlwaysClamp);
+		}
 		if (changed)
 			m_message = mtrldb::set_material(index, edited);
 		else if (ImGui::Button("Remove Entry"))

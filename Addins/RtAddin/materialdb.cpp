@@ -120,7 +120,7 @@ namespace mtrldb
 
 		void add_material(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "paint_coat_roughness", "detect_metal", "emission", "cast_light", "opacity", "fake_fog" });
+			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "paint_coat_roughness", "detect_metal", "emission", "cast_light", "opacity", "wet_roughness", "wet_color", "fake_fog" });
 
 			MaterialDef material;
 			material.name = get_string(json, "name");
@@ -158,6 +158,8 @@ namespace mtrldb
 			material.emission = get_float(json, "emission", 1.0f, 0.0f, 1e6f);
 			material.cast_light = get_float(json, "cast_light", 0.0f, 0.0f, 1e6f);
 			material.opacity = get_fraction("opacity").value_or(1.0f);
+			material.wet_roughness = get_fraction("wet_roughness").value_or(1.0f);
+			material.wet_color = get_fraction("wet_color").value_or(1.0f);
 
 			const size_t index = db.materials.size();
 			for (const Json &match : get_array(json, "match").GetArray())
@@ -331,6 +333,10 @@ namespace mtrldb
 				add_number("cast_light", material.cast_light);
 			if (material.opacity != 1.0f)
 				add_number("opacity", material.opacity);
+			if (material.wet_roughness != 1.0f)
+				add_number("wet_roughness", material.wet_roughness);
+			if (material.wet_color != 1.0f)
+				add_number("wet_color", material.wet_color);
 			if (material.is_fake_fog)
 				text += line + "\"fake_fog\" : true,";
 			return text + newline + "\t\t}";
