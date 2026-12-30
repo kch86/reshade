@@ -338,6 +338,7 @@ namespace
 	float s_ui_fov = 60.0f;
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
+	bool s_ui_sky_tint = true;
 	float s_ui_sky_brightness = 1.0f; // of the sky that the game draws, the color is for levels without one
 	float s_ui_max_t = 10000.0f; // buildings at the skyline of the city are up to 7000 away
 	int s_ui_drawCallBegin = 0;
@@ -394,9 +395,17 @@ namespace
 	};
 	std::unordered_map<uint64_t, CameraRegisters> s_vs_camera_registers;
 
+	std::unordered_map<uint64_t, int> s_vs_fog_registers; // of FogValue
+	bool s_fog_enable = false;
+	XMFLOAT4 s_fog_color = {}; // srgb
+
 	// the vertex shader constants as the game set them
 	constexpr uint32_t VsConstantCount = 256;
 	XMFLOAT4 s_vs_constants[VsConstantCount] = {};
+
+	// same for the pixel shaders. the ones that we read only use the first few
+	constexpr uint32_t PsConstantCount = 8;
+	XMFLOAT4 s_ps_constants[PsConstantCount] = {};
 
 	// ranges of vertex shader constants that have the debug camera in them right now
 	struct ConstantRange
@@ -406,6 +415,13 @@ namespace
 	};
 	std::vector<ConstantRange> s_changed_vs_constants;
 	std::unordered_map<uint64_t, ContentHash> s_content_hashes; // of buffers and textures
+
+	// the passes of the color filter that the game puts over its picture, in this order
+	const uint64_t FilterGainPsHash = 0x51d216d27ce734f2;
+	const uint64_t FilterTintPsHash = 0xd77f94c1b3976135;
+	const uint64_t FilterDesaturatePsHash = 0x3ccf6fd99538d3eb;
+
+	const uint64_t SkyFadePsHash = 0xc2bfd30c18caca18; // from one sky texture to another
 
 	const uint64_t UiVsHash = 9844442386646808009;
 	const uint64_t UiPsHash = 15657049591930699901;
@@ -425,6 +441,7 @@ namespace
 	uint32_t s_frame_id = 0;
 	uint32_t s_rt_timer = 0;
 	uint32_t s_light_triangles_timer = 0;
+	uint32_t s_sky_timer = 0;
 	uint32_t s_denoiser_timer = 0;
 	uint32_t s_fog_timer = 0;
 	uint32_t s_rain_timer = 0;
@@ -526,6 +543,21 @@ static bool is_sky(const XMMATRIX &wvp)
 	return has_perspective && XMVectorGetX(XMVector3Length(origin)) < 0.1f;
 }
 
+// the fog that the vertex shaders of the game add, which makes the sky hazy
+static void add_sky_fog(SkyConstants &sky)
+{
+	const auto iter = s_vs_fog_registers.find(s_frame_state.vs.handle);
+	if (!s_fog_enable || iter == s_vs_fog_registers.end() || iter->second == shader_constants::NotFound)
+		return;
+
+	// x is where the fog ends, y the inverse of its length and z what is always visible. the sky is far behind the end
+	const float distance = 9700.0f;
+	const XMFLOAT4 &fog = s_vs_constants[iter->second];
+	const float visible = std::clamp((fog.x - distance) * fog.y, std::clamp(fog.z, 0.0f, 1.0f), 1.0f);
+	sky.fogAmount = roundf((1.0f - visible) * 255.0f) / 255.0f; // tiny changes shouldn't draw the sky again
+	sky.fogColor = { s_fog_color.x, s_fog_color.y, s_fog_color.z };
+}
+
 static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::AttachmentDesc> attachments, uint32_t index_count, uint64_t texture)
 {
 	Sky::Dome dome;
@@ -550,8 +582,19 @@ static Sky::Dome get_sky_dome(command_list *cmd_list, std::span<bvh_manager::Att
 	if (s_frame_state.blend_enable)
 		dome.data.blend = s_frame_state.dst_blend == blend_factor::one ? SkyBlend_Additive : SkyBlend_Alpha;
 
+	const uint64_t fade_texture = s_frame_state.bindings.slots[1].handle;
+	dome.data.fadeTexture = SKY_NO_TEXTURE;
+	if (find_hash(s_ps_hash_map, s_frame_state.ps.handle) == SkyFadePsHash && fade_texture != 0)
+	{
+		dome.data.fadeTexture = s_d3d12device->get_resource_view_descriptor_index(s_shadow_resources[fade_texture].srv());
+		dome.data.fadeWeight = roundf(std::clamp(s_ps_constants[0].x, 0.0f, 1.0f) * 255.0f) / 255.0f;
+	}
+	if (s_ui_sky_tint)
+		add_sky_fog(dome.data);
+
 	const uint64_t hashes[] = {
 		find_content_hash(texture),
+		dome.data.fadeTexture != SKY_NO_TEXTURE ? find_content_hash(fade_texture) : 0,
 		find_content_hash(s_frame_state.stream_data.pos.res.handle),
 		find_content_hash(s_frame_state.stream_data.index.res.handle),
 	};
@@ -869,6 +912,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			timing::init(s_d3d12cmdqueue, 64);
 			s_rt_timer = timing::alloc_timer_handle();
 			s_light_triangles_timer = timing::alloc_timer_handle();
+			s_sky_timer = timing::alloc_timer_handle();
 			s_denoiser_timer = timing::alloc_timer_handle();
 			s_fog_timer = timing::alloc_timer_handle();
 			s_rain_timer = timing::alloc_timer_handle();
@@ -1094,6 +1138,7 @@ static void on_init_pipeline(device *device, pipeline_layout, uint32_t subObject
 				.world_view = shader_constants::find_register(shader_data->code, shader_data->code_size, "WorldView"),
 				.eye_pos = shader_constants::find_register(shader_data->code, shader_data->code_size, "LocalEyePos"),
 			};
+			s_vs_fog_registers[handle.handle] = shader_constants::find_register(shader_data->code, shader_data->code_size, "FogValue");
 			if (hash == StaticGeoVsHash)
 			{
 				s_static_geo_vs_pipelines.insert(handle.handle);
@@ -1147,6 +1192,15 @@ static void on_bind_pipeline(command_list *, pipeline_stage type, pipeline pipel
 }
 static void on_bind_pipeline_states(command_list *, uint32_t count, const dynamic_state *states, const uint32_t *values)
 {
+	// the game doesn't set these again in every frame
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		if (states[i] == dynamic_state::fog_enable)
+			s_fog_enable = values[i] != 0;
+		else if (states[i] == dynamic_state::fog_color)
+			memcpy(&s_fog_color, reinterpret_cast<const void *>(static_cast<uintptr_t>(values[i])), sizeof(s_fog_color)); // a pointer in d3d9
+	}
+
 	if (filter_command())
 		return;
 
@@ -1563,6 +1617,12 @@ static void on_push_constants(command_list *, shader_stage stages, pipeline_layo
 		memcpy(&s_vs_constants[first], values, std::min(count, VsConstantCount - first) * sizeof(XMFLOAT4));
 	}
 
+	constexpr uint32_t PsFloatConstantsParam = 5;
+	if ((stages & shader_stage::pixel) != 0 && param_index == PsFloatConstantsParam && first < PsConstantCount)
+	{
+		memcpy(&s_ps_constants[first], values, std::min(count, PsConstantCount - first) * sizeof(XMFLOAT4));
+	}
+
 	if (filter_command())
 		return;
 
@@ -1908,6 +1968,53 @@ static void add_neon_light(command_list *cmd_list, uint32_t vertices)
 	});
 }
 
+// the game tints its picture at the end, for example red or green, depending on the area. the sky gets the same tint
+static void read_color_filter()
+{
+	const uint64_t ps = find_hash(s_ps_hash_map, s_frame_state.ps.handle);
+	if (ps != FilterGainPsHash && ps != FilterTintPsHash && ps != FilterDesaturatePsHash)
+		return;
+	if (s_ui_pause || !s_ui_sky_tint)
+		return;
+
+	// these shaders limit their constants to this range. the steps keep tiny changes from drawing the sky again
+	const auto limit = [](float x) { return std::clamp(x, -1.0f, 1.0f); };
+	const auto round = [](float x) { return roundf(x * 255.0f) / 255.0f; };
+
+	Sky::Filter &filter = s_sky.get_filter();
+	filter.data.enabled = 1;
+	// both of these passes have a map in the second slot
+	const auto read_map = [](uint &id, uint &is_srgb, uint64_t &content_hash) {
+		const std::shared_lock<std::shared_mutex> lock(s_mutex);
+
+		const uint64_t map = s_frame_state.bindings.slots[1].handle;
+		const auto texture = s_shadow_resources.find(map);
+		if (texture == s_shadow_resources.end() || texture->second.srv().handle == 0)
+			return;
+
+		const format fmt = texture->second.view_desc.format;
+		id = s_d3d12device->get_resource_view_descriptor_index(texture->second.srv());
+		is_srgb = fmt != format_to_default_typed(fmt, 0);
+		content_hash = find_content_hash(map);
+	};
+
+	if (ps == FilterGainPsHash)
+	{
+		read_map(filter.data.gainMap, filter.data.gainMapIsSrgb, filter.gain_map_hash);
+	}
+	else if (ps == FilterTintPsHash)
+	{
+		const float scale = limit(s_ps_constants[0].x);
+		const XMFLOAT4 &tint = s_ps_constants[1];
+		filter.data.tint = { round(scale * limit(tint.x)), round(scale * limit(tint.y)), round(scale * limit(tint.z)) };
+	}
+	else
+	{
+		read_map(filter.data.rampMap, filter.data.rampMapIsSrgb, filter.ramp_map_hash);
+		filter.data.desaturation = round(limit(s_ps_constants[0].w));
+	}
+}
+
 static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instances, uint32_t first_vertex, uint32_t first_instance)
 {
 	PROFILE_SCOPE("rtAddon::on_draw");
@@ -1935,6 +2042,7 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 
 	apply_debug_camera(cmd_list);
 	add_neon_light(cmd_list, vertices);
+	read_color_filter();
 
 	// we filtered out this rtv at some point
 	if (s_frame_state.rtv_is_main_backbuffer)
@@ -2682,7 +2790,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	timing::stop_timer(s_d3d12cmdlist, s_light_triangles_timer);
 	resource_view light_triangles_srv = s_light_triangles.get_srv();
 
+	timing::start_timer(s_d3d12cmdlist, s_sky_timer);
 	s_sky.update(s_d3d12cmdlist, s_texture_sampler);
+	timing::stop_timer(s_d3d12cmdlist, s_sky_timer);
 	resource_view sky_srv = s_sky.get_srv();
 
 	s_light_tiles.begin_frame(s_d3d12device, s_d3d12cmdlist, width, height);
@@ -2991,6 +3101,7 @@ static void draw_light_db(reshade::api::effect_runtime *)
 	ImGui::InputFloat("Sun Radius: ", &sun.radius, 0.05f, 0.5f);
 
 	bool lights_changed = ImGui::SliderFloat3("Sky Color", s_ui_sky_color, 0.0f, 0.3f);
+	lights_changed |= ImGui::Checkbox("Sky Tint Of The Game", &s_ui_sky_tint);
 	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
@@ -3190,6 +3301,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	float timer = timing::get_timer_value(s_rt_timer);
 	ImGui::Text("trace: %.2fms", timer);
 	ImGui::Text("light triangles: %.2fms", timing::get_timer_value(s_light_triangles_timer));
+	ImGui::Text("sky: %.2fms", timing::get_timer_value(s_sky_timer));
 	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
 	ImGui::Text("fog: %.2fms", timing::get_timer_value(s_fog_timer));
 	ImGui::Text("rain: %.2fms", timing::get_timer_value(s_rain_timer));
