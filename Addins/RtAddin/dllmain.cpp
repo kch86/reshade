@@ -461,6 +461,7 @@ namespace
 	uint32_t s_fog_timer = 0;
 	uint32_t s_rain_timer = 0;
 	uint32_t s_glow_timer = 0;
+	uint32_t s_animation_timer = 0;
 
 	bool s_d3d_debug_enabled = false;
 }
@@ -1001,6 +1002,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_fog_timer = timing::alloc_timer_handle();
 			s_rain_timer = timing::alloc_timer_handle();
 			s_glow_timer = timing::alloc_timer_handle();
+			s_animation_timer = timing::alloc_timer_handle();
 		}
 	}
 }
@@ -2219,7 +2221,7 @@ static Skinning::Vertices skin_bound_mesh(int32_t vertex_offset, uint32_t vertex
 		.weights_offset = first + streams.bone_weights.elem_offset,
 		.bones_offset = first + streams.bone_indices.elem_offset,
 	};
-	return s_skinning.skin(s_d3d12cmdlist, mesh, &s_vs_constants[bones->second], s_bvh_manager);
+	return s_skinning.skin(mesh, &s_vs_constants[bones->second], s_bvh_manager);
 }
 
 static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32_t instances, uint32_t first_index, int32_t vertex_offset,
@@ -2570,6 +2572,12 @@ static void update_rt()
 	s_bvh_manager.enable_fog_lights(should_draw_fog());
 	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
 	s_lights.find_braking_cars();
+
+	timing::start_timer(s_d3d12cmdlist, s_animation_timer);
+	s_skinning.dispatch(s_d3d12cmdlist);
+	s_bvh_manager.build_animated(s_d3d12cmdlist);
+	timing::stop_timer(s_d3d12cmdlist, s_animation_timer);
+
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
 		[](const BlasBuildDesc &geometry, const XMMATRIX &world, float movement, Material &mtrl) { s_lights.apply_brakes(s_d3d12device, geometry, world, movement, mtrl); },
@@ -3297,6 +3305,8 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 	// don't do the trace/blit if we're not displaying
 	if ((s_ui_show_rt) == false)
 	{
+		s_skinning.end_frame(s_d3d12cmdlist);
+
 		// if we skip "rendering", we still need to flush the d3d12 command list
 		uint64_t signal = 0, fence = 0;
 		s_d3d12cmdqueue->flush_immediate_command_list(&signal, &fence);
@@ -3543,7 +3553,8 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::Text("fog: %.2fms", timing::get_timer_value(s_fog_timer));
 	ImGui::Text("rain: %.2fms", timing::get_timer_value(s_rain_timer));
 	ImGui::Text("glow: %.2fms", timing::get_timer_value(s_glow_timer));
-	ImGui::Text("animated: %u meshes, %u vertices", s_skinning.get_mesh_count(), s_skinning.get_vertex_count());
+	ImGui::Text("animation: %.2fms, %u meshes, %u vertices",
+		timing::get_timer_value(s_animation_timer), s_skinning.get_mesh_count(), s_skinning.get_vertex_count());
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
 	{

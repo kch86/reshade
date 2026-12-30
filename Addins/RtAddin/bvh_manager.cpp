@@ -371,7 +371,8 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 	if (result == m_geometry.end())
 	{
 		PROFILE_SCOPE("new_geo");
-		m_bvhs.push_back(buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, !desc.is_animated, desc.is_animated, m_blas_pool, m_scratch_buffer));
+		m_bvhs.push_back(desc.is_animated ? buffer_range{} :
+			buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, true, m_blas_pool, m_scratch_buffer));
 
 		//keep track of instance visible as well. drawing non-visible instances can result in artifacts
 		assert(instanceIndex == 0);
@@ -388,8 +389,9 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 		m_geo_state.push_back({
 			.last_visible = m_frame_id,
 			.last_rebuild = m_frame_id,
-			.needs_rebuild = false,
+			.needs_rebuild = desc.is_animated,
 			.dynamic = !desc.is_static,
+			.animated = desc.is_animated,
 			.compaction_id = desc.is_animated ? 0 : m_next_compaction_id
 		});
 		if (!desc.is_animated)
@@ -419,10 +421,11 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			attachment = std::move(gpuattach);
 		}
 
-		if (geostate.needs_rebuild)
+		geostate.animated = desc.is_animated;
+		if (geostate.needs_rebuild && !desc.is_animated)
 		{
 			m_blas_pool.free(m_bvhs[index]);
-			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, desc.is_animated, m_blas_pool, m_scratch_buffer);
+			m_bvhs[index] = buildBlas(desc.d3d9device, desc.cmd_list, desc.cmd_queue, desc.blas_desc, false, m_blas_pool, m_scratch_buffer);
 			geostate.compaction_id = 0; // it changes, so it isn't static
 			geostate.needs_rebuild = false;
 			geostate.last_rebuild = m_frame_id;
@@ -546,6 +549,36 @@ void bvh_manager::match_instances(std::vector<RtInstance> &instances)
 	}
 }
 
+void bvh_manager::build_animated(command_list *cmd_list)
+{
+	PROFILE_SCOPE("bvh_manager::build_animated");
+
+	const std::unique_lock<std::shared_mutex> lock(m_mutex);
+
+	std::vector<size_t> meshes;
+	std::vector<BlasBuildDesc> descs;
+	std::vector<buffer_range> blases;
+	for (size_t i = 0; i < m_geo_state.size(); i++)
+	{
+		const GeometryState &geostate = m_geo_state[i];
+		if (!geostate.animated || !geostate.needs_rebuild || geostate.last_visible != m_frame_id)
+			continue;
+
+		meshes.push_back(i);
+		descs.push_back(m_geometry[i]);
+		blases.push_back(m_bvhs[i]);
+	}
+
+	buildAnimatedBlases(cmd_list, descs, blases, m_blas_pool, m_scratch_buffer);
+
+	for (size_t i = 0; i < meshes.size(); i++)
+	{
+		m_bvhs[meshes[i]] = blases[i];
+		m_geo_state[meshes[i]].needs_rebuild = false;
+		m_geo_state[meshes[i]].last_rebuild = m_frame_id;
+	}
+}
+
 bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyBrakes &apply_brakes, command_list* cmd_list, command_queue* cmd_queue)
 {
 	PROFILE_SCOPE("bvh_manager::build_tlas");
@@ -583,11 +616,11 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyB
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
 		{
-			assert(m_bvhs[i].buffer.handle != 0);
-
 			const GeometryState &geostate = m_geo_state[i];
 			if (geostate.needs_rebuild || (geostate.dynamic && geostate.last_visible != m_frame_id))
 				continue;
+
+			assert(m_bvhs[i].buffer.handle != 0);
 
 			uint32_t attachment_count = 0;
 			for (Attachment::Elem &elem : m_attachments[i].data)

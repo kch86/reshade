@@ -75,7 +75,7 @@ public:
 		uint32_t draw_id = 0; // see MaterialEditor
 		bool dynamic = false;
 		bool is_static = false;
-		bool is_animated = false; // the vertices change in most frames
+		bool is_animated = false; // the vertices change in most frames. the BLAS is built in build_animated
 	};
 public:
 	bvh_manager() = default;
@@ -88,6 +88,8 @@ public:
 	void on_geo_updated(reshade::api::resource res);
 	void on_geo_draw(DrawDesc& desc);
 	void on_resource_destroy(reshade::api::resource_view view);
+	// builds the BLASes of the animated meshes that were drawn. call this before build_tlas, once their vertices are ready
+	void build_animated(reshade::api::command_list *cmd_list);
 	struct Tlas
 	{
 		scopedresource scene;
@@ -176,6 +178,7 @@ public:
 		uint32_t last_rebuild;
 		bool needs_rebuild;
 		bool dynamic;
+		bool animated; // see DrawDesc
 		uint32_t compaction_id; // 0 if the BLAS won't be compacted
 	};
 

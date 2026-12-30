@@ -63,6 +63,20 @@ void Skinning::next_frame(bvh_manager &bvh)
 {
 	constexpr uint32_t MaxUnusedFrames = 100; // same as in bvh_manager::prune_stale_geo
 
+	// the last frame wasn't rendered, so its poses were never written
+	if (!m_dispatches.empty())
+	{
+		for (auto &[mesh, outputs] : m_outputs)
+		{
+			for (Output &output : outputs)
+			{
+				if (output.last_used == m_frame)
+					output.pose_hash = 0;
+			}
+		}
+		m_dispatches.clear();
+	}
+
 	for (auto it = m_outputs.begin(); it != m_outputs.end();)
 	{
 		std::vector<Output> &outputs = it->second;
@@ -148,7 +162,7 @@ bool Skinning::upload_pose(const DirectX::XMFLOAT4 *pose, uint32_t &first_row)
 	return true;
 }
 
-Skinning::Vertices Skinning::skin(command_list *cmd_list, const Mesh &mesh, const DirectX::XMFLOAT4 *pose, bvh_manager &bvh)
+Skinning::Vertices Skinning::skin(const Mesh &mesh, const DirectX::XMFLOAT4 *pose, bvh_manager &bvh)
 {
 	PROFILE_SCOPE("Skinning::skin");
 
@@ -179,71 +193,81 @@ Skinning::Vertices Skinning::skin(command_list *cmd_list, const Mesh &mesh, cons
 		output = outputs.insert(outputs.end(), create_output(mesh.vertex_count));
 	output->pose_hash = pose_hash;
 
-	const resource_view poses = m_poses_srv[m_frame % PoseBufferCount].handle();
-	const resource_view uav = output->uav.handle();
-	const descriptor_set_update updates[] = {
-		{
-			.count = 1,
-			.type = descriptor_type::shader_resource_view,
-			.descriptors = &poses,
+	m_dispatches.push_back({
+		.constants = {
+			.vertexBuffer = m_device->get_resource_view_descriptor_index(mesh.srv),
+			.vertexStride = mesh.stride,
+			.vertexCount = mesh.vertex_count,
+			.firstPoseRow = first_row,
+			.positionOffset = mesh.position_offset,
+			.normalOffset = mesh.normal_offset,
+			.weightsOffset = mesh.weights_offset,
+			.bonesOffset = mesh.bones_offset,
 		},
-		{
-			.count = 1,
-			.type = descriptor_type::unordered_access_view,
-			.descriptors = &uav,
-		},
-	};
-	const SkinningConstants cb = {
-		.vertexBuffer = m_device->get_resource_view_descriptor_index(mesh.srv),
-		.vertexStride = mesh.stride,
-		.vertexCount = mesh.vertex_count,
-		.firstPoseRow = first_row,
-		.positionOffset = mesh.position_offset,
-		.normalOffset = mesh.normal_offset,
-		.weightsOffset = mesh.weights_offset,
-		.bonesOffset = mesh.bones_offset,
-	};
-
-	const resource buffer = output->buffer.handle();
-	if (output->is_readable) // the last frame wasn't traced
-		cmd_list->barrier(buffer, resource_usage::shader_resource, resource_usage::unordered_access);
-
-	// this can be the first dispatch of the command list. push_descriptors binds the descriptor heaps before the layout, which the
-	// index of the vertex buffer needs, so don't bind the layout here
-	cmd_list->bind_pipeline(pipeline_stage::compute_shader, m_pipeline);
-	for (uint32_t i = 0; i < ARRAYSIZE(updates); i++)
-		cmd_list->push_descriptors(shader_stage::compute, m_layout, i, updates[i]);
-	cmd_list->push_constants(shader_stage::compute, m_layout, ARRAYSIZE(updates), 0, sizeof(cb) / sizeof(int), &cb);
-	cmd_list->dispatch((mesh.vertex_count + SKINNING_GROUP_SIZE - 1) / SKINNING_GROUP_SIZE, 1, 1);
-
-	cmd_list->barrier(buffer, resource_usage::unordered_access, resource_usage::shader_resource);
-	output->is_readable = true;
+		.buffer = output->buffer.handle(),
+		.uav = output->uav.handle(),
+	});
 
 	// also if it is new, since it can have the handle of one that was destroyed
-	bvh.on_geo_updated(buffer);
+	bvh.on_geo_updated(output->buffer.handle());
 
 	m_mesh_count++;
 	m_vertex_count += mesh.vertex_count;
 	return use(*output);
 }
 
+void Skinning::dispatch(command_list *cmd_list)
+{
+	PROFILE_SCOPE("Skinning::dispatch");
+
+	if (m_dispatches.empty())
+		return;
+
+	// this can be the first dispatch of the command list. push_descriptors binds the descriptor heaps before the layout, which the
+	// index of the vertex buffer needs, so don't bind the layout here
+	cmd_list->bind_pipeline(pipeline_stage::compute_shader, m_pipeline);
+	const resource_view poses = m_poses_srv[m_frame % PoseBufferCount].handle();
+	for (const Dispatch &mesh : m_dispatches)
+	{
+		const descriptor_set_update updates[] = {
+			{
+				.count = 1,
+				.type = descriptor_type::shader_resource_view,
+				.descriptors = &poses,
+			},
+			{
+				.count = 1,
+				.type = descriptor_type::unordered_access_view,
+				.descriptors = &mesh.uav,
+			},
+		};
+		for (uint32_t i = 0; i < ARRAYSIZE(updates); i++)
+			cmd_list->push_descriptors(shader_stage::compute, m_layout, i, updates[i]);
+		cmd_list->push_constants(shader_stage::compute, m_layout, ARRAYSIZE(updates), 0, sizeof(mesh.constants) / sizeof(int), &mesh.constants);
+		cmd_list->dispatch((mesh.constants.vertexCount + SKINNING_GROUP_SIZE - 1) / SKINNING_GROUP_SIZE, 1, 1);
+		m_readable.push_back(mesh.buffer);
+	}
+	m_dispatches.clear();
+
+	const std::vector<resource_usage> old_usages(m_readable.size(), resource_usage::unordered_access);
+	const std::vector<resource_usage> new_usages(m_readable.size(), resource_usage::shader_resource);
+	cmd_list->barrier(uint32_t(m_readable.size()), m_readable.data(), old_usages.data(), new_usages.data());
+}
+
 void Skinning::end_frame(command_list *cmd_list)
 {
 	// see LightTriangles::end_frame
-	for (auto &[mesh, outputs] : m_outputs)
-	{
-		for (Output &output : outputs)
-		{
-			if (output.is_readable)
-				cmd_list->barrier(output.buffer.handle(), resource_usage::shader_resource, resource_usage::unordered_access);
-			output.is_readable = false;
-		}
-	}
+	const std::vector<resource_usage> old_usages(m_readable.size(), resource_usage::shader_resource);
+	const std::vector<resource_usage> new_usages(m_readable.size(), resource_usage::unordered_access);
+	cmd_list->barrier(uint32_t(m_readable.size()), m_readable.data(), old_usages.data(), new_usages.data());
+	m_readable.clear();
 }
 
 void Skinning::free()
 {
 	m_outputs.clear();
+	m_dispatches.clear();
+	m_readable.clear();
 	for (uint32_t i = 0; i < PoseBufferCount; i++)
 	{
 		m_poses[i].free();
