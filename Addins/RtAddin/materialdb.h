@@ -86,8 +86,9 @@ namespace mtrldb
 		// parts that look like a metal in the constants of the game get values from there instead, see game_material.h
 		bool detect_metal = false;
 		// for emissive and additive materials
-		float emission = 1.0f; // scale of the texture
-		float cast_light = 0.0f; // brightness of the light on other surfaces, relative to how bright it looks
+		float emission = 1.0f; // scale of the texture, how bright it looks. 1 is white
+		// of a white part of the texture, for its light on other surfaces. in candela per square meter. 0 if it only glows
+		float luminance = 0.0f;
 		// for the red lamps of cars. how much brighter they are while the car brakes. 0 if they always stay the same
 		float brake_light = 0.0f;
 		float opacity = 1.0f; // 0 to 1, for rain. scales the opacity that it has in the game
@@ -97,8 +98,8 @@ namespace mtrldb
 		float wet_roughness = 1.0f;
 		// the game draws fog with it that lightdb.json has a real version of. it's hidden while the fog of lightdb.json is on
 		bool is_fake_fog = false;
-		// how much of the light of an emissive material shines on the height fog of lightdb.json, relative to cast_light. without
-		// cast_light it only shines on the fog, relative to how bright it looks
+		// how much of the light of an emissive material shines on the height fog of lightdb.json, relative to its luminance. without
+		// one it only shines on the fog, relative to how bright it looks
 		float height_fog = 0.0f;
 		std::vector<Match> matches;
 	};

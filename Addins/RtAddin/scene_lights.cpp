@@ -245,7 +245,7 @@ void SceneLights::update_car(const XMMATRIX &viewproj, const game_car::Place &ca
 	}
 }
 
-void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &camera_pos, const game_car::Place *car, float brightness)
+void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &camera_pos, const game_car::Place *car, float brightness, float white_luminance)
 {
 	const size_t draw_count = m_draws.size();
 	if (car)
@@ -323,7 +323,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 			light.glow = { def.color[0] * def.glow * brightness, def.color[1] * def.glow * brightness, def.color[2] * def.glow * brightness };
 			light.mirror_glow = def.glow > 0.0f ? def.mirror_glow / def.glow : 0.0f;
 
-			const float scale = def.intensity * brightness;
+			const float scale = def.intensity * brightness / white_luminance;
 			if (light.type == Light_Rect)
 			{
 				const float half = 0.5f * scale;

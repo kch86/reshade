@@ -59,9 +59,10 @@ public:
 	// the cars, then the ones in the middle. apply_brakes finds them
 	const auto &get_switched_lamps() const { return m_switched_lamps; }
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
-	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them.
+	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them,
+	// and white_luminance is what the shaders get as 1.
 	// the car is the one of the player, or null if there is none
-	void add_local_lights(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, const game_car::Place *car, float brightness);
+	void add_local_lights(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, const game_car::Place *car, float brightness, float white_luminance);
 	// adds the emissive meshes, either those that are lights everywhere or those that are only lights for the fog
 	void add_mesh_lights(reshade::api::device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness, bool only_fog);
 	// call this after adding the lights for the path tracer. the ones that are added later only shine on the fog

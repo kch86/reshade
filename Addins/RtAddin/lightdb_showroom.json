@@ -1,7 +1,9 @@
 // lights of the garage in the main menu and the car selection. lightdb.json describes the members
 {
-	// the lamps of the game are far too dim for how bright they look, and the headlights are far brighter than them. so some lights
-	// have a height_fog other than 1 that makes up for it
+	// the light above the cars is as bright as in a photo studio, so the exposure is far shorter than in the city.
+	// the career garage has the same one
+	"white" : 200,
+
 	"fog" : {
 		"density" : 0.01,
 		"color" : [1, 1, 1],
@@ -16,23 +18,6 @@
 	// also have large glow quads in them, so they can't be used to find the size of the light
 	"lights" : [
 		{
-			// far weaker than in the city, because the garage is lit much darker
-			"name" : "headlight",
-			"match" : [
-				{ "constants" : 7097865312803593884 }, // glass of the lights, shared by all cars
-			],
-			"place" : "car lamps",
-			"end" : "front",
-			"color" : [1.0, 0.93, 0.82],
-			"intensity" : 100,
-			"height_fog" : 0.35,
-			"inner_angle" : 8,
-			"outer_angle" : 40,
-			"down_angle" : 3,
-			"glow" : 1,
-			"mirror_glow" : 3,
-		},
-		{
 			"name" : "street lamp",
 			"match" : [
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
@@ -42,8 +27,7 @@
 			"direction" : [0, 0, -1],
 			"size" : 0.15,
 			"color" : [0.85, 0.9, 1.0],
-			"intensity" : 5.5,
-			"height_fog" : 1,
+			"lumens" : 1700, // 50 W metal halide
 			"inner_angle" : 35,
 			"outer_angle" : 65,
 		},
@@ -57,8 +41,7 @@
 			"direction" : [0, 0, -1],
 			"size" : 0.15,
 			"color" : [0.85, 0.9, 1.0],
-			"intensity" : 3,
-			"height_fog" : 1,
+			"lumens" : 900, // 26 W compact fluorescent
 			"inner_angle" : 35,
 			"outer_angle" : 65,
 		},
@@ -75,8 +58,7 @@
 			"axis" : [-0.425, 0.905, 0],
 			"size" : [9.39, 0.08],
 			"color" : [1.0, 0.8, 0.8],
-			"intensity" : 8,
-			"height_fog" : 1,
+			"lumens" : 4300, // white neon has about 500 per meter
 			"fog_color" : [1.0, 0.12, 0.1], // red like the light on the walls. the color above is the white middle of the strip
 		},
 		{
@@ -91,8 +73,7 @@
 			"axis" : [0.996, -0.084, 0],
 			"size" : [6.52, 0.08],
 			"color" : [1.0, 0.8, 0.8],
-			"intensity" : 6,
-			"height_fog" : 1,
+			"lumens" : 3100,
 			"fog_color" : [1.0, 0.12, 0.1],
 		},
 		{
@@ -110,8 +91,7 @@
 			"axis" : [-0.425, 0.905, 0],
 			"size" : [11, 0.08],
 			"color" : [1.0, 0.04, 0.04],
-			"intensity" : 16,
-			"height_fog" : 0.75,
+			"lumens" : 1200, // 110 per meter, a strong red neon tube
 			"inner_angle" : 40,
 			"outer_angle" : 60,
 		},
@@ -127,8 +107,7 @@
 			"axis" : [0.996, -0.084, 0],
 			"size" : [6.52, 0.08],
 			"color" : [1.0, 0.04, 0.04],
-			"intensity" : 11,
-			"height_fog" : 0.75,
+			"lumens" : 700,
 			"inner_angle" : 40,
 			"outer_angle" : 60,
 		},
@@ -149,7 +128,7 @@
 			"size" : [6.5, 4.2],
 			"color" : [0.78, 0.86, 1.0],
 			"color_end" : [0.92, 0.74, 0.95],
-			"intensity" : 160,
+			"lumens" : 83000, // as bright as the light boxes in a photo studio. about 1000 candela per square meter
 			"reflection" : 1,
 			"height_fog" : 0, // it only exists in the reflections of the game, so nothing would explain a glow in the air
 		},

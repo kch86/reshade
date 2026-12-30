@@ -62,17 +62,18 @@
 	// detect_metal: parts of the wheels that look like a metal in the material data of the game become one. they get their
 	//   roughness from there too, and a clear coat, instead of the values of the entry. the game alpha tests the wheels, but not the
 	//   body, so other parts are left alone. if metalness is 1, this is for all opaque parts, whether they are alpha tested or not
-	// emission: brightness of emissive and additive materials. the texture is used as it is if this is missing
-	// cast_light: how much brighter the light of an emissive material is on other surfaces than it looks. 1 is realistic, but
-	//   the lamps of the game look far darker than real ones. it only glows if this is missing
+	// emission: how bright emissive and additive materials look, 1 is white. the texture is used as it is if this is missing
+	// luminance: brightness of a white part of an emissive material, for its light on other surfaces. in candela per square meter,
+	//   like the lumens in lightdb.json. it only glows if this is missing. it looks less bright than its light, because the
+	//   screen can't show it and the tone mapping would make it white
 	// brake_light: for the emissive red lamps of cars, how much brighter they are while the car brakes. a lamp in the middle of the
 	//   car is off then, unless it's the third brake light and the car brakes. all lamps stay the same if this is missing
 	// opacity: 0 to 1, for rain. scales the opacity that it has in the game, lower is more transparent. 1 if this is missing
 	// dry_roughness, wet_roughness: 0 to 4, for standard. scales of the roughness on top of the pattern in the texture, while driving.
 	//   menus and garages don't use them. dry is 1 if it is missing, and wet is the same as dry
 	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog of lightdb.json is on
-	// height_fog: scales the light of an emissive material on the height fog of lightdb.json. it's relative to cast_light, and 1 if it is
-	//   missing. a material without cast_light doesn't shine on the fog if it is missing. 1 is as bright as it looks then
+	// height_fog: scales the light of an emissive material on the height fog of lightdb.json. 1 is realistic, and used if it is missing.
+	//   a material without a luminance only shines on the fog if it has this, and 1 is as bright as it looks then
 	"materials" : [
 		{
 			// the body paint has its own constants on every car. most other parts share theirs between all cars and have
@@ -161,8 +162,7 @@
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2571, "index_count" : 180 },
 			],
 			"type" : "emissive",
-			"cast_light" : 40,
-			"height_fog" : 3,
+			"luminance" : 4000, // about 35 candela for each lamp, as a bright warning light
 		},
 		{
 			// these only glow. the light on the garage comes from the light db
@@ -172,7 +172,7 @@
 			],
 			"type" : "emissive",
 			"emission" : 1.5,
-			"height_fog" : 3,
+			"height_fog" : 1,
 		},
 		{
 			// quads that are added on top of each other. the game adds them without gamma correction, which is far brighter
@@ -269,7 +269,7 @@
 			],
 			"type" : "emissive",
 			"emission" : 1.5,
-			"cast_light" : 120,
+			"luminance" : 900, // about 5 candela for all lamps on one side. 4 to 17 are allowed in europe
 			"brake_light" : 4, // about as in real cars. the game only makes its glow a third brighter
 		},
 		{
