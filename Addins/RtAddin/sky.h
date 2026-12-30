@@ -18,8 +18,9 @@ public:
 
 	struct Filter
 	{
-		SkyFilter data = { .gainMap = SKY_NO_TEXTURE };
+		SkyFilter data = { .gainMap = SKY_NO_TEXTURE, .rampMap = SKY_NO_TEXTURE };
 		uint64_t gain_map_hash = 0;
+		uint64_t ramp_map_hash = 0;
 	};
 
 	// creates the pipeline again when it is called again

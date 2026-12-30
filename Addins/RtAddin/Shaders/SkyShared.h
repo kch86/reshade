@@ -24,8 +24,11 @@ struct SkyFilter
 
 	uint gainMap; // index in the descriptor heap, or SKY_NO_TEXTURE
 	uint gainMapIsSrgb; // its view converts to linear, but it holds plain numbers
+	uint rampMap; // same as gainMap
+	uint rampMapIsSrgb;
+
 	uint enabled;
-	uint pad;
+	uint3 pad;
 };
 
 struct SkyConstants

@@ -76,7 +76,7 @@ void Sky::update(command_list *cmd_list, sampler texture_sampler)
 		return a.content_hash == b.content_hash && memcmp(&a.data, &b.data, sizeof(a.data)) == 0;
 	};
 	const bool same_domes = std::equal(m_domes.begin(), m_domes.end(), m_drawn_domes.begin(), m_drawn_domes.end(), is_same);
-	const bool same_filter = m_filter.gain_map_hash == m_drawn_filter.gain_map_hash && memcmp(&m_filter.data, &m_drawn_filter.data, sizeof(m_filter.data)) == 0;
+	const bool same_filter = m_filter.gain_map_hash == m_drawn_filter.gain_map_hash && m_filter.ramp_map_hash == m_drawn_filter.ramp_map_hash && memcmp(&m_filter.data, &m_drawn_filter.data, sizeof(m_filter.data)) == 0;
 	if (m_domes.empty() || (same_domes && same_filter))
 		return;
 

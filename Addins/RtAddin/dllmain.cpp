@@ -1974,19 +1974,24 @@ static void read_color_filter()
 
 	Sky::Filter &filter = s_sky.get_filter();
 	filter.data.enabled = 1;
-	if (ps == FilterGainPsHash)
-	{
+	// both of these passes have a map in the second slot
+	const auto read_map = [](uint &id, uint &is_srgb, uint64_t &content_hash) {
 		const std::shared_lock<std::shared_mutex> lock(s_mutex);
 
-		const uint64_t gain_map = s_frame_state.bindings.slots[1].handle;
-		const auto texture = s_shadow_resources.find(gain_map);
+		const uint64_t map = s_frame_state.bindings.slots[1].handle;
+		const auto texture = s_shadow_resources.find(map);
 		if (texture == s_shadow_resources.end() || texture->second.srv().handle == 0)
 			return;
 
 		const format fmt = texture->second.view_desc.format;
-		filter.data.gainMap = s_d3d12device->get_resource_view_descriptor_index(texture->second.srv());
-		filter.data.gainMapIsSrgb = fmt != format_to_default_typed(fmt, 0);
-		filter.gain_map_hash = find_content_hash(gain_map);
+		id = s_d3d12device->get_resource_view_descriptor_index(texture->second.srv());
+		is_srgb = fmt != format_to_default_typed(fmt, 0);
+		content_hash = find_content_hash(map);
+	};
+
+	if (ps == FilterGainPsHash)
+	{
+		read_map(filter.data.gainMap, filter.data.gainMapIsSrgb, filter.gain_map_hash);
 	}
 	else if (ps == FilterTintPsHash)
 	{
@@ -1996,6 +2001,7 @@ static void read_color_filter()
 	}
 	else
 	{
+		read_map(filter.data.rampMap, filter.data.rampMapIsSrgb, filter.ramp_map_hash);
 		filter.data.desaturation = round(limit(s_ps_constants[0].w));
 	}
 }

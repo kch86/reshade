@@ -38,9 +38,9 @@ bool intersect_triangle(float3 dir, float3 v0, float3 v1, float3 v2, out float2 
 }
 
 // bilinear, clamps at the edges
-float4 sample_gain_map(float2 uv)
+float4 sample_map(uint id, bool is_srgb, float2 uv)
 {
-	Texture2D<float4> map = ResourceDescriptorHeap[g_constants.filter.gainMap];
+	Texture2D<float4> map = ResourceDescriptorHeap[id];
 	uint width, height;
 	map.GetDimensions(width, height);
 
@@ -51,7 +51,7 @@ float4 sample_gain_map(float2 uv)
 	for (int i = 0; i < 4; i++)
 	{
 		texels[i] = map.Load(int3(clamp(base + int2(i & 1, i >> 1), 0, last), 0));
-		if (g_constants.filter.gainMapIsSrgb)
+		if (is_srgb)
 			texels[i].rgb = to_srgb_from_linear(texels[i].rgb);
 	}
 
@@ -66,14 +66,17 @@ float3 apply_filter(float3 color)
 	float grey = dot(color, float3(0.3, 0.59, 0.11));
 	if (filter.gainMap != SKY_NO_TEXTURE)
 	{
-		const float4 map_r = sample_gain_map(float2(grey, color.r));
-		const float4 map_gb = sample_gain_map(color.gb);
+		const float4 map_r = sample_map(filter.gainMap, filter.gainMapIsSrgb, float2(grey, color.r));
+		const float4 map_gb = sample_map(filter.gainMap, filter.gainMapIsSrgb, color.gb);
 		// alpha is how much of the color stays
 		color = saturate(lerp(float3(map_r.r, map_gb.gb), color, map_r.a));
 		grey = saturate(lerp(map_r.a, map_r.r, map_r.a));
 	}
 
 	color = saturate(color + saturate(1.0 - (max(color.r, color.g) - color.b)) * filter.tint);
+	// the last pass gets blue from another map
+	if (filter.rampMap != SKY_NO_TEXTURE)
+		color.b = sample_map(filter.rampMap, filter.rampMapIsSrgb, color.gb).b;
 	color = lerp(color, grey, filter.desaturation);
 
 	return color;
