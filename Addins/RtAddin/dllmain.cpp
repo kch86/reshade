@@ -7,7 +7,9 @@
 
 // std
 #include <assert.h>
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <shared_mutex>
 #include <unordered_set>
 #include <vector>
@@ -287,12 +289,18 @@ namespace
 	pipeline s_rain_pipeline;
 	pipeline s_glow_pipeline;
 	pipeline s_smoke_pipeline;
+	pipeline s_smoke_light_pipeline;
 
 	pipeline_layout s_blit_layout;
 	pipeline s_blit_pipeline;
 
 	scopedresource s_output;
 	scopedresourceview s_output_uav, s_output_srv, s_output_rtv;
+
+	// one float4 for each index of the smoke, see Smoke.hlsl
+	constexpr uint32_t MaxSmokeIndices = 6 * 4096;
+	scopedresource s_smoke_light;
+	scopedresourceview s_smoke_light_uav;
 
 	// textures for the path tracer outputs, bound from u1 in this order. they only exist while something needs them
 	constexpr format s_trace_output_formats[] = {
@@ -448,6 +456,7 @@ namespace
 	uint32_t s_rain_timer = 0;
 	uint32_t s_glow_timer = 0;
 	uint32_t s_smoke_timer = 0;
+	uint32_t s_smoke_light_timer = 0;
 
 	bool s_d3d_debug_enabled = false;
 }
@@ -881,6 +890,7 @@ static void load_rt_pipeline()
 	const pipeline rain_pipeline = load_compute_pipeline(_layout, "Shaders/Rain.cso");
 	const pipeline glow_pipeline = load_compute_pipeline(_layout, "Shaders/Glow.cso");
 	const pipeline smoke_pipeline = load_smoke_pipeline(_layout);
+	const pipeline smoke_light_pipeline = load_compute_pipeline(_layout, "Shaders/Smoke_light.cso");
 
 	if (s_pipeline_layout.handle)
 	{
@@ -889,6 +899,7 @@ static void load_rt_pipeline()
 		s_d3d12device->destroy_pipeline(s_rain_pipeline);
 		s_d3d12device->destroy_pipeline(s_glow_pipeline);
 		s_d3d12device->destroy_pipeline(s_smoke_pipeline);
+		s_d3d12device->destroy_pipeline(s_smoke_light_pipeline);
 	}
 
 	s_pipeline_layout = _layout;
@@ -896,6 +907,7 @@ static void load_rt_pipeline()
 	s_rain_pipeline = rain_pipeline;
 	s_glow_pipeline = glow_pipeline;
 	s_smoke_pipeline = smoke_pipeline;
+	s_smoke_light_pipeline = smoke_light_pipeline;
 
 	for (Denoiser *denoiser : s_denoisers)
 	{
@@ -980,6 +992,17 @@ static void init_default_resources()
 	s_desc.address_v = texture_address_mode::wrap;
 	s_d3d12device->create_sampler(s_desc, &s_texture_sampler);
 
+	resource smoke_light;
+	ThrowIfFailed(s_d3d12device->create_resource(
+		resource_desc(MaxSmokeIndices * 4 * sizeof(float), memory_heap::gpu_only, resource_usage::unordered_access),
+		nullptr, resource_usage::unordered_access, &smoke_light));
+	s_smoke_light = scopedresource(s_d3d12device, smoke_light);
+
+	resource_view smoke_light_uav;
+	ThrowIfFailed(s_d3d12device->create_resource_view(
+		smoke_light, resource_usage::unordered_access, resource_view_desc(format::r32g32b32a32_float, 0, MaxSmokeIndices), &smoke_light_uav));
+	s_smoke_light_uav = scopedresourceview(s_d3d12device, smoke_light_uav);
+
 	// 8 for max path count
 	auto [res, view] = sample_gen::gen_sobol_sequence(s_d3d12device, 8, 2048);
 	s_samples_buffer = scopedresource(s_d3d12device, res);
@@ -1036,6 +1059,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_rain_timer = timing::alloc_timer_handle();
 			s_glow_timer = timing::alloc_timer_handle();
 			s_smoke_timer = timing::alloc_timer_handle();
+			s_smoke_light_timer = timing::alloc_timer_handle();
 		}
 	}
 }
@@ -3108,6 +3132,41 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		s_d3d12cmdlist->dispatch(groupX, groupY, 1);
 	};
 
+	// calls draw for each draw of the smoke, with its constants and what else it needs bound
+	auto for_each_smoke_draw = [&](shader_stage stage, auto draw_func)
+	{
+		// the smoke doesn't use the light tiles, so its light takes their place
+		resource_view smoke_uavs[ARRAYSIZE(uavs)];
+		std::copy(std::begin(uavs), std::end(uavs), smoke_uavs);
+		smoke_uavs[1 + TraceOutput_Count] = s_smoke_light_uav.handle();
+
+		uint32_t param_index = 0;
+		for (param_index = 0; param_index < ARRAYSIZE(updates); param_index++)
+		{
+			descriptor_set_update update = updates[param_index];
+			if (update.type == descriptor_type::unordered_access_view)
+				update.descriptors = smoke_uavs;
+			if (((uint64_t *)update.descriptors)[0] != 0)
+				s_d3d12cmdlist->push_descriptors(stage, s_pipeline_layout, param_index, update);
+		}
+
+		// the root signature has no space for more constants, so these replace some that the smoke doesn't use
+		RtConstants smoke_cb = cb;
+		smoke_cb.prevViewProj = get_active_viewproj();
+		smoke_cb.pathCount = 0; // where the light of the draw starts
+		for (const bvh_manager::SmokeDraw &draw : s_bvh_manager.get_smoke_draws())
+		{
+			if (smoke_cb.pathCount + draw.index_count > MaxSmokeIndices)
+				break;
+
+			static_assert(sizeof(smoke_cb.pad) == sizeof(draw.instance_id));
+			memcpy(&smoke_cb.pad, &draw.instance_id, sizeof(smoke_cb.pad));
+			s_d3d12cmdlist->push_constants(stage, s_pipeline_layout, param_index, 0, sizeof(smoke_cb) / sizeof(int), &smoke_cb);
+			draw_func(draw);
+			smoke_cb.pathCount += draw.index_count;
+		}
+	};
+
 	auto draw_smoke = [&]()
 	{
 		render_pass_render_target_desc rt_desc = {
@@ -3121,23 +3180,9 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 
 		s_d3d12cmdlist->bind_pipeline_layout(pipeline_stage::all_graphics, s_pipeline_layout);
 		s_d3d12cmdlist->bind_pipeline(pipeline_stage::all_graphics, s_smoke_pipeline);
-		uint32_t param_index = 0;
-		for (param_index = 0; param_index < ARRAYSIZE(updates); param_index++)
-		{
-			if (((uint64_t *)updates[param_index].descriptors)[0] != 0)
-				s_d3d12cmdlist->push_descriptors(shader_stage::all_graphics, s_pipeline_layout, param_index, updates[param_index]);
-		}
-
-		// the root signature has no space for more constants, and the smoke doesn't use the light tiles
-		RtConstants smoke_cb = cb;
-		smoke_cb.prevViewProj = get_active_viewproj();
-		for (const bvh_manager::SmokeDraw &draw : s_bvh_manager.get_smoke_draws())
-		{
-			static_assert(sizeof(smoke_cb.pad) == sizeof(draw.instance_id));
-			memcpy(&smoke_cb.pad, &draw.instance_id, sizeof(smoke_cb.pad));
-			s_d3d12cmdlist->push_constants(shader_stage::all_graphics, s_pipeline_layout, param_index, 0, sizeof(smoke_cb) / sizeof(int), &smoke_cb);
+		for_each_smoke_draw(shader_stage::all_graphics, [](const bvh_manager::SmokeDraw &draw) {
 			s_d3d12cmdlist->draw(draw.index_count, 1, 0, 0); // the shader reads the indices
-		}
+		});
 		s_d3d12cmdlist->end_render_pass();
 	};
 
@@ -3150,6 +3195,17 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 
 	// always time this too. it comes before the glow, because the sparks are mostly in front of the smoke
 	timing::start_timer(s_d3d12cmdlist, s_smoke_timer);
+	timing::start_timer(s_d3d12cmdlist, s_smoke_light_timer);
+	if (should_draw_smoke())
+	{
+		s_d3d12cmdlist->bind_pipeline_layout(pipeline_stage::compute_shader, s_pipeline_layout);
+		s_d3d12cmdlist->bind_pipeline(pipeline_stage::compute_shader, s_smoke_light_pipeline);
+		for_each_smoke_draw(shader_stage::compute, [](const bvh_manager::SmokeDraw &draw) {
+			s_d3d12cmdlist->dispatch(draw.index_count / 6, 1, 1); // one group for each puff
+		});
+		s_d3d12cmdlist->barrier(s_smoke_light.handle(), resource_usage::unordered_access, resource_usage::unordered_access);
+	}
+	timing::stop_timer(s_d3d12cmdlist, s_smoke_light_timer);
 	if (should_draw_smoke())
 	{
 		const resource written[] = { s_output.handle(), s_trace_outputs[TraceOutput_HitDistance].handle() };
@@ -3559,7 +3615,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::Text("denoise: %.2fms", timing::get_timer_value(s_denoiser_timer));
 	ImGui::Text("fog: %.2fms", timing::get_timer_value(s_fog_timer));
 	ImGui::Text("rain: %.2fms", timing::get_timer_value(s_rain_timer));
-	ImGui::Text("smoke: %.2fms", timing::get_timer_value(s_smoke_timer));
+	ImGui::Text("smoke: %.2fms (light: %.2fms)", timing::get_timer_value(s_smoke_timer), timing::get_timer_value(s_smoke_light_timer));
 	ImGui::Text("glow: %.2fms", timing::get_timer_value(s_glow_timer));
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
@@ -3632,6 +3688,8 @@ static void do_shutdown()
 
 	s_empty_buffer.free();
 	s_empty_srv.free();
+	s_smoke_light.free();
+	s_smoke_light_uav.free();
 
 	s_dynamic_resources.clear();
 	s_content_hashes.clear();

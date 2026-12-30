@@ -4,8 +4,8 @@
 
 // the smoke of the tires. the game draws it as a few dozen puffs, each a quad that faces the camera. they are blended over the final
 // image like in the game, because up to 19 of them cover a pixel, each with its own normal and depth, which a denoiser can't follow.
-// the light is only found at a few points of each puff, so its cost doesn't depend on how much of the screen they cover. there are no
-// random numbers, because nothing would average the noise
+// smoke_light finds the light first, only at a few points of each puff, so its cost doesn't depend on how much of the screen they
+// cover. there are no random numbers, because nothing would average the noise
 
 // the brightest lights get a shadow ray. the others are shadowed by the average of these
 #define SMOKE_SHADOW_RAYS 4
@@ -16,6 +16,9 @@
 #define SMOKE_BOUNCE_SHADOW_RAYS 2
 // angle that each of them stands for. the textures are blurred by it, or the light would flicker
 #define SMOKE_RAY_WIDTH 0.9
+
+// the light that white smoke sends to the camera, for each index of each puff. in place of the light tiles, which the smoke doesn't use
+RWBuffer<float4> g_smoke_light : register(u8);
 
 struct SmokeVertex
 {
@@ -29,6 +32,12 @@ struct SmokeVertex
 uint get_smoke_instance()
 {
 	return asuint(g_constants.pad); // set for each draw
+}
+
+// where the light of this draw starts in g_smoke_light
+uint get_smoke_light_start()
+{
+	return g_constants.pathCount; // set for each draw, the smoke has no paths
 }
 
 // smoke has no normal and gets the light from all sides. surfaces only get it from the side of their normal
@@ -128,37 +137,28 @@ float3 get_smoke_lights(float3 pos, float3 normal, uint shadow_rays)
 	return visible;
 }
 
-// light that white smoke at this position sends to the camera. smoke sends the light evenly in all directions
-float3 get_smoke_radiance(float3 pos)
+// what white smoke gets from one of the directions around it: the sky, or the light that the road, walls and cars reflect. the
+// directions are spread evenly, and the result is the share of this one
+float3 get_smoke_surroundings(float3 pos, uint direction)
 {
-	float3 radiance = get_smoke_lights(pos, 0.0, SMOKE_SHADOW_RAYS) / (4.0 * M_PI);
+	RayDesc ray;
+	ray.TMin = 1e-5;
+	ray.TMax = g_constants.max_t;
+	ray.Origin = pos;
+	const float z = 1.0 - (2.0 * direction + 1.0) / SMOKE_BOUNCE_RAYS;
+	const float azimuth = direction * 2.3999632; // golden angle
+	ray.Direction = float3(sqrt(1.0 - z * z) * float2(cos(azimuth), sin(azimuth)), z);
 
-	// what the smoke sees around it: the sky, or the light that the road, walls and cars reflect. the directions are spread evenly
-	for (uint d = 0; d < SMOKE_BOUNCE_RAYS; d++)
-	{
-		RayDesc ray;
-		ray.TMin = 1e-5;
-		ray.TMax = g_constants.max_t;
-		ray.Origin = pos;
-		const float z = 1.0 - (2.0 * d + 1.0) / SMOKE_BOUNCE_RAYS;
-		const float azimuth = d * 2.3999632; // golden angle
-		ray.Direction = float3(sqrt(1.0 - z * z) * float2(cos(azimuth), sin(azimuth)), z);
+	// glass is not in this mask
+	const RayHit hit = trace_ray_closest_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest);
+	if (hit.hitT < 0.0)
+		return get_sky(ray.Direction) / SMOKE_BOUNCE_RAYS;
 
-		// glass is not in this mask
-		const RayHit hit = trace_ray_closest_any<VisitorShadow>(g_rtScene, ray, InstanceMask_opaque_alphatest);
-		if (hit.hitT < 0.0)
-		{
-			radiance += get_sky(ray.Direction) / SMOKE_BOUNCE_RAYS;
-			continue;
-		}
-
-		// emissive surfaces are left out. most of them are in the light list already, and the others are too small for so few rays
-		Material mtrl;
-		Surface surface;
-		fetchMaterialAndSurface(ray, hit, SMOKE_RAY_WIDTH, mtrl, surface);
-		radiance += diffuse_reflectance(mtrl.base_color, mtrl.metalness) / M_PI * get_smoke_lights(surface.pos, surface.shading_normal, SMOKE_BOUNCE_SHADOW_RAYS) / SMOKE_BOUNCE_RAYS;
-	}
-	return radiance;
+	// emissive surfaces are left out. most of them are in the light list already, and the others are too small for so few rays
+	Material mtrl;
+	Surface surface;
+	fetchMaterialAndSurface(ray, hit, SMOKE_RAY_WIDTH, mtrl, surface);
+	return diffuse_reflectance(mtrl.base_color, mtrl.metalness) / M_PI * get_smoke_lights(surface.pos, surface.shading_normal, SMOKE_BOUNCE_SHADOW_RAYS) / SMOKE_BOUNCE_RAYS;
 }
 
 float3 fetch_smoke_pos(RtInstanceAttachments att, uint index)
@@ -177,41 +177,95 @@ float2 fetch_smoke_uv(RtInstanceAttachments att, uint index)
 	return vb.Load<float2>(index * att.uv.stride + att.uv.offset);
 }
 
+// two triangles are a puff
+struct Puff
+{
+	uint indices[6];
+	float3 corners[6];
+	float3 center;
+
+	// the game leaves puffs that are gone in the buffer, without any size
+	bool is_visible(uint corner)
+	{
+		return distance(corners[corner], center) >= 1e-3;
+	}
+};
+
+Puff fetch_puff(RtInstanceAttachments att, uint index)
+{
+	Puff puff;
+	puff.center = 0.0;
+	for (uint i = 0; i < 6; i++)
+	{
+		puff.indices[i] = fetchIndices(att, index * 2 + i / 3)[i % 3];
+		puff.corners[i] = fetch_smoke_pos(att, puff.indices[i]);
+		puff.center += puff.corners[i] / 6.0;
+	}
+	return puff;
+}
+
+groupshared float3 s_corner_light[6];
+groupshared float3 s_surroundings[SMOKE_BOUNCE_RAYS];
+
+// one group for each puff, and one thread for each direction and corner, so that the few puffs still keep the whole gpu busy.
+// the light of the lamps can change a lot within a puff, but what comes from the surroundings is about the same for all of it
+[numthreads(6 + SMOKE_BOUNCE_RAYS, 1, 1)]
+void smoke_light(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
+{
+	const Puff puff = fetch_puff(g_attachments_buffer[get_smoke_instance()], group.x);
+
+	if (thread < 6)
+	{
+		// both triangles share two of the corners
+		uint first = 0;
+		while (first < thread && puff.indices[first] != puff.indices[thread])
+			first++;
+
+		// the texture is only thick in the middle, and the corners are often in the ground. smoke sends the light evenly in all directions
+		float3 light = 0.0;
+		if (first == thread && puff.is_visible(thread))
+			light = get_smoke_lights(lerp(puff.center, puff.corners[thread], 0.4), 0.0, SMOKE_SHADOW_RAYS) / (4.0 * M_PI);
+		s_corner_light[thread] = light;
+	}
+	else
+	{
+		s_surroundings[thread - 6] = puff.is_visible(0) ? get_smoke_surroundings(puff.center, thread - 6) : 0.0;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (thread < 6)
+	{
+		uint first = 0;
+		while (first < thread && puff.indices[first] != puff.indices[thread])
+			first++;
+
+		float3 light = s_corner_light[first];
+		for (uint i = 0; i < SMOKE_BOUNCE_RAYS; i++)
+			light += s_surroundings[i];
+		g_smoke_light[get_smoke_light_start() + group.x * 6 + thread] = float4(light, 0.0);
+	}
+}
+
 SmokeVertex smoke_vs(uint id : SV_VertexID)
 {
 	const RtInstanceAttachments att = g_attachments_buffer[get_smoke_instance()];
-	const uint corner = id % 3;
-	const uint3 indices = fetchIndices(att, id / 3);
+	const Puff puff = fetch_puff(att, id / 6);
+	const uint corner = id % 6;
 
 	SmokeVertex result = (SmokeVertex)0;
-	result.world_pos = fetch_smoke_pos(att, indices[corner]);
-
-	// two triangles are a puff
-	const uint quad = id / 6;
-	float3 center = 0.0;
-	for (uint t = 0; t < 2; t++)
-	{
-		const uint3 quad_indices = fetchIndices(att, quad * 2 + t);
-		for (uint v = 0; v < 3; v++)
-			center += fetch_smoke_pos(att, quad_indices[v]) / 6.0;
-	}
-
-	// the game leaves puffs that are gone in the buffer, without any size
-	const float size = distance(result.world_pos, center);
-	if (size < 1e-3)
+	result.world_pos = puff.corners[corner];
+	if (!puff.is_visible(corner))
 		return result;
 
 	// there is no depth buffer, so the depth only has to be valid in front of the camera
 	const float4 clip = mul(float4(result.world_pos, 1.0), g_constants.prevViewProj); // the one of this frame, see draw_smoke
 	result.position = float4(clip.xy, 0.5 * clip.w, clip.w);
 
-	const float3 baries = float3(corner == 0, corner == 1, corner == 2);
-	result.uv = fetch_smoke_uv(att, indices[corner]);
+	result.uv = fetch_smoke_uv(att, puff.indices[corner]);
 	// doubled like all vertex colors of the game
-	result.color = has_baked_color(att) ? 2.0 * fetchVertexColor(att, indices, baries.yz) : 1.0;
-
-	// the texture is only thick in the middle, and the corners are often in the ground
-	result.light = get_smoke_radiance(lerp(center, result.world_pos, 0.4));
+	result.color = has_baked_color(att) ? 2.0 * fetchVertexColor(att, puff.indices[corner].xxx, 0.0) : 1.0;
+	result.light = g_smoke_light[get_smoke_light_start() + id].rgb;
 	return result;
 }
 
