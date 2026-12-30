@@ -545,7 +545,7 @@ void bvh_manager::match_instances(std::vector<RtInstance> &instances)
 	}
 }
 
-bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list* cmd_list, command_queue* cmd_queue)
+bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyBrakes &apply_brakes, command_list* cmd_list, command_queue* cmd_queue)
 {
 	PROFILE_SCOPE("bvh_manager::build_tlas");
 
@@ -676,13 +676,20 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list
 					per_instance_attachment.begin(),
 					per_instance_attachment.begin() + attachmentsPerInstance);
 
+				Material mtrl = instanceData.mtrl;
+				if (mtrl.brake_light > 0.0f && base_transform)
+				{
+					const instance_matching::Position &velocity = instanceData.velocity;
+					apply_brakes(blas_desc, instanceData.transform, sqrtf(instance_matching::distance_sq(velocity, {})), mtrl);
+				}
+
 				RtInstanceData rt_instance_data;
-				rt_instance_data.diffuse = instanceData.mtrl.diffuse;
-				rt_instance_data.diffuse_range = DirectX::XMVectorSetW(instanceData.mtrl.diffuse_range, instanceData.mtrl.coat_roughness);
-				rt_instance_data.specular = instanceData.mtrl.specular;
-				rt_instance_data.emissive = instanceData.mtrl.emissive;
-				rt_instance_data.roughness = instanceData.mtrl.roughness;
-				rt_instance_data.metalness = instanceData.mtrl.metalness;
+				rt_instance_data.diffuse = mtrl.diffuse;
+				rt_instance_data.diffuse_range = DirectX::XMVectorSetW(mtrl.diffuse_range, mtrl.coat_roughness);
+				rt_instance_data.specular = mtrl.specular;
+				rt_instance_data.emissive = mtrl.emissive;
+				rt_instance_data.roughness = mtrl.roughness;
+				rt_instance_data.metalness = mtrl.metalness;
 				rt_instance_data.toWorldPrevT = toPrevWorldTransform;
 				rt_instance_data.flags = 0;
 				if ((instance.instance_mask & InstanceMask_opaque_alphatest) != 0)
@@ -691,9 +698,9 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list
 					rt_instance_data.flags |= InstanceFlag_has_prev;
 				if (m_highlighted_draw != 0 && instanceData.draw_id == m_highlighted_draw)
 					rt_instance_data.flags |= InstanceFlag_highlight;
-				if (instanceData.mtrl.fixed_roughness)
+				if (mtrl.fixed_roughness)
 					rt_instance_data.flags |= InstanceFlag_fixed_roughness;
-				if (m_enable_mesh_lights && instanceData.mtrl.type == Material_Emissive && instanceData.mtrl.cast_light > 0.0f && blas_desc.ib.count >= 3)
+				if (m_enable_mesh_lights && mtrl.type == Material_Emissive && mtrl.cast_light > 0.0f && blas_desc.ib.count >= 3)
 				{
 					rt_instance_data.flags |= InstanceFlag_mesh_light;
 
@@ -702,10 +709,10 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, command_list
 					light.data.instance_id = instance.instance_id;
 					light.data.triangle_count = blas_desc.ib.count / 3;
 					light.geometry = blas_desc;
-					light.scale = instanceData.mtrl.cast_light;
+					light.scale = mtrl.cast_light;
 					m_mesh_lights.push_back(light);
 				}
-				rt_instance_data.mtrl = instanceData.mtrl.type;
+				rt_instance_data.mtrl = mtrl.type;
 				instance_data.push_back(rt_instance_data);
 				m_instance_draws_flat.push_back(instanceData.draw_id);
 			}

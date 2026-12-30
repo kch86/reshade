@@ -471,6 +471,8 @@ void NrdDenoiser::run_own_pass(const DenoiserFrame &frame, const Camera &camera,
 	cb.reset = reset;
 	cb.maxHistory = std::max(m_max_history, 1);
 	cb.frameIndex = m_frame_index;
+	for (uint32_t i = 0; i < SWITCHED_LAMPS_COUNT; i++)
+		cb.switchedLamps[i] = DirectX::XMLoadFloat4(&frame.switched_lamps[i]);
 
 	auto get_user = [&](nrd::ResourceType type) -> Texture & { return m_user_textures[static_cast<size_t>(type)]; };
 

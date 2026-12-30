@@ -88,6 +88,8 @@ namespace mtrldb
 		// for emissive and additive materials
 		float emission = 1.0f; // scale of the texture
 		float cast_light = 0.0f; // brightness of the light on other surfaces, relative to how bright it looks
+		// for the red lamps of cars. how much brighter they are while the car brakes. 0 if they always stay the same
+		float brake_light = 0.0f;
 		float opacity = 1.0f; // 0 to 1, for rain. scales the opacity that it has in the game
 		// scales of the roughness while driving, on top of the pattern in the texture. menus and garages don't use them
 		float dry_roughness = 1.0f;
