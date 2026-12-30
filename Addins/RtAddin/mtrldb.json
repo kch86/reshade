@@ -47,7 +47,8 @@
 	// if several materials match a draw, the most specific one wins. from most to least specific:
 	//   index range, texture, vb, ib, constants, ps, vs
 	//
-	// type: standard, additive, coat, glass, headlight, emissive or rain
+	// type: standard, additive, coat, glass, headlight, emissive, rain or retroreflective
+	//   retroreflective sends light back to the lamp. needs metalness 1. roughness is how far the light spreads around the lamp
 	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not. those that are a decal in the
 	//   material data of the game stay standard
 	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game.
@@ -170,11 +171,20 @@
 			"name" : "street lamp glow",
 			"match" : [
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2751, "index_count" : 36 },
-				{ "texture" : 5787560210838247504 }, // in the city
 			],
 			"type" : "additive",
 			"emission" : 6,
 			"fake_fog" : true,
+		},
+		{
+			// the same around the lamps in the city. most of them have no fog in lightdb.json, so nothing would replace these
+			"name" : "light flare",
+			"match" : [
+				{ "texture" : 5787560210838247504 }, // SFX_FLARE_GLOWA in the game
+				{ "texture" : 11250286267823054643 }, // SFX_LIGHT_BEAMA
+			],
+			"type" : "additive",
+			"emission" : 6,
 		},
 		{
 			// these only glow. their light comes from the light db
@@ -204,6 +214,26 @@
 			],
 			"type" : "additive",
 			"emission" : 6,
+		},
+		{
+			// orange plates on the guard rails of the tunnels. the game always draws them bright, as if they reflected the headlights.
+			// real ones send the light back in a much smaller cone. that is so bright here that the tone mapping makes them white
+			"name" : "guard rail reflector",
+			"match" : [
+				{ "texture" : 17717159588111525459 },
+			],
+			"type" : "retroreflective",
+			"metalness" : 1,
+			"roughness" : 0.5,
+		},
+		{
+			// only glows, its light comes from the light db
+			"name" : "XO_Tunnel_Light_A",
+			"match" : [
+				{ "vb" : 15724282201374345785, "ib" : 15222560056722872216, "index_offset" : 0, "index_count" : 306 },
+			],
+			"type" : "emissive",
+			"emission" : 1,
 		},
 		{
 			"name" : "city",

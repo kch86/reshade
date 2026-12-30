@@ -259,7 +259,7 @@ Material fetchMaterial(uint instance_id, float2 uv, float mip, uint3 indices, fl
 	float3 combined_base = textureAlbedo.rgb * baseColorTint;
 
 	// the color of the metal in paint is the diffuse color
-	if (data.metalness > 0.0 && data.mtrl != Material_Coat)
+	if (data.metalness > 0.0 && data.mtrl != Material_Coat && data.mtrl != Material_Retroreflective)
 	{
 		// the textures are made for diffuse lighting without gamma correction. their linear color is far darker than
 		// what real metals reflect (0.5 to 0.9), so take the value in the texture as the reflectance
@@ -290,6 +290,13 @@ Material fetchMaterial(uint instance_id, float2 uv, float mip, uint3 indices, fl
 			glow *= pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
 		}
 		emissive += glow;
+	}
+
+	if (data.mtrl == Material_Retroreflective && has_baked_color(att))
+	{
+		// the game fakes it with bright vertex colors, so they are its color and not baked light
+		combined_base *= pow(2.0 * fetchVertexColor(att, indices, baries).rgb, 2.2);
+		combined_base /= max(1.0, max(combined_base.r, max(combined_base.g, combined_base.b)));
 	}
 
 	if (!is_opaque && data.mtrl != Material_Glass && data.mtrl != Material_Headlight && has_baked_color(att))

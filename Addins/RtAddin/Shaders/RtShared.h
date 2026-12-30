@@ -103,6 +103,7 @@ enum MaterialType : uint
 	Material_Headlight,			// headlight only
 	Material_Emissive,			// interprets albedo as emissive
 	Material_Rain,				// drawn on top of the denoised image, see Rain.hlsl
+	Material_Retroreflective,	// sends light back to where it came from, like the reflectors of a road
 };
 
 enum InstanceFlag : uint
