@@ -4,7 +4,7 @@
 // finds the instances under a pixel for the material editor
 
 RaytracingAccelerationStructure g_rtScene : register(t0);
-RaytracingAccelerationStructure g_rtGlow : register(t1); // additive surfaces
+RaytracingAccelerationStructure g_rtGlow : register(t1); // additive surfaces and smoke
 
 RWBuffer<uint> g_hits : register(u0); // number of hits, followed by their instance ids from front to back
 

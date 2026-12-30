@@ -4,6 +4,7 @@
 #include "camera.h"
 
 #include <reshade.hpp>
+#include <algorithm>
 #include "hash.h"
 #include "profiling.h"
 
@@ -97,6 +98,7 @@ void bvh_manager::update()
 
 	prune_stale_geo();
 	m_frame_id++;
+	m_draw_order = 0;
 }
 
 void bvh_manager::destroy()
@@ -337,6 +339,8 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			.stream_hash = m_current_draw_stream_hash
 	};
 
+	const uint32_t draw_order = m_draw_order++;
+
 	// combine the stream and draw data into one hash
 	// use this to track instance count per frame
 	XXH64_hash_t combined_hash = XXH3_64bits(&combinedHashData, sizeof(combinedHashData));
@@ -383,6 +387,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			.mtrl = desc.material,
 			.last_visible = m_frame_id,
 			.draw_id = desc.draw_id,
+			.draw_order = draw_order,
 		});
 
 		m_geometry.push_back(desc.blas_desc);
@@ -411,6 +416,16 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 
 		GeometryState &geostate = m_geo_state[index];
 		geostate.last_visible = m_frame_id;
+
+		// the game puts a different number of puffs, sparks or drops into the same buffer each time
+		if (desc.dynamic)
+		{
+			const BlasBuildDesc &old = m_geometry[index];
+			geostate.needs_rebuild |=
+				old.vb.count != desc.blas_desc.vb.count || old.vb.offset != desc.blas_desc.vb.offset ||
+				old.ib.count != desc.blas_desc.ib.count || old.ib.offset != desc.blas_desc.ib.offset;
+			m_geometry[index] = desc.blas_desc;
+		}
 
 		//update the attachments in case they've changed
 		Attachment &attachment = m_attachments[index];
@@ -441,6 +456,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 			instance.mtrl = desc.material;
 			instance.last_visible = m_frame_id;
 			instance.draw_id = desc.draw_id;
+			instance.draw_order = draw_order;
 		}
 		else
 		{
@@ -450,6 +466,7 @@ void bvh_manager::on_geo_draw(DrawDesc& desc)
 				.mtrl = desc.material,
 				.last_visible = m_frame_id,
 				.draw_id = desc.draw_id,
+				.draw_order = draw_order,
 			});
 		}
 	}
@@ -612,6 +629,8 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyB
 		m_instance_draws_flat.clear();
 		m_mesh_lights.clear();
 		m_has_rain = false;
+		m_has_glow = false;
+		m_smoke_draws.clear();
 
 		int totalInstanceCount = 0;
 		for (size_t i = 0; i < m_instances.size(); i++)
@@ -698,13 +717,17 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyB
 
 				const bool is_rain = instanceData.mtrl.type == Material_Rain;
 				const bool is_additive = instanceData.mtrl.type == Material_Standard_Additive && blas_desc.transparent;
-				instance.instance_mask = is_rain ? InstanceMask_rain : get_instance_mask(blas_desc);
+				const bool is_smoke = instanceData.mtrl.type == Material_Smoke && blas_desc.transparent;
+				instance.instance_mask = is_rain ? InstanceMask_rain : is_smoke ? InstanceMask_smoke : get_instance_mask(blas_desc);
 				m_has_rain |= is_rain;
+				m_has_glow |= is_additive;
 
 				instance.instance_id = totalInstanceCount;
+				if (is_smoke)
+					m_smoke_draws.push_back({ instance.instance_id, static_cast<uint32_t>(blas_desc.ib.count), instanceData.draw_order });
 				totalInstanceCount++;
 
-				(is_additive ? glow_instances : instances).push_back(instance);
+				(is_additive || is_smoke ? glow_instances : instances).push_back(instance);
 				attachments.insert(
 					attachments.end(),
 					per_instance_attachment.begin(),
@@ -756,6 +779,8 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyB
 				m_instance_draws_flat.push_back(instanceData.draw_id);
 			}
 		}
+
+		std::sort(m_smoke_draws.begin(), m_smoke_draws.end(), [](const SmokeDraw &a, const SmokeDraw &b) { return a.draw_order < b.draw_order; });
 
 		m_instances_flat = std::move(instances);
 		m_glow_instances_flat = std::move(glow_instances);
