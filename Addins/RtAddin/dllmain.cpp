@@ -367,8 +367,9 @@ namespace
 	bool s_ui_random_lights = true;
 	bool s_ui_light_ranges = true; // only for random lights
 	bool s_ui_light_tiles = true; // same
-	bool s_ui_fog = true; // around the lights
-	float s_ui_fog_strength = 1.0f;
+	bool s_ui_fog = true; // see "fog" in lightdb.json
+	bool s_ui_fog_shadows = true;
+	bool s_ui_fog_half_size = true;
 	bool s_reload_shaders = false; // set by the overlay, for the start of the next frame
 	float s_ui_unseen_light_weight = 0.03f; // only for light tiles
 	int s_ui_light_candidates = 4;
@@ -709,6 +710,7 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	mtrl.cast_light = material->cast_light;
 	mtrl.brake_light = material->brake_light;
 	mtrl.is_fake_fog = material->is_fake_fog;
+	mtrl.height_fog = material->height_fog;
 	if (material->type == Material_Rain)
 		mtrl.diffuse = XMVectorSetW(mtrl.diffuse, XMVectorGetW(mtrl.diffuse) * material->opacity);
 	if (material->roughness)
@@ -2481,6 +2483,7 @@ static void update_rt()
 
 	s_bvh_manager.enable_mesh_lights(s_ui_local_lights && s_ui_local_light_brightness > 0.0f);
 	s_bvh_manager.hide_fake_fog(should_draw_fog());
+	s_bvh_manager.enable_fog_lights(should_draw_fog());
 	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
 	s_lights.find_braking_cars();
 	s_tlas = s_bvh_manager.build_tlas(
@@ -2660,11 +2663,11 @@ static Denoiser *get_active_denoiser()
 	return s_ui_show_debug == DebugView_None ? s_denoisers[s_ui_denoiser] : nullptr;
 }
 
-// the fog around the lights is part of this frame
+// the fog is part of this frame
 static bool should_draw_fog()
 {
 	const Denoiser *denoiser = get_active_denoiser();
-	return s_ui_fog && s_ui_local_lights && s_ui_local_light_brightness > 0.0f && !s_ui_furnace &&
+	return s_ui_fog && lightdb::get_height_fog().density > 0.0f && !s_ui_furnace &&
 		s_ui_show_debug == DebugView_None && !(denoiser && denoiser->shows_debug_view());
 }
 
@@ -2801,22 +2804,32 @@ static void run_denoiser(uint32_t width, uint32_t height)
 	s_denoiser_has_history = denoiser != nullptr;
 }
 
-static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, resource_view light_profiles)
+// what the lights are in for the path tracer. everything has to be a valid view
+struct LightViews
 {
-	const uint32_t volume_count = static_cast<uint32_t>(s_lights.get_fog().size());
+	resource_view lights;
+	resource_view mesh_lights;
+	resource_view light_triangles;
+	resource_view profiles;
+	resource_view sky;
+};
 
+static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, const LightViews &views)
+{
 	// always time this, same as the denoiser
 	timing::start_timer(s_d3d12cmdlist, s_fog_timer);
-	if (should_draw_fog() && volume_count > 0)
+	if (should_draw_fog())
 	{
+		// the sky shines on the fog too
+		const float sky_brightness = s_ui_sky_brightness;
 		s_light_fog.draw({
 			.cmd_list = s_d3d12cmdlist,
 			.width = width,
 			.height = height,
 			.tlas = tlas,
-			.volumes = s_lights.upload_fog(s_d3d12device),
-			.volume_count = volume_count,
-			.light_profiles = light_profiles,
+			.lights = views.lights,
+			.light_count = static_cast<uint32_t>(s_lights.get_lights().size()),
+			.light_profiles = views.profiles,
 			.sampler = s_texture_sampler,
 			.hit_distance = s_trace_outputs[TraceOutput_HitDistance].handle(),
 			.hit_distance_srv = s_trace_output_srvs[TraceOutput_HitDistance].handle(),
@@ -2825,7 +2838,16 @@ static void draw_fog(uint32_t width, uint32_t height, resource_view tlas, resour
 			.viewproj = get_active_viewproj(),
 			.view_pos = getViewPos(),
 			.jitter = get_jitter(),
-			.strength = s_ui_fog_strength,
+			.scene_lights = &s_lights.get_lights(),
+			.height_fog = lightdb::get_height_fog(),
+			.mesh_lights = views.mesh_lights,
+			.light_triangles = views.light_triangles,
+			.sky = views.sky,
+			.has_sky = s_sky.is_visible(),
+			.sky_color = s_sky.is_visible() ? XMFLOAT3(sky_brightness, sky_brightness, sky_brightness) :
+				XMFLOAT3(s_ui_sky_color[0], s_ui_sky_color[1], s_ui_sky_color[2]),
+			.shadows = s_ui_fog_shadows,
+			.half_size = s_ui_fog_half_size,
 		});
 	}
 	else
@@ -2889,7 +2911,15 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
 			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_game_camera.get_pos(), s_has_player_car ? &s_player_car : nullptr, s_ui_local_light_brightness);
 		if (s_ui_local_lights)
-			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness);
+		{
+			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness, false);
+			s_lights.end_surface_lights();
+			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness, true);
+		}
+		else
+		{
+			s_lights.end_surface_lights();
+		}
 	}
 	resource_view lights_srv = s_lights.upload(s_d3d12device);
 	resource_view mesh_lights_srv = s_lights.upload_mesh_lights(s_d3d12device);
@@ -2928,7 +2958,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	cb.outputMask = output_mask;
 	cb.writeImage = get_active_denoiser() == nullptr;
 	cb.jitter = get_jitter();
-	cb.lightCount = static_cast<uint32_t>(s_lights.get_lights().size());
+	cb.lightCount = s_lights.get_surface_light_count();
 	if (s_ui_light_ranges)
 		cb.lightSampling |= LightSampling_Ranges;
 	if (s_ui_light_tiles && s_light_tiles.has_prev())
@@ -3040,7 +3070,13 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 	}
 	timing::stop_timer(s_d3d12cmdlist, s_glow_timer);
 
-	draw_fog(width, height, tlas_srv, get_srv2(light_profiles_srv));
+	draw_fog(width, height, tlas_srv, {
+		.lights = get_srv2(lights_srv),
+		.mesh_lights = get_srv2(mesh_lights_srv),
+		.light_triangles = get_srv2(light_triangles_srv),
+		.profiles = get_srv2(light_profiles_srv),
+		.sky = get_srv2(sky_srv),
+	});
 
 	// always time this too
 	timing::start_timer(s_d3d12cmdlist, s_rain_timer);
@@ -3240,15 +3276,24 @@ static void draw_light_db(reshade::api::effect_runtime *)
 	lights_changed |= ImGui::SliderInt("Light Candidates", &s_ui_light_candidates, 1, max_candidates, "%d", ImGuiSliderFlags_AlwaysClamp);
 	lights_changed |= ImGui::SliderFloat("Skip Shadow Rays Below", &s_ui_dim_light, 0.0f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 	// this also shows or hides the fog of the game, which is in the history of the denoiser
-	lights_changed |= ImGui::Checkbox("Fog Cones", &s_ui_fog);
-	if (s_ui_fog && ImGui::SliderFloat("Fog Strength", &s_ui_fog_strength, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic))
-		s_light_fog.reset();
-	// "fog_shadows" of each light in lightdb.json
-	for (lightdb::LightDef &light : lightdb::get_lights())
+	lights_changed |= ImGui::Checkbox("Fog", &s_ui_fog);
+	bool fog_changed = false;
+	if (s_ui_fog)
 	{
-		if (s_ui_fog && light.fog > 0.0f && ImGui::Checkbox(("Fog Shadows: " + light.name).c_str(), &light.fog_shadows))
-			s_light_fog.reset();
+		// starts with the values in lightdb.json, same as the sun
+		HeightFog &fog = lightdb::get_height_fog();
+		fog_changed |= ImGui::SliderFloat("Fog Density", &fog.density, 0.0f, 0.2f, "%.4f", ImGuiSliderFlags_Logarithmic);
+		fog_changed |= ImGui::SliderFloat3("Fog Color", &fog.color.x, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		fog_changed |= ImGui::DragFloat("Fog Height", &fog.height, 0.5f, -1e5f, 1e5f, "%.1f");
+		fog_changed |= ImGui::SliderFloat("Fog Falloff", &fog.falloff, 1.0f, 1000.0f, "%.1f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+		fog_changed |= ImGui::SliderFloat("Fog Forward Scattering", &fog.forward, -0.95f, 0.95f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		fog_changed |= ImGui::SliderFloat("Fog Back Scattering", &fog.back, -0.95f, 0.95f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		fog_changed |= ImGui::SliderFloat("Fog Back Share", &fog.back_share, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		fog_changed |= ImGui::Checkbox("Fog Shadow Rays", &s_ui_fog_shadows);
+		fog_changed |= ImGui::Checkbox("Fog Half Size", &s_ui_fog_half_size);
 	}
+	if (fog_changed)
+		s_light_fog.reset();
 	if (lights_changed)
 	{
 		s_light_fog.reset();

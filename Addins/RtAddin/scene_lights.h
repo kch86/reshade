@@ -62,10 +62,12 @@ public:
 	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them.
 	// the car is the one of the player, or null if there is none
 	void add_local_lights(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, const game_car::Place *car, float brightness);
-	// adds the emissive meshes
-	void add_mesh_lights(reshade::api::device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness);
+	// adds the emissive meshes, either those that are lights everywhere or those that are only lights for the fog
+	void add_mesh_lights(reshade::api::device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness, bool only_fog);
+	// call this after adding the lights for the path tracer. the ones that are added later only shine on the fog
+	void end_surface_lights() { m_surface_light_count = static_cast<uint32_t>(m_lights.size()); }
 	// removes all lights, but keeps the draws
-	void remove_lights() { m_lights.clear(); m_mesh_lights.clear(); m_fog.clear(); }
+	void remove_lights() { m_lights.clear(); m_mesh_lights.clear(); m_surface_light_count = 0; }
 	// call this at the start of a frame
 	void clear();
 	void reload();
@@ -76,12 +78,12 @@ public:
 	// null if there are no lights
 	reshade::api::resource_view upload(reshade::api::device *device);
 	reshade::api::resource_view upload_mesh_lights(reshade::api::device *device);
-	reshade::api::resource_view upload_fog(reshade::api::device *device);
 	// a texture array with all profiles of the light db
 	reshade::api::resource_view upload_profiles(reshade::api::command_list *cmd_list);
 	const std::vector<RtLight> &get_lights() const { return m_lights; }
+	// the first lights of the list are for the path tracer, see end_surface_lights
+	uint32_t get_surface_light_count() const { return m_surface_light_count; }
 	const std::vector<RtMeshLight> &get_mesh_lights() const { return m_mesh_lights; }
-	const std::vector<RtFogVolume> &get_fog() const { return m_fog; }
 
 private:
 	// a light in the space of its mesh
@@ -150,8 +152,6 @@ private:
 	const MeshBounds &get_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 
-	void add_fog(const lightdb::LightDef &def, const RtLight &light, float brightness);
-
 	static Placements find_placements(const lightdb::LightDef &light, const Mesh &mesh);
 
 	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw
@@ -166,11 +166,10 @@ private:
 	std::vector<PersistentLight> m_persistent_lights;
 	std::unordered_map<uint64_t, Placements> m_placements; // by the contents of the mesh and how to place the lights
 	std::vector<RtMeshLight> m_mesh_lights;
-	std::vector<RtFogVolume> m_fog;
+	uint32_t m_surface_light_count = 0;
 	std::unordered_map<uint64_t, MeshBounds> m_mesh_bounds; // by the buffers of the mesh
 	bvh_manager::FrameUploadBuffer m_buffer;
 	bvh_manager::FrameUploadBuffer m_mesh_buffer;
-	bvh_manager::FrameUploadBuffer m_fog_buffer;
 	scopedresource m_profiles;
 	scopedresourceview m_profiles_srv;
 	uint32_t m_profiles_version = 0; // of the light db that they are from

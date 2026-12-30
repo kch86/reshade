@@ -70,7 +70,9 @@
 	// opacity: 0 to 1, for rain. scales the opacity that it has in the game, lower is more transparent. 1 if this is missing
 	// dry_roughness, wet_roughness: 0 to 4, for standard. scales of the roughness on top of the pattern in the texture, while driving.
 	//   menus and garages don't use them. dry is 1 if it is missing, and wet is the same as dry
-	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog cones of lightdb.json are on
+	// fake_fog: the game draws the fog in the cone of a light with it. hidden while the fog of lightdb.json is on
+	// height_fog: scales the light of an emissive material on the height fog of lightdb.json. it's relative to cast_light, and 1 if it is
+	//   missing. a material without cast_light doesn't shine on the fog if it is missing. 1 is as bright as it looks then
 	"materials" : [
 		{
 			// the body paint has its own constants on every car. most other parts share theirs between all cars and have
@@ -160,6 +162,7 @@
 			],
 			"type" : "emissive",
 			"cast_light" : 40,
+			"height_fog" : 3,
 		},
 		{
 			// these only glow. the light on the garage comes from the light db
@@ -169,6 +172,7 @@
 			],
 			"type" : "emissive",
 			"emission" : 1.5,
+			"height_fog" : 3,
 		},
 		{
 			// quads that are added on top of each other. the game adds them without gamma correction, which is far brighter
@@ -181,7 +185,7 @@
 			"fake_fog" : true,
 		},
 		{
-			// the same around the lamps in the city. most of them have no fog in lightdb.json, so nothing would replace these
+			// the same around the lamps in the city. it stays visible with the fog, because the fog has no star shapes
 			"name" : "light flare",
 			"match" : [
 				{ "texture" : 5787560210838247504 }, // SFX_FLARE_GLOWA in the game
@@ -254,6 +258,7 @@
 			],
 			"type" : "emissive",
 			"emission" : 1,
+			"height_fog" : 1,
 		},
 		{
 			// the color comes from the texture. the brightness is a guess, because they are off in the menus of the game
