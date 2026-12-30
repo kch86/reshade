@@ -14,12 +14,14 @@ float3 to_linear_from_srgb(float3 x)
 }
 
 // Khronos PBR neutral tone mapper, without the offset for dark colors.
-// colors below the start of the compression don't change, brighter ones roll off to white instead of clipping
+// colors below the start of the compression don't change, brighter ones roll off towards white instead of clipping.
+// the original ends at white for all colors, so red lamps and orange reflectors turned pink. here they keep most of their hue
 // https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral
 float3 tone_map_neutral(float3 color)
 {
 	const float start = 0.8;
-	const float desaturation = 0.15;
+	const float desaturation = 0.15; // how fast it starts
+	const float max_desaturation = 0.25; // where it ends, 1 is white
 
 	const float peak = max(color.r, max(color.g, color.b));
 	if (peak < start)
@@ -29,7 +31,7 @@ float3 tone_map_neutral(float3 color)
 	const float new_peak = 1.0 - d * d / (peak + d - start);
 	color *= new_peak / peak;
 
-	const float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+	const float g = max_desaturation * (1.0 - 1.0 / (desaturation / max_desaturation * (peak - new_peak) + 1.0));
 	return lerp(color, new_peak, g);
 }
 
