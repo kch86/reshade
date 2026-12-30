@@ -36,7 +36,8 @@ namespace rain_cover
 		float sky_visibility = 1.0f; // 0 under a roof, 1 in the open
 	};
 
-	// the rain gets blown in this far at the edge of a roof, and the cars carry the water in just as far
+	// the road gets wet over this distance in front of a roof. it's dry from the edge on, because the zones don't tell where the walls
+	// are, and the rain doesn't come in through those
 	constexpr float EdgeWidth = 6.0f;
 	// each step is its own mesh in the bvh, so keep it to a few
 	constexpr uint32_t VisibilitySteps = 4;
@@ -94,7 +95,7 @@ namespace rain_cover
 		return inside;
 	}
 
-	// the part of the surroundings that is in the open
+	// 0 under a roof, and up to 1 with the distance to the closest one
 	inline float get_sky_visibility(const std::vector<Zone> &zones, const Vec3 &pos)
 	{
 		// two rings around the point, turned against each other
@@ -112,7 +113,8 @@ namespace rain_cover
 			const Point p = { pos.x + offset.x * EdgeWidth, pos.y + offset.y * EdgeWidth };
 			covered += std::any_of(zones.begin(), zones.end(), [&](const Zone &zone) { return pos.z < zone.roof && is_inside(zone, p); });
 		}
-		return 1.0f - float(covered) / float(std::size(Offsets));
+		// about half of the surroundings are covered at a straight edge
+		return std::max(1.0f - 2.0f * float(covered) / float(std::size(Offsets)), 0.0f);
 	}
 
 	// splits a mesh where a roof starts or ends. vertices has 3 positions for each triangle, in the space of the world.
