@@ -2,6 +2,7 @@
 
 #include "light_placement.h"
 #include "materialdb.h"
+#include "Shaders/FogShared.h"
 
 #include <string>
 #include <vector>
@@ -62,11 +63,8 @@ namespace lightdb
 
 		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
 
-		// fog that only this light shines on. inside of the outer angle of a disc, or all around a rect
-		float fog = 0.0f; // part of the light that it scatters per meter, 0 if there is none
-		float fog_length = 0.0f; // from the light to where the fog ends
-		float fog_color[3] = { 1.0f, 1.0f, 1.0f }; // of the light in the fog, same as color if there is none
-		bool fog_shadows = false; // solid objects cast shadows in the fog
+		float fog_color[3] = { 1.0f, 1.0f, 1.0f }; // of its light in the height fog, same as color if there is none
+		float height_fog = 1.0f; // how much of its light shines on the height fog, see get_height_fog
 
 		std::vector<mtrldb::Match> matches;
 	};
@@ -93,8 +91,8 @@ namespace lightdb
 	// the overlay changes it directly, until the db is loaded again
 	Sun &get_sun();
 
-	// same for these
-	std::vector<LightDef> &get_lights();
+	// same for this one. there is no fog if its density is 0
+	HeightFog &get_height_fog();
 
 	// adds the lights that belong to the draw, there can be more than one. valid until the db is loaded again
 	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights);
