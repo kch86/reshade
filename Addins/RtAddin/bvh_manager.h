@@ -84,13 +84,19 @@ public:
 	void on_geo_updated(reshade::api::resource res);
 	void on_geo_draw(DrawDesc& desc);
 	void on_resource_destroy(reshade::api::resource_view view);
-	scopedresource build_tlas(DirectX::XMMATRIX *base_transform, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
+	struct Tlas
+	{
+		scopedresource scene;
+		scopedresource glow; // the additive instances, which only add light to what is behind them. empty if there are none
+	};
+	Tlas build_tlas(DirectX::XMMATRIX *base_transform, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
 	// after the command list of build_tlas was sent to the gpu, with the values from flush_immediate_command_list
 	void on_submit(uint64_t fence, uint64_t signal);
 	reshade::api::resource_view build_attachments(reshade::api::command_list *cmd_list);
 	reshade::api::resource_view build_instance_data(reshade::api::command_list *cmd_list);
 
-	std::span<reshade::api::rt_instance_desc> get_instances() { return m_instances_flat; }
+	// both parts of the last tlas share the instance ids
+	uint32_t get_instance_count() const { return static_cast<uint32_t>(m_instance_data_flat.size()); }
 	// DrawDesc::draw_id of every instance in the last tlas
 	const std::vector<uint32_t> &get_instance_draws() const { return m_instance_draws_flat; }
 	// emissive instances in the last tlas that light other surfaces
@@ -200,6 +206,7 @@ public:
 	std::vector<Attachment> m_attachments;
 
 	std::vector<reshade::api::rt_instance_desc> m_instances_flat;
+	std::vector<reshade::api::rt_instance_desc> m_glow_instances_flat;
 	std::vector<RtInstanceAttachElem> m_attachments_flat;
 	std::vector<RtInstanceData> m_instance_data_flat;
 	std::vector<uint32_t> m_instance_draws_flat;

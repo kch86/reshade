@@ -189,6 +189,15 @@
 			"emission" : 6,
 		},
 		{
+			// only glows, its light comes from the light db
+			"name" : "XO_CeilingLitA",
+			"match" : [
+				{ "vb" : 12290872959766107168, "ib" : 17410648705890125596, "index_offset" : 0, "index_count" : 30 }, // on the ceiling of underpasses
+			],
+			"type" : "emissive",
+			"emission" : 1,
+		},
+		{
 			"name" : "garage strip glow",
 			"match" : [
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 2787, "index_count" : 84 },

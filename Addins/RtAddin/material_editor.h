@@ -4,6 +4,7 @@
 #include <reshade_api.hpp>
 
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -49,7 +50,7 @@ public:
 	struct Frame
 	{
 		reshade::api::command_list *cmd_list;
-		reshade::api::resource_view tlas;
+		std::span<const reshade::api::resource_view, 2> tlas; // see bvh_manager::Tlas. the same one twice if there is no glow
 		DirectX::XMMATRIX inv_viewproj;
 		DirectX::XMVECTOR view_pos;
 		uint32_t width;

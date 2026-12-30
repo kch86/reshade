@@ -200,7 +200,7 @@ void MaterialEditor::load(device *device)
 	};
 
 	pipeline_layout_param params[] = {
-		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure }),
+		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 2, .visibility = shader_stage::compute, .type = descriptor_type::acceleration_structure }),
 		pipeline_layout_param(descriptor_range{ .binding = 0, .count = 1, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view }),
 		pipeline_layout_param(constant_range{ .binding = 0, .count = sizeof(PickConstants) / sizeof(int), .visibility = shader_stage::compute }),
 	};
@@ -261,9 +261,9 @@ void MaterialEditor::start_pick(const Frame &frame, uint32_t x, uint32_t y)
 	const resource_view uav = m_hits_uav.handle();
 	const descriptor_set_update updates[] = {
 		{
-			.count = 1,
+			.count = static_cast<uint32_t>(frame.tlas.size()),
 			.type = descriptor_type::acceleration_structure,
-			.descriptors = &frame.tlas,
+			.descriptors = frame.tlas.data(),
 		},
 		{
 			.count = 1,
