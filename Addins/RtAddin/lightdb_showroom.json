@@ -1,7 +1,7 @@
 // lights of the garage in the main menu and the car selection. lightdb.json describes the members
 {
-	// the lamps of the game are far too dim for how bright they look, and the headlights are far brighter than them. so most lights
-	// have a height_fog that makes up for it
+	// the lamps of the game are far too dim for how bright they look, and the headlights are far brighter than them. so some lights
+	// have a height_fog other than 1 that makes up for it
 	"fog" : {
 		"density" : 0.01,
 		"color" : [1, 1, 1],
@@ -43,7 +43,7 @@
 			"size" : 0.15,
 			"color" : [0.85, 0.9, 1.0],
 			"intensity" : 5.5,
-			"height_fog" : 2,
+			"height_fog" : 1,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
 		},
@@ -58,7 +58,7 @@
 			"size" : 0.15,
 			"color" : [0.85, 0.9, 1.0],
 			"intensity" : 3,
-			"height_fog" : 2,
+			"height_fog" : 1,
 			"inner_angle" : 35,
 			"outer_angle" : 65,
 		},
@@ -76,7 +76,7 @@
 			"size" : [9.39, 0.08],
 			"color" : [1.0, 0.8, 0.8],
 			"intensity" : 8,
-			"height_fog" : 2,
+			"height_fog" : 1,
 			"fog_color" : [1.0, 0.12, 0.1], // red like the light on the walls. the color above is the white middle of the strip
 		},
 		{
@@ -92,7 +92,7 @@
 			"size" : [6.52, 0.08],
 			"color" : [1.0, 0.8, 0.8],
 			"intensity" : 6,
-			"height_fog" : 2,
+			"height_fog" : 1,
 			"fog_color" : [1.0, 0.12, 0.1],
 		},
 		{
@@ -111,7 +111,7 @@
 			"size" : [11, 0.08],
 			"color" : [1.0, 0.04, 0.04],
 			"intensity" : 16,
-			"height_fog" : 1.5,
+			"height_fog" : 0.75,
 			"inner_angle" : 40,
 			"outer_angle" : 60,
 		},
@@ -128,7 +128,7 @@
 			"size" : [6.52, 0.08],
 			"color" : [1.0, 0.04, 0.04],
 			"intensity" : 11,
-			"height_fog" : 1.5,
+			"height_fog" : 0.75,
 			"inner_angle" : 40,
 			"outer_angle" : 60,
 		},
