@@ -433,7 +433,7 @@ const SceneLights::MeshBounds &SceneLights::get_bounds(device *device, const Bla
 	return bounds->second;
 }
 
-void SceneLights::apply_brakes(device *device, const BlasBuildDesc &geometry, const XMMATRIX &world, Material &mtrl)
+void SceneLights::apply_brakes(device *device, const BlasBuildDesc &geometry, const XMMATRIX &world, float movement, Material &mtrl)
 {
 	const MeshBounds &bounds = get_bounds(device, geometry);
 	if (!(bounds.area > 0.0f))
@@ -445,7 +445,7 @@ void SceneLights::apply_brakes(device *device, const BlasBuildDesc &geometry, co
 	// the lamps of both sides can be in one mesh, which is wider
 	const bool is_middle = std::abs(bounds.center.y) < 0.1f && bounds.half_width < 0.5f;
 
-	switch (brake_lights::find_lamp_state(m_braking_cars, center, is_middle))
+	switch (brake_lights::find_lamp_state(m_braking_cars, center, movement, is_middle))
 	{
 	case brake_lights::Lamp::Brighter:
 		// scales how it looks and the light on other surfaces. the third brake light has the same brightness as the other lamps

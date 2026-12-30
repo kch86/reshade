@@ -53,8 +53,8 @@ public:
 	// call this once all draws of the frame are known, before the materials are used
 	void find_braking_cars() { m_braking_cars = brake_lights::find_braking_cars(m_tail_glows); }
 	// makes a red lamp brighter if its car brakes, or turns it off if it's a third brake light and the car doesn't. the
-	// transform goes to the space of the world
-	void apply_brakes(reshade::api::device *device, const BlasBuildDesc &geometry, const DirectX::XMMATRIX &world, Material &mtrl);
+	// transform goes to the space of the world, and movement is how far the lamp moved since the last frame
+	void apply_brakes(reshade::api::device *device, const BlasBuildDesc &geometry, const DirectX::XMMATRIX &world, float movement, Material &mtrl);
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
 	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them.
 	// the car is the one of the player, or null if there is none

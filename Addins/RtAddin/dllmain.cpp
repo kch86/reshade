@@ -2372,7 +2372,7 @@ static void update_rt()
 	s_lights.find_braking_cars();
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
-		[](const BlasBuildDesc &geometry, const XMMATRIX &world, Material &mtrl) { s_lights.apply_brakes(s_d3d12device, geometry, world, mtrl); },
+		[](const BlasBuildDesc &geometry, const XMMATRIX &world, float movement, Material &mtrl) { s_lights.apply_brakes(s_d3d12device, geometry, world, movement, mtrl); },
 		s_d3d12cmdlist,
 		s_d3d12cmdqueue);
 

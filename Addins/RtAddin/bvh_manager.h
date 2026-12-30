@@ -91,8 +91,8 @@ public:
 		scopedresource scene;
 		scopedresource glow; // the additive instances, which only add light to what is behind them. empty if there are none
 	};
-	// changes the material of a car lamp, given its mesh and its transform to the world
-	using ApplyBrakes = std::function<void(const BlasBuildDesc &geometry, const DirectX::XMMATRIX &world, Material &mtrl)>;
+	// changes the material of a car lamp, given its mesh, its transform to the world and how far it moved since the last frame
+	using ApplyBrakes = std::function<void(const BlasBuildDesc &geometry, const DirectX::XMMATRIX &world, float movement, Material &mtrl)>;
 	// apply_brakes is called for all materials with a brake light
 	Tlas build_tlas(DirectX::XMMATRIX *base_transform, const ApplyBrakes &apply_brakes, reshade::api::command_list *cmd_list, reshade::api::command_queue *cmd_queue);
 	// after the command list of build_tlas was sent to the gpu, with the values from flush_immediate_command_list

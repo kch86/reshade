@@ -678,7 +678,10 @@ bvh_manager::Tlas bvh_manager::build_tlas(XMMATRIX* base_transform, const ApplyB
 
 				Material mtrl = instanceData.mtrl;
 				if (mtrl.brake_light > 0.0f && base_transform)
-					apply_brakes(blas_desc, instanceData.transform, mtrl);
+				{
+					const instance_matching::Position &velocity = instanceData.velocity;
+					apply_brakes(blas_desc, instanceData.transform, sqrtf(instance_matching::distance_sq(velocity, {})), mtrl);
+				}
 
 				RtInstanceData rt_instance_data;
 				rt_instance_data.diffuse = mtrl.diffuse;
