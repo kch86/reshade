@@ -231,6 +231,25 @@
 			"pers_dist" : 100,
 		},
 		{
+			// a row of floodlights in front of the BAYVIEW sign on the hills, as one long light. the game has no light there, only bright
+			// vertex colors. the sign is 588 m wide and 105 m high, so it takes a lot of light: about 9 lamps with 1000 W, metal halide
+			"name" : "PAN_HILLRIDGEHILL, BAYVIEW sign",
+			"match" : [
+				{ "vb" : 5041479822557413185, "ib" : 17791287564283342099, "index_offset" : 624, "index_count" : 6 },
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [939.2, -809.1, 326.7], // 80 m in front of it, just below the letters
+			"direction" : [-0.291, 0.573, 0.766], // up to the letters
+			"axis" : [0.891, 0.453, 0], // along the sign
+			"size" : [570, 1.5],
+			"color" : [0.94, 1.0, 0.97],
+			"lumens" : 900000,
+			"inner_angle" : 30,
+			"outer_angle" : 70,
+			"height_fog" : 0, // the fog doesn't get up there
+		},
+		{
 			"name" : "headlight of a traffic car",
 			"match" : [
 				{ "constants" : 11755582801762299741 }, // body, shared by all traffic cars
