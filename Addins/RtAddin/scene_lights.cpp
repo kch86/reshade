@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <utility>
 
 using namespace DirectX;
@@ -578,7 +579,8 @@ void SceneLights::load_level_lamps()
 	std::vector<level_lamps::Lamp> lamps;
 	try
 	{
-		lamps = level_lamps::read(m_stream_file);
+		std::ifstream file(m_stream_file, std::ios::binary);
+		lamps = level_lamps::find(file);
 	}
 	catch (const std::exception &e)
 	{
