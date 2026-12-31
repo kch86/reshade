@@ -189,6 +189,7 @@
     <ClCompile Include="light_fog.cpp" />
     <ClCompile Include="light_triangles.cpp" />
     <ClCompile Include="sky.cpp" />
+    <ClCompile Include="skinning.cpp" />
     <ClCompile Include="scene_lights.cpp" />
     <ClCompile Include="material_editor.cpp" />
     <ClCompile Include="nrd_denoiser.cpp" />
@@ -280,6 +281,7 @@
     <ClInclude Include="light_fog.h" />
     <ClInclude Include="light_triangles.h" />
     <ClInclude Include="sky.h" />
+    <ClInclude Include="skinning.h" />
     <ClInclude Include="scene_lights.h" />
     <ClInclude Include="material_editor.h" />
     <ClInclude Include="nrd\nrd_build.h" />
@@ -300,6 +302,7 @@
     <ClInclude Include="Shaders\HeightFog.h" />
     <ClInclude Include="Shaders\LightTrianglesShared.h" />
     <ClInclude Include="Shaders\SkyShared.h" />
+    <ClInclude Include="Shaders\SkinningShared.h" />
     <ClInclude Include="Shaders\Sky.h" />
     <ClInclude Include="Shaders\RayTracingHlslCompat.h" />
     <ClInclude Include="Shaders\RtShared.h" />
@@ -467,6 +470,21 @@
       <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</TreatOutputAsContent>
       <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">dxc -E draw_sky -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
       <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E draw_sky -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</TreatOutputAsContent>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Skinning.hlsl">
+      <FileType>Document</FileType>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">dxc -E skin -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Compiling %(Filename).hlsl: dxc -E skin -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">false</LinkObjects>
+      <TreatOutputAsContent Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</TreatOutputAsContent>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">dxc -E skin -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Compiling %(Filename).hlsl: dxc -E skin -WX -T cs_6_6 -HV 2021 -Fo "$(OutDir)Shaders\%(Filename).cso" $(ProjectDir)Shaders\%(Filename).hlsl</Message>
       <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(OutDir)Shaders\%(Filename).cso</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(ProjectDir)Shaders\*.h;%(AdditionalInputs)</AdditionalInputs>
       <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">false</LinkObjects>

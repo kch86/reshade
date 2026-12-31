@@ -38,6 +38,9 @@ buffer_range BlasPool::allocate(device *d, uint64_t size)
 
 void BlasPool::free(const buffer_range &range)
 {
+	if (range.buffer == 0)
+		return; // the BLAS was never built
+
 	const auto buffer = std::find_if(m_buffers.begin(), m_buffers.end(), [&](const auto &b) { return b->res.handle() == range.buffer; });
 	assert(buffer != m_buffers.end());
 
