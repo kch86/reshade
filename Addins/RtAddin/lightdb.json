@@ -250,6 +250,120 @@
 			"height_fog" : 0, // the fog doesn't get up there
 		},
 		{
+			// green neon along the roof edge of the two towers, SGN_NEON_OUTLINE in the game. it shines on the wall that is next to it.
+			// about half of the 200 lm per meter of a real tube, because the other half goes away from the wall
+			"name" : "XB_UC_CondoTwin, green neon, front, left",
+			"match" : [
+				{ "vb" : 9239298332575064318, "ib" : 16041243076372867815, "index_offset" : 1728, "index_count" : 144 },
+				{ "vb" : 6199543437108421751, "ib" : 2933338842631264394, "index_offset" : 918, "index_count" : 72 }, // further away
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [-15.8, -3.3, 71.2],
+			"direction" : [0, 0.97, -0.243],
+			"axis" : [1, 0, 0],
+			"size" : [17.6, 0.1],
+			"color" : [0.18, 1.0, 0.31],
+			"lumens" : 1760,
+			"height_fog" : 0, // the fog doesn't get up there
+		},
+		{
+			"name" : "XB_UC_CondoTwin, green neon, front, middle",
+			"match" : [
+				{ "vb" : 9239298332575064318, "ib" : 16041243076372867815, "index_offset" : 1728, "index_count" : 144 },
+				{ "vb" : 6199543437108421751, "ib" : 2933338842631264394, "index_offset" : 918, "index_count" : 72 }, // further away
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [0, -6.2, 71.2],
+			"direction" : [0, 0.97, -0.243],
+			"axis" : [1, 0, 0],
+			"size" : [13.0, 0.1],
+			"color" : [0.18, 1.0, 0.31],
+			"lumens" : 1300,
+			"height_fog" : 0, // the fog doesn't get up there
+		},
+		{
+			"name" : "XB_UC_CondoTwin, green neon, front, right",
+			"match" : [
+				{ "vb" : 9239298332575064318, "ib" : 16041243076372867815, "index_offset" : 1728, "index_count" : 144 },
+				{ "vb" : 6199543437108421751, "ib" : 2933338842631264394, "index_offset" : 918, "index_count" : 72 }, // further away
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [15.8, -3.3, 71.2],
+			"direction" : [0, 0.97, -0.243],
+			"axis" : [1, 0, 0],
+			"size" : [17.6, 0.1],
+			"color" : [0.18, 1.0, 0.31],
+			"lumens" : 1760,
+			"height_fog" : 0, // the fog doesn't get up there
+		},
+		{
+			"name" : "XB_UC_CondoTwin, green neon, back, left",
+			"match" : [
+				{ "vb" : 9239298332575064318, "ib" : 16041243076372867815, "index_offset" : 1728, "index_count" : 144 },
+				{ "vb" : 6199543437108421751, "ib" : 2933338842631264394, "index_offset" : 918, "index_count" : 72 }, // further away
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [-21.9, 11.3, 75.2],
+			"direction" : [0.614, -0.751, -0.243],
+			"axis" : [0.775, 0.633, 0],
+			"size" : [15.5, 0.1],
+			"color" : [0.18, 1.0, 0.31],
+			"lumens" : 1550,
+			"height_fog" : 0, // the fog doesn't get up there
+		},
+		{
+			"name" : "XB_UC_CondoTwin, green neon, back, middle",
+			"match" : [
+				{ "vb" : 9239298332575064318, "ib" : 16041243076372867815, "index_offset" : 1728, "index_count" : 144 },
+				{ "vb" : 6199543437108421751, "ib" : 2933338842631264394, "index_offset" : 918, "index_count" : 72 }, // further away
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [-7.3, 18, 74.2],
+			"direction" : [0.061, -0.968, -0.243],
+			"axis" : [0.998, 0.062, 0],
+			"size" : [14.4, 0.1],
+			"color" : [0.18, 1.0, 0.31],
+			"lumens" : 1440,
+			"height_fog" : 0, // the fog doesn't get up there
+		},
+		{
+			"name" : "XB_UC_CondoTwin, green neon, back, right",
+			"match" : [
+				{ "vb" : 9239298332575064318, "ib" : 16041243076372867815, "index_offset" : 1728, "index_count" : 144 },
+				{ "vb" : 6199543437108421751, "ib" : 2933338842631264394, "index_offset" : 918, "index_count" : 72 }, // further away
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [7.8, 15.7, 72.6],
+			"direction" : [-0.165, -0.956, -0.243],
+			"axis" : [0.985, -0.17, 0],
+			"size" : [15.3, 0.1],
+			"color" : [0.18, 1.0, 0.31],
+			"lumens" : 1530,
+			"height_fog" : 0, // the fog doesn't get up there
+		},
+		{
+			"name" : "XB_UC_CondoTwin, green neon, back, right end",
+			"match" : [
+				{ "vb" : 9239298332575064318, "ib" : 16041243076372867815, "index_offset" : 1728, "index_count" : 144 },
+				{ "vb" : 6199543437108421751, "ib" : 2933338842631264394, "index_offset" : 918, "index_count" : 72 }, // further away
+			],
+			"place" : "fixed",
+			"shape" : "rect",
+			"position" : [20.5, 9.2, 71.2],
+			"direction" : [-0.532, -0.811, -0.243],
+			"axis" : [0.836, -0.549, 0],
+			"size" : [11.5, 0.1],
+			"color" : [0.18, 1.0, 0.31],
+			"lumens" : 1150,
+			"height_fog" : 0, // the fog doesn't get up there
+		},
+		{
 			"name" : "headlight of a traffic car",
 			"match" : [
 				{ "constants" : 11755582801762299741 }, // body, shared by all traffic cars
