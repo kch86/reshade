@@ -93,7 +93,7 @@ public:
 	struct Tlas
 	{
 		scopedresource scene;
-		scopedresource glow; // additive instances, and the smoke so that it can be picked in the material editor. empty if there are none
+		scopedresource glow; // additive and unlit instances, and the smoke so that it can be picked in the material editor. empty if there are none
 	};
 	// changes the material of a car lamp, given its mesh, its transform to the world and how far it moved since the last frame
 	using ApplyBrakes = std::function<void(const BlasBuildDesc &geometry, const DirectX::XMMATRIX &world, float movement, Material &mtrl)>;
@@ -120,7 +120,7 @@ public:
 	const std::vector<MeshLight> &get_mesh_lights() const { return m_mesh_lights; }
 	// the last tlas has rain in it
 	bool has_rain() const { return m_has_rain; }
-	// Tlas::glow has additive instances or smoke in it
+	// Tlas::glow has additive or unlit instances in it
 	bool has_glow() const { return m_has_glow; }
 	// the smoke in the last tlas, in the order in which the game draws it
 	struct SmokeDraw

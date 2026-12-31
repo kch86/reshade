@@ -367,6 +367,7 @@ namespace mtrldb
 			{ "rain", Material_Rain },
 			{ "retroreflective", Material_Retroreflective },
 			{ "smoke", Material_Smoke },
+			{ "unlit", Material_Unlit },
 		};
 		return types;
 	}

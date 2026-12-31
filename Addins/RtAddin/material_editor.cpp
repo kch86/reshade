@@ -475,7 +475,7 @@ void MaterialEditor::draw_selection()
 		changed |= ImGui::SliderFloat("Entry Coat Roughness", &edited.coat_roughness, 0.0f, 1.0f, edited.coat_roughness > 0.0f ? "%.2f" : "no clear coat", ImGuiSliderFlags_AlwaysClamp);
 		changed |= ImGui::SliderFloat("Entry Paint Coat Roughness", &edited.paint_coat_roughness, 0.0f, 1.0f, edited.paint_coat_roughness > 0.0f ? "%.3f" : "not from the game", ImGuiSliderFlags_AlwaysClamp);
 		changed |= ImGui::Checkbox("Detect Metal", &edited.detect_metal);
-		if (edited.type == Material_Emissive || edited.type == Material_Standard_Additive)
+		if (edited.type == Material_Emissive || edited.type == Material_Standard_Additive || edited.type == Material_Unlit)
 			changed |= ImGui::DragFloat("Entry Emission", &edited.emission, 0.02f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		if (edited.type == Material_Emissive)
 		{
