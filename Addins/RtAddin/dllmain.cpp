@@ -375,6 +375,7 @@ namespace
 	bool s_ui_render_before_ui = true;
 	bool s_ui_furnace = false;
 	bool s_ui_local_lights = true;
+	bool s_ui_level_lamps = true;
 	bool s_ui_random_lights = true;
 	bool s_ui_light_ranges = true; // only for random lights
 	bool s_ui_light_tiles = true; // same
@@ -2569,10 +2570,10 @@ static void on_present(effect_runtime *runtime)
 		s_lights.clear();
 		s_sky.clear();
 	}
-	if (lightdb::set_level(level_detection::get_level()))
+	if (const level_detection::Level level = level_detection::get_level(); lightdb::set_level(level.name))
 	{
 		game_car::forget();
-		s_lights.clear_persistent_lights();
+		s_lights.set_level(level.stream_file);
 	}
 	const bool was_driving = s_weather.is_driving;
 	s_weather = game_weather::get_weather();
@@ -3513,6 +3514,12 @@ static void draw_light_db(reshade::api::effect_runtime *)
 	lights_changed |= ImGui::Checkbox("Sky Tint Of The Game", &s_ui_sky_tint);
 	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
+	// otherwise, a lamp only shines after the game has drawn it once
+	if (ImGui::Checkbox("Lamps From Level File", &s_ui_level_lamps))
+	{
+		s_lights.enable_level_lamps(s_ui_level_lamps);
+		lights_changed = true;
+	}
 	// a level or F11 loads the one of the light db again
 	lights_changed |= ImGui::SliderFloat("Exposure (EV100, higher is darker)", &lightdb::get_exposure(), -4.0f, 16.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::Text("white is %.1f cd/m2", lightdb::get_white_luminance());
@@ -3567,7 +3574,7 @@ static void draw_light_db(reshade::api::effect_runtime *)
 		ImGui::SliderFloat("Wetness", &s_ui_wetness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 	if (ImGui::Checkbox("Force Rain", &s_ui_force_rain))
 		game_weather::force_rain(s_ui_force_rain);
-	ImGui::Text("level: %s", lightdb::get_level().c_str());
+	ImGui::Text("level: %s, lamps in its file: %zu, lights now: %zu", lightdb::get_level().c_str(), s_lights.get_level_lamp_count(), s_lights.get_lights().size());
 	for (const RtLight &light : s_lights.get_lights())
 	{
 		if (light.type == Light_Disc)
