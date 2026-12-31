@@ -1,6 +1,7 @@
 #pragma once
 
 #include <DirectXMath.h>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -72,8 +73,11 @@ public:
 	// call this at the start of a frame
 	void clear();
 	void reload();
-	// call this when the game loads another level
-	void clear_persistent_lights() { m_persistent_lights.clear(); m_car_draws.clear(); }
+	// call this when the game loads another level. reads the places of its lamps from the file, see level_detection
+	void set_level(const std::string &stream_file);
+	// the lamps from the file. without them, only the ones that the game has drawn are lit
+	void enable_level_lamps(bool enable) { m_use_level_lamps = enable; clear_persistent_lights(); }
+	size_t get_level_lamp_count() const { return m_level_lamps.size(); }
 	void free();
 
 	// null if there are no lights
@@ -155,6 +159,25 @@ private:
 	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 
 	static Placements find_placements(const lightdb::LightDef &light, const Mesh &mesh);
+	template<typename GetVertex>
+	static Placements find_placements(const lightdb::LightDef &light, const std::vector<uint32_t> &indices, GetVertex &&get_vertex);
+
+	// a lamp from the files of the level
+	struct LevelLamp
+	{
+		uint32_t light; // in m_level_lights
+		Placement placement;
+		DirectX::XMFLOAT4X4 world;
+		DirectX::XMFLOAT3 pos; // of the light
+	};
+	void load_level_lamps();
+
+	void clear_persistent_lights() { m_persistent_lights.clear(); m_car_draws.clear(); }
+
+	std::string m_stream_file;
+	std::vector<lightdb::LightDef> m_level_lights;
+	std::vector<LevelLamp> m_level_lamps;
+	bool m_use_level_lamps = true;
 
 	std::vector<const lightdb::LightDef *> m_matches; // only used in on_draw
 	std::vector<Draw> m_draws;

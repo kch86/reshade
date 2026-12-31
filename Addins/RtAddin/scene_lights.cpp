@@ -2,6 +2,7 @@
 #include "camera.h"
 #include "dxhelpers.h"
 #include "hash.h"
+#include "level_lamps.h"
 
 #include <reshade.hpp>
 
@@ -9,6 +10,7 @@
 #include <DirectXPackedVector.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -49,6 +51,14 @@ SceneLights::Placements SceneLights::find_placements(const lightdb::LightDef &li
 		return pos;
 	};
 
+	const Placements placements = find_placements(light, indices, get_vertex);
+	mesh.device->unmap_buffer_region(mesh.vb);
+	return placements;
+}
+
+template<typename GetVertex>
+SceneLights::Placements SceneLights::find_placements(const lightdb::LightDef &light, const std::vector<uint32_t> &indices, GetVertex &&get_vertex)
+{
 	Placements placements;
 	if (lightdb::is_car_lamp(light.place))
 	{
@@ -83,7 +93,6 @@ SceneLights::Placements SceneLights::find_placements(const lightdb::LightDef &li
 			});
 		}
 	}
-	mesh.device->unmap_buffer_region(mesh.vb);
 	return placements;
 }
 
@@ -256,6 +265,17 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 		return XMVectorGetX(XMVector3Length(XMVectorSubtract(XMLoadFloat3(&other.light.pos), camera_pos))) > other.pers_dist;
 	});
 
+	// these come after the draws, so they replace the same lamps from there. the matrices of the draws are less exact
+	if (m_use_level_lamps)
+	{
+		for (const LevelLamp &lamp : m_level_lamps)
+		{
+			const lightdb::LightDef &def = m_level_lights[lamp.light];
+			if (XMVectorGetX(XMVector3Length(XMVectorSubtract(XMLoadFloat3(&lamp.pos), camera_pos))) < def.pers_dist)
+				m_draws.push_back({ .light = def, .placement = lamp.placement, .wvp = XMLoadFloat4x4(&lamp.world), .is_world = true });
+		}
+	}
+
 	const XMMATRIX inv_viewproj = XMMatrixInverse(nullptr, remove_depth(viewproj));
 	for (const Draw &draw : m_draws)
 	{
@@ -364,7 +384,7 @@ void SceneLights::add_local_lights(const XMMATRIX &viewproj, const XMVECTOR &cam
 		m_lights.push_back(light);
 	}
 
-	// the draws stay the same during a pause, so don't keep the ones from update_car
+	// the draws stay the same during a pause, so don't keep the ones from update_car and the level
 	m_draws.resize(draw_count);
 }
 
@@ -537,6 +557,64 @@ void SceneLights::reload()
 {
 	lightdb::reload_db();
 	clear_persistent_lights();
+	load_level_lamps();
+}
+
+void SceneLights::set_level(const std::string &stream_file)
+{
+	clear_persistent_lights();
+	m_stream_file = stream_file;
+	load_level_lamps();
+}
+
+void SceneLights::load_level_lamps()
+{
+	m_level_lights.clear();
+	m_level_lamps.clear();
+	if (m_stream_file.empty())
+		return;
+
+	const auto start = std::chrono::steady_clock::now();
+	std::vector<level_lamps::Lamp> lamps;
+	try
+	{
+		lamps = level_lamps::read(m_stream_file);
+	}
+	catch (const std::exception &e)
+	{
+		// the lamps that the game draws still work
+		reshade::log_message(2, ("level lamps: " + m_stream_file + ": " + e.what()).c_str());
+		return;
+	}
+
+	for (const level_lamps::Lamp &lamp : lamps)
+	{
+		const lightdb::LightDef &def = lamp.light;
+		const Placements placements = def.place == lightdb::Place::Fixed ?
+			Placements{ { .pos = def.position, .dir = def.direction, .axis = def.axis } } :
+			find_placements(def, lamp.indices, [&](uint32_t index) { return lamp.vertices[index]; });
+		for (const XMFLOAT4X4 &world : lamp.worlds)
+		{
+			for (const Placement &placement : placements)
+			{
+				const light_placement::Vec3 pos = placement.pos + placement.dir * def.offset;
+				const auto transform_row = [&](int row) {
+					return world.m[row][0] * pos.x + world.m[row][1] * pos.y + world.m[row][2] * pos.z + world.m[row][3];
+				};
+				m_level_lamps.push_back({
+					.light = static_cast<uint32_t>(m_level_lights.size()),
+					.placement = placement,
+					.world = world,
+					.pos = { transform_row(0), transform_row(1), transform_row(2) },
+				});
+			}
+		}
+		m_level_lights.push_back(def);
+	}
+
+	const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+	reshade::log_message(3, ("level lamps: " + std::to_string(m_level_lamps.size()) + " lights in " + m_stream_file + ", took " +
+		std::to_string(time.count()) + " ms").c_str());
 }
 
 void SceneLights::free()
