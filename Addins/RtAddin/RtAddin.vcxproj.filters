@@ -111,6 +111,9 @@
     <ClCompile Include="level_detection.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="level_lamps.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="camera_keyframes.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -315,6 +318,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="level_detection.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="level_lamps.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="camera_keyframes.h">

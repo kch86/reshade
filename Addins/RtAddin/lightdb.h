@@ -60,6 +60,7 @@ namespace lightdb
 		// persistent distance in meters. when the game doesn't draw the object anymore, its light stays until the camera is this far
 		// away. 0 if it doesn't stay, see SceneLights::add_persistent_light
 		float pers_dist = 0.0f;
+		uint32_t level_texture = 0; // of the lamp in the files of a level, see find_level_lights. 0 if it isn't known
 
 		float reflection = 0.0f; // for rects, brightness in sharp reflections relative to the real one
 
@@ -102,6 +103,10 @@ namespace lightdb
 
 	// adds the lights that belong to the draw, there can be more than one. valid until the db is loaded again
 	void find_lights(const mtrldb::DrawKey &key, std::vector<const LightDef *> &lights);
+
+	// same for a mesh in the files of a level, but only the lights with a persistent distance. the key only has the hashes of the
+	// buffers and the index range. the hash of the texture isn't known there, only the one of its name
+	void find_level_lights(const mtrldb::DrawKey &key, uint32_t texture_name, std::vector<const LightDef *> &lights);
 
 	// the texels of all light profiles that the lights use, see ies::get_texels
 	const std::vector<std::vector<float>> &get_profiles();
