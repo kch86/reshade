@@ -43,7 +43,9 @@ void glow(uint3 tid : SV_DispatchThreadID)
 	query.TraceRayInline(g_rtGlow, 0, InstanceMask_all, ray);
 
 	float3 light = 0.0;
-	float transmittance = 1.0; // of the unlit surfaces
+	// of the unlit surfaces, both as in the game: before the gamma curve
+	float transmittance = 1.0;
+	float3 unlit_color = 0.0;
 	while (query.Proceed())
 	{
 		RayHit hit = (RayHit)0;
@@ -58,10 +60,10 @@ void glow(uint3 tid : SV_DispatchThreadID)
 		fetchMaterialAndSurface(ray, hit, cone_angle, mtrl, surface);
 		if (mtrl.type == Material_Unlit)
 		{
-			// the game blends after the gamma curve. in linear light, the same opacity would hide much less of what is behind it
-			const float visible = pow(1.0 - saturate(mtrl.opacity), 2.2);
-			light += get_unlit_color(hit, mtrl) * (1.0 - visible);
-			transmittance *= visible;
+			// in linear light, the same opacity would hide much less of what is behind it
+			const float opacity = saturate(mtrl.opacity);
+			unlit_color = lerp(unlit_color, to_srgb_from_linear(get_unlit_color(hit, mtrl)), opacity);
+			transmittance *= 1.0 - opacity;
 		}
 		else
 		{
@@ -73,6 +75,10 @@ void glow(uint3 tid : SV_DispatchThreadID)
 			light += float3(1.0, 0.35, 0.0);
 	}
 
+	float3 color = g_rtOutput[tid.xy].rgb;
+	if (transmittance < 1.0)
+		color = to_linear_from_srgb(to_srgb_from_linear(color) * transmittance + unlit_color);
+
 	if (any(light > 0.0) || transmittance < 1.0)
-		g_rtOutput[tid.xy] = float4(g_rtOutput[tid.xy].rgb * transmittance + light, 1.0);
+		g_rtOutput[tid.xy] = float4(color + light, 1.0);
 }

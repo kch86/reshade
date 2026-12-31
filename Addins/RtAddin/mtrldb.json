@@ -431,7 +431,16 @@
 			// a flat dark sheet. its texture is grey smoke, and the vertex colors make it almost black
 			"name" : "XO_TrackBarrier",
 			"match" : [
-				{ "ps" : 17343127204855159347, "texture" : 7708585092170959047 }, // SFX_SMOKE_B_CS, the sheet. smoke in the garages has other shaders
+				// SFX_SMOKE_B_CS, the sheet. smoke in the garages has other shaders
+				{ "ps" : 17343127204855159347, "texture" : 7708585092170959047 },
+				{ "vs" : 18047787432603860385, "ps" : 15657049591930699901, "texture" : 7708585092170959047 }, // farther than about 95 m
+			],
+			"type" : "unlit",
+			"emission" : 0.6, // in pictures of the game it's as dark as if these shaders didn't double the vertex colors
+		},
+		{
+			"name" : "XO_TrackBarrierB_B",
+			"match" : [
 				{ "texture" : 4638982454631921767 }, // OBJ_TRACKBARRIERB_B_BC, the picture on the other kind of barrier
 			],
 			"type" : "unlit",
