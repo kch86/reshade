@@ -109,6 +109,7 @@ enum MaterialType : uint
 	Material_Rain,				// drawn on top of the denoised image, see Rain.hlsl
 	Material_Retroreflective,	// sends light back to where it came from, like the reflectors of a road
 	Material_Smoke,				// drawn on top of the denoised image, see Smoke.hlsl
+	Material_Unlit,				// blended over the denoised image with the color that it has in the game, see Glow.hlsl
 };
 
 enum InstanceFlag : uint

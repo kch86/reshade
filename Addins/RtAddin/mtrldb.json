@@ -47,8 +47,9 @@
 	// if several materials match a draw, the most specific one wins. from most to least specific:
 	//   index range, texture, vb, ib, constants, ps, vs
 	//
-	// type: standard, additive, coat, glass, headlight, emissive, rain, retroreflective or smoke
+	// type: standard, additive, coat, glass, headlight, emissive, rain, retroreflective, smoke or unlit
 	//   retroreflective sends light back to the lamp. needs metalness 1. roughness is how far the light spreads around the lamp
+	//   unlit is for blended surfaces that no light shines on. they keep the color that they have in the game
 	// glass_from_blend: blended parts are headlights if they are additive, or glass if they are not. those that are a decal in the
 	//   material data of the game stay standard
 	// metalness: 0 to 1, 0 if this is missing. the color still comes from the texture of the game.
@@ -62,7 +63,7 @@
 	// detect_metal: parts of the wheels that look like a metal in the material data of the game become one. they get their
 	//   roughness from there too, and a clear coat, instead of the values of the entry. the game alpha tests the wheels, but not the
 	//   body, so other parts are left alone. if metalness is 1, this is for all opaque parts, whether they are alpha tested or not
-	// emission: how bright emissive and additive materials look, 1 is white. the texture is used as it is if this is missing
+	// emission: how bright emissive, additive and unlit materials look, 1 is white. the texture is used as it is if this is missing
 	// luminance: brightness of a white part of an emissive material, for its light on other surfaces. in candela per square meter,
 	//   like the lumens in lightdb.json. it only glows if this is missing. it looks less bright than its light, because the
 	//   screen can't show it and the tone mapping would make it white
@@ -279,6 +280,16 @@
 				{ "texture" : 3233259108892567894 },
 			],
 			"type" : "smoke",
+		},
+		{
+			// the see-through walls along the track in races. the game draws them like holograms: arrows and frames that glow, in front of
+			// a flat dark sheet. its texture is grey smoke, and the vertex colors make it almost black
+			"name" : "XO_TrackBarrier",
+			"match" : [
+				{ "ps" : 17343127204855159347, "texture" : 7708585092170959047 }, // SFX_SMOKE_B_CS, the sheet. smoke in the garages has other shaders
+				{ "texture" : 4638982454631921767 }, // OBJ_TRACKBARRIERB_B_BC, the picture on the other kind of barrier
+			],
+			"type" : "unlit",
 		},
 		{
 			// these shaders add a mirror image of the city, with the alpha of the texture as its strength. that is also where our

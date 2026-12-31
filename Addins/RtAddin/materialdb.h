@@ -85,7 +85,7 @@ namespace mtrldb
 		float paint_coat_roughness = 0.0f;
 		// parts that look like a metal in the constants of the game get values from there instead, see game_material.h
 		bool detect_metal = false;
-		// for emissive and additive materials
+		// for emissive, additive and unlit materials
 		float emission = 1.0f; // scale of the texture, how bright it looks. 1 is white
 		// of a white part of the texture, for its light on other surfaces. in candela per square meter. 0 if it only glows
 		float luminance = 0.0f;
