@@ -2,7 +2,6 @@
 #include "camera.h"
 #include "dxhelpers.h"
 #include "hash.h"
-#include "level_file.h"
 #include "level_lamps.h"
 
 #include <reshade.hpp>
@@ -14,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <utility>
 
 using namespace DirectX;
@@ -579,7 +579,8 @@ void SceneLights::load_level_lamps()
 	std::vector<level_lamps::Lamp> lamps;
 	try
 	{
-		lamps = level_lamps::find(level_file::read(m_stream_file));
+		std::ifstream file(m_stream_file, std::ios::binary);
+		lamps = level_lamps::find(file);
 	}
 	catch (const std::exception &e)
 	{

@@ -3,7 +3,7 @@
 #include <DirectXMath.h>
 #include <array>
 #include <cstdint>
-#include <string>
+#include <istream>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -25,13 +25,19 @@ namespace level_file
 		// the game puts exactly this data into its buffers, so it has the same hashes as the draws
 		uint64_t vertex_hash;
 		uint64_t index_hash;
+		uint64_t vertex_offset; // in the file
+		uint64_t index_offset;
 		// starts with the position, 3 floats. 24 bytes with color and uv, 36 bytes if there is a normal after the position
 		uint32_t vertex_stride;
+		uint32_t vertex_count;
+		uint32_t index_count;
+		std::vector<MeshPart> parts;
+	};
+
+	struct MeshData
+	{
 		std::vector<uint8_t> vertices;
 		std::vector<uint16_t> indices; // all of them are valid
-		std::vector<MeshPart> parts;
-
-		uint32_t get_vertex_count() const { return static_cast<uint32_t>(vertices.size() / vertex_stride); }
 	};
 
 	// an object that is somewhere on the track
@@ -89,6 +95,9 @@ namespace level_file
 	};
 
 	// takes a moment. works on the other files of the game with textures too, there are just no meshes and objects then.
+	// the vertices, indices and pixels stay in the file, because the game needs most of its 2 GB of address space for itself.
 	// throws std::runtime_error if the file isn't as expected
-	Level read(const std::string &path);
+	Level read(std::istream &file);
+	// the file has to be the one that the mesh is from
+	MeshData read_mesh(std::istream &file, const Mesh &mesh);
 }

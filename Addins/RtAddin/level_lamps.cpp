@@ -1,4 +1,5 @@
 #include "level_lamps.h"
+#include "level_file.h"
 
 #include <cstring>
 
@@ -7,8 +8,9 @@ namespace level_lamps
 	using level_file::Object;
 	using light_placement::Vec3;
 
-	std::vector<Lamp> find(const level_file::Level &level)
+	std::vector<Lamp> find(std::istream &file)
 	{
+		const level_file::Level level = level_file::read(file);
 		std::vector<Lamp> lamps;
 		// the lamps of each mesh, there can be more than one
 		std::vector<std::vector<size_t>> mesh_lamps(level.meshes.size());
@@ -28,11 +30,12 @@ namespace level_lamps
 				if (lights.empty())
 					continue;
 
+				const level_file::MeshData data = level_file::read_mesh(file, mesh);
 				Lamp lamp;
 				for (uint32_t index = 0; index < part.index_count; index++)
 				{
 					Vec3 pos;
-					memcpy(&pos, &mesh.vertices[size_t(mesh.indices[part.index_offset + index]) * mesh.vertex_stride], sizeof(pos));
+					memcpy(&pos, &data.vertices[size_t(data.indices[part.index_offset + index]) * mesh.vertex_stride], sizeof(pos));
 					lamp.indices.push_back(index);
 					lamp.vertices.push_back(pos);
 				}
