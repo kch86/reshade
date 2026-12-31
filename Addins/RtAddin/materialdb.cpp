@@ -118,15 +118,15 @@ namespace mtrldb
 			add_shader_name(db, json);
 		}
 
-		// without cast_light, only the materials that ask for it shine on the fog
+		// without a luminance, only the materials that ask for it shine on the fog
 		float get_default_height_fog(const MaterialDef &material)
 		{
-			return material.cast_light > 0.0f ? 1.0f : 0.0f;
+			return material.luminance > 0.0f ? 1.0f : 0.0f;
 		}
 
 		void add_material(Database &db, const Json &json)
 		{
-			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "paint_coat_roughness", "detect_metal", "emission", "cast_light", "brake_light", "opacity", "dry_roughness", "wet_roughness", "fake_fog", "height_fog" });
+			check_members(json, { "name", "match", "type", "glass_from_blend", "metalness", "roughness", "coat_roughness", "paint_coat_roughness", "detect_metal", "emission", "luminance", "brake_light", "opacity", "dry_roughness", "wet_roughness", "fake_fog", "height_fog" });
 
 			MaterialDef material;
 			material.name = get_string(json, "name");
@@ -162,7 +162,7 @@ namespace mtrldb
 			material.coat_roughness = get_fraction("coat_roughness").value_or(0.0f);
 			material.paint_coat_roughness = get_fraction("paint_coat_roughness").value_or(0.0f);
 			material.emission = get_float(json, "emission", 1.0f, 0.0f, 1e6f);
-			material.cast_light = get_float(json, "cast_light", 0.0f, 0.0f, 1e6f);
+			material.luminance = get_float(json, "luminance", 0.0f, 0.0f, 1e6f);
 			material.height_fog = get_float(json, "height_fog", get_default_height_fog(material), 0.0f, 1e6f);
 			material.brake_light = get_float(json, "brake_light", 0.0f, 0.0f, 1e6f);
 			material.opacity = get_fraction("opacity").value_or(1.0f);
@@ -337,8 +337,8 @@ namespace mtrldb
 				add_number("paint_coat_roughness", material.paint_coat_roughness);
 			if (material.emission != 1.0f)
 				add_number("emission", material.emission);
-			if (material.cast_light != 0.0f)
-				add_number("cast_light", material.cast_light);
+			if (material.luminance != 0.0f)
+				add_number("luminance", material.luminance);
 			if (material.brake_light != 0.0f)
 				add_number("brake_light", material.brake_light);
 			if (material.opacity != 1.0f)

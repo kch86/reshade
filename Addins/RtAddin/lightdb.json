@@ -5,7 +5,8 @@
 {
 	// the overlay starts with these values. changes there are not saved
 	// azimuth, elevation: degrees, where it is in the sky
-	// intensity: brightness of a white surface that faces it. 0 turns it off, because the menu is a night scene. 2 is a good value for daylight
+	// intensity: brightness of a white surface that faces it. 0 turns it off, because the menu is a night scene. 2 is a good value for daylight.
+	//   relative to white, so it doesn't change with the exposure
 	// radius: how large it looks, at a distance of 1. larger makes softer shadows
 	"sun" : {
 		"azimuth" : 261,
@@ -14,8 +15,13 @@
 		"radius" : 0.1,
 	},
 
+	// exposure, as EV100 like in a camera. each step up halves the brightness of the picture. a surface shows up white at
+	// 1.2 * 2^ev100 candela per square meter. a street at night is at about 1 to 4, and a lit room at 5 to 8. everything that is only
+	// a picture of the game, like the sky and glows, is relative to white and doesn't change with it
+	"ev100" : 1.3,
+
 	// height fog: it is everywhere, and gets thinner with the height. the sun, the sky, all lights and the emissive materials with
-	// cast_light or height_fog in mtrldb.json shine on it, and it dims what is behind it. the overlay starts with these
+	// luminance or height_fog in mtrldb.json shine on it, and it dims what is behind it. the overlay starts with these
 	// values too
 	// density: part of the light that is scattered or absorbed per meter, at the height below. 0 turns it off. real fog has 0.004 or
 	//   more, haze has about 0.0005
@@ -36,13 +42,13 @@
 
 	// match: the draws that the light belongs to, same as in mtrldb.json. several entries can match the same draw
 	//
-	// color: linear, scales everything below
-	// intensity: light straight in front of it at a distance of 1 meter. the sun has about 6
+	// color: linear. only its hue matters, except for the glow of car lamps
+	// lumens: all light that leaves the lamp, as on the box of a real one. lamps in a housing lose 30 to 50% in there
 	// inner_angle, outer_angle: optional, makes it a spot light. degrees from its center to where it starts to fade,
 	//   and to where it ends. without them, it shines in all directions in front of it
 	// profile: optional, instead of the angles. a file in the folder LightProfiles that tells how bright the lamp is in each direction.
-	//   it can be made for the lamp, or come from a manufacturer (IES LM-63, type A or C). intensity is the one of its brightest
-	//   direction. low_beam.ies is a headlight for driving on the right: the light ends lower on the left, where the oncoming cars are
+	//   it can be made for the lamp, or come from a manufacturer (IES LM-63, type A or C). its own brightness is not used,
+	//   only the lumens. low_beam.ies is a headlight for driving on the right: the light ends lower on the left, where the oncoming cars are
 	// height_fog: optional, scales the light on the height fog. 1 is realistic and used if it is missing
 	// fog_color: optional, color of its light in the height fog. same as color if it is missing. it can't have a part that color
 	//   doesn't have
@@ -51,7 +57,7 @@
 	//   "car lamps": the draw is the glass of the lamps. they are discs that are about as large as the glass, one for each side:
 	//     end: front or rear, which end of the car they are at
 	//     down_angle: degrees that they point down
-	//     glow: brightness of a white part behind the glass next to the bulb
+	//     glow: brightness of a white part behind the glass next to the bulb, 1 is white
 	//     mirror_glow: brightness of a mirror when looking into the light, so only inside of the angles of a spot light
 	//   "painted car lamps": the same for traffic cars, whose lamps are only in the texture. the draw is the body, and the lamps are
 	//     placed by its size. the glow lights up the paint around them
@@ -83,14 +89,13 @@
 			"place" : "car lamps",
 			"end" : "front",
 			"color" : [1.0, 0.93, 0.82],
-			// the city is far brighter than the front end, see lightdb_showroom.json
-			"intensity" : 20000,
+			"lumens" : 4500, // about 60000 candela at the brightest point, as strong as a high beam. a real low beam has about 1500
 			"profile" : "low_beam.ies",
 			"glow" : 1,
 			"mirror_glow" : 3,
 		},
 		// street lamps. all levels use the same meshes, each with its own transform, so the light is placed relative to the lamp.
-		// colors and intensities come from the light that the game has in the vertex colors around them
+		// the colors come from the light that the game has in the vertex colors around them, and the lumens from real lamps
 		{
 			"name" : "highway lamp",
 			"match" : [
@@ -101,7 +106,7 @@
 			"offset" : 0.12,
 			"size" : 0.4,
 			"color" : [1.0, 0.8, 0.48],
-			"intensity" : 2100,
+			"lumens" : 21000, // 250 W sodium
 			"inner_angle" : 55,
 			"outer_angle" : 80,
 			"pers_dist" : 100,
@@ -116,7 +121,7 @@
 			"offset" : 0.1,
 			"size" : 0.3,
 			"color" : [1.0, 0.81, 0.5],
-			"intensity" : 650,
+			"lumens" : 5700, // 100 W sodium
 			"inner_angle" : 40,
 			"outer_angle" : 75,
 			"pers_dist" : 100,
@@ -131,7 +136,7 @@
 			"direction" : [0, 0, -1],
 			"size" : 1.2, // the game stretches the mesh, so the pole is 0.3 m thick. a small disc would be inside of it
 			"color" : [1.0, 0.88, 0.72],
-			"intensity" : 40,
+			"lumens" : 1350, // 35 W sodium
 			"pers_dist" : 100,
 		},
 		{
@@ -145,7 +150,7 @@
 			"direction" : [0, 0, 1],
 			"size" : 0.3,
 			"color" : [1.0, 0.89, 0.65],
-			"intensity" : 1100,
+			"lumens" : 8000, // 150 W metal halide
 			"inner_angle" : 35,
 			"outer_angle" : 60,
 			"pers_dist" : 100,
@@ -161,7 +166,7 @@
 			"direction" : [0, 0, 1],
 			"size" : 0.2,
 			"color" : [1.0, 0.83, 0.45],
-			"intensity" : 30,
+			"lumens" : 500, // 50 W halogen
 			"pers_dist" : 40, // a tunnel has more than 80 within 100 m. see MAX_TILE_LIGHTS
 		},
 		{
@@ -174,7 +179,7 @@
 			"direction" : [0, 0, -1],
 			"size" : 1.4,
 			"color" : [1.0, 0.76, 0.37],
-			"intensity" : 160,
+			"lumens" : 2550, // 50 W sodium, together with the one below
 			"pers_dist" : 100,
 		},
 		{
@@ -187,7 +192,7 @@
 			"direction" : [0, 0, 1],
 			"size" : 3.6,
 			"color" : [1.0, 0.83, 0.47],
-			"intensity" : 15, // a guess from how bright the ceiling is in the game
+			"lumens" : 250, // a guess from how bright the ceiling is in the game
 			"pers_dist" : 100,
 		},
 		{
@@ -200,7 +205,7 @@
 			"direction" : [0, 0, -1],
 			"size" : 0.3,
 			"color" : [1.0, 0.82, 0.55],
-			"intensity" : 120,
+			"lumens" : 1200, // 35 W sodium
 			"inner_angle" : 40,
 			"outer_angle" : 80,
 			"pers_dist" : 100,
@@ -215,7 +220,7 @@
 			"direction" : [0, 0, -1],
 			"size" : 0.9,
 			"color" : [1.0, 0.72, 0.39],
-			"intensity" : 70, // rough fit to the road below them
+			"lumens" : 1350, // 35 W sodium
 			"inner_angle" : 60,
 			"outer_angle" : 85,
 			"pers_dist" : 100,
@@ -228,7 +233,7 @@
 			"place" : "painted car lamps",
 			"end" : "front",
 			"color" : [1.0, 0.93, 0.82],
-			"intensity" : 20000,
+			"lumens" : 1500,
 			"profile" : "low_beam.ies",
 			"glow" : 4,
 		},
@@ -240,7 +245,7 @@
 			"place" : "painted car lamps",
 			"end" : "rear",
 			"color" : [1.0, 0.03, 0.02],
-			"intensity" : 6,
+			"lumens" : 20, // about 6 candela
 			"glow" : 4,
 		},
 		{
@@ -252,7 +257,7 @@
 			"shape" : "rect",
 			"direction" : [0, 0, -1],
 			"color" : [1, 1, 1],
-			"intensity" : 2,
+			"lumens" : 630, // for a white tube. the hue of the tube makes it darker, a red one has about 130
 		},
 	],
 }

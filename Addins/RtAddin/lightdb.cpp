@@ -5,6 +5,8 @@
 
 #include <reshade.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 namespace lightdb
@@ -29,6 +31,7 @@ namespace lightdb
 		{
 			std::vector<LightDef> lights;
 			Sun sun;
+			float ev100 = 0.0f;
 			HeightFog height_fog = get_default_height_fog();
 			std::vector<std::string> profile_names;
 			std::vector<std::vector<float>> profiles; // texels, in the same order
@@ -241,10 +244,36 @@ namespace lightdb
 			return number;
 		}
 
+		// lumens of a light that has 1 candela straight in front of it, or in the brightest direction of its profile
+		float get_lumens_per_candela(const Database &db, const LightDef &light)
+		{
+			if (light.profile != 0)
+				return ies::get_lumens_per_candela(db.profiles[light.profile - 1], LIGHT_PROFILE_SIZE);
+
+			// a flat surface is darker from the side by the cosine
+			const float pi = 3.14159265f;
+			if (!light.is_spot)
+				return pi;
+
+			// same as get_spot_falloff in LightIes.h
+			const uint32_t steps = 256;
+			const float cos_inner = std::cos(light.inner_angle);
+			const float cos_outer = std::cos(light.outer_angle);
+			float sum = 0.0f;
+			for (uint32_t i = 0; i < steps; i++)
+			{
+				const float cosine = (i + 0.5f) / steps;
+				const float t = std::clamp((cosine - cos_outer) / (cos_inner - cos_outer), 0.0f, 1.0f);
+				const float falloff = t * t * (3.0f - 2.0f * t);
+				sum += falloff * falloff * cosine;
+			}
+			return 2.0f * pi * sum / steps;
+		}
+
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "intensity", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "pers_dist",
+				"color", "lumens", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "pers_dist",
 				"fog_color", "height_fog" });
 
 			LightDef light;
@@ -273,7 +302,6 @@ namespace lightdb
 			if (light.pers_dist > 0.0f && light.place != Place::Fixed && light.place != Place::Objects)
 				throw std::runtime_error("only fixed lights and lights of objects can have \"pers_dist\"");
 
-			light.intensity = get_float(json, "intensity", 0.0f, 0.0f, 1e6f);
 			light.is_spot = find_member(json, "inner_angle") || find_member(json, "outer_angle");
 			if (light.is_spot)
 			{
@@ -289,6 +317,16 @@ namespace lightdb
 					throw std::runtime_error("a light can't have both \"profile\" and a spot light's angles");
 				light.profile = add_profile(db, get_string(json, "profile"));
 			}
+
+			// lumens are what the eye sees, so a red light needs more power for the same number
+			float luminance = 0.0f;
+			const float weights[3] = { 0.2126f, 0.7152f, 0.0722f };
+			for (int i = 0; i < 3; i++)
+				luminance += weights[i] * 0.5f * (light.color[i] + light.color_end[i]);
+			const float lumens = get_float(json, "lumens", 0.0f, 0.0f, 1e9f);
+			if (lumens > 0.0f && !(luminance > 0.0f))
+				throw std::runtime_error("a light with \"lumens\" can't be black");
+			light.intensity = lumens > 0.0f ? lumens / (luminance * std::max(get_lumens_per_candela(db, light), 1e-6f)) : 0.0f;
 
 			std::copy(std::begin(light.color), std::end(light.color), light.fog_color);
 			if (find_member(json, "fog_color"))
@@ -318,7 +356,8 @@ namespace lightdb
 					throw std::runtime_error("can't open the file");
 
 				const rapidjson::Document json = parse(text);
-				check_members(json, { "sun", "fog", "lights" });
+				check_members(json, { "sun", "ev100", "fog", "lights" });
+				db.ev100 = get_float(json, "ev100", db.ev100, -20.0f, 20.0f);
 				if (const Json *sun = find_member(json, "sun"))
 					db.sun = read_sun(*sun);
 				if (const Json *fog = find_member(json, "fog"))
@@ -355,6 +394,17 @@ namespace lightdb
 	Sun &get_sun()
 	{
 		return s_db.sun;
+	}
+
+	float &get_exposure()
+	{
+		return s_db.ev100;
+	}
+
+	float get_white_luminance()
+	{
+		// the usual formula for cameras, from the saturation based speed of ISO 12232 and a lens that loses a third of the light
+		return 1.2f * std::exp2(s_db.ev100);
 	}
 
 	HeightFog &get_height_fog()

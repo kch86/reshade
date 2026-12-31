@@ -479,7 +479,7 @@ void MaterialEditor::draw_selection()
 			changed |= ImGui::DragFloat("Entry Emission", &edited.emission, 0.02f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		if (edited.type == Material_Emissive)
 		{
-			changed |= ImGui::DragFloat("Entry Cast Light", &edited.cast_light, 0.5f, 0.0f, 10000.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+			changed |= ImGui::DragFloat("Entry Luminance", &edited.luminance, 5.0f, 0.0f, 100000.0f, edited.luminance > 0.0f ? "%.0f cd/m2" : "only glows", ImGuiSliderFlags_AlwaysClamp);
 			changed |= ImGui::DragFloat("Entry Brake Light", &edited.brake_light, 0.02f, 0.0f, 100.0f, edited.brake_light > 0.0f ? "%.2f" : "not a brake light", ImGuiSliderFlags_AlwaysClamp);
 		}
 		if (edited.type == Material_Rain)

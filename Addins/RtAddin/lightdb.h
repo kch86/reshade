@@ -45,7 +45,7 @@ namespace lightdb
 		float color[3] = { 1.0f, 1.0f, 1.0f };
 		float color_end[3] = { 1.0f, 1.0f, 1.0f }; // for rects, on the other long side. same as color if there is none
 
-		float intensity = 0.0f;
+		float intensity = 0.0f; // candela in the brightest direction for a color of 1, worked out from the lumens in the file
 		bool is_spot = false; // shines in all directions in front of it if not
 		float inner_angle = 0.0f; // of the spot light, in radians like the other angles
 		float outer_angle = 0.0f;
@@ -90,6 +90,12 @@ namespace lightdb
 
 	// the overlay changes it directly, until the db is loaded again
 	Sun &get_sun();
+
+	// exposure of the level as EV100, higher is darker. the overlay changes it directly, like the sun
+	float &get_exposure();
+	// how bright a surface has to be to show up white with this exposure, in candela per square meter. the lights are divided by it
+	// before the shaders get them, so there 1 is always white
+	float get_white_luminance();
 
 	// same for this one. there is no fog if its density is 0
 	HeightFog &get_height_fog();

@@ -722,7 +722,8 @@ static void apply_material_db(const FrameState &frame, const mtrldb::DrawKey &ke
 	mtrl.metalness = material->metalness;
 	mtrl.coat_roughness = material->coat_roughness;
 	mtrl.emissive = XMVectorSetW(mtrl.emissive, material->emission);
-	mtrl.cast_light = material->cast_light;
+	// how it looks is relative to white, but its light is not
+	mtrl.cast_light = material->emission > 0.0f ? material->luminance / (lightdb::get_white_luminance() * material->emission) : 0.0f;
 	mtrl.brake_light = material->brake_light;
 	mtrl.is_fake_fog = material->is_fake_fog;
 	mtrl.height_fog = material->height_fog;
@@ -3082,7 +3083,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		if (!s_ui_pause)
 			s_has_player_car = game_car::get_place(s_player_car);
 		if (s_ui_local_lights && s_frame_state.got_viewproj)
-			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_game_camera.get_pos(), s_has_player_car ? &s_player_car : nullptr, s_ui_local_light_brightness);
+			s_lights.add_local_lights(s_game_camera.get_viewproj(), s_game_camera.get_pos(), s_has_player_car ? &s_player_car : nullptr, s_ui_local_light_brightness, lightdb::get_white_luminance());
 		if (s_ui_local_lights)
 		{
 			s_lights.add_mesh_lights(s_d3d12device, s_bvh_manager.get_mesh_lights(), s_ui_local_light_brightness, false);
@@ -3511,6 +3512,9 @@ static void draw_light_db(reshade::api::effect_runtime *)
 	lights_changed |= ImGui::Checkbox("Sky Tint Of The Game", &s_ui_sky_tint);
 	lights_changed |= ImGui::SliderFloat("Sky Brightness", &s_ui_sky_brightness, 0.0f, 10.0f);
 	lights_changed |= ImGui::Checkbox("Local Lights", &s_ui_local_lights);
+	// a level or F11 loads the one of the light db again
+	lights_changed |= ImGui::SliderFloat("Exposure (EV100, higher is darker)", &lightdb::get_exposure(), -4.0f, 16.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::Text("white is %.1f cd/m2", lightdb::get_white_luminance());
 	lights_changed |= ImGui::SliderFloat("Local Light Brightness", &s_ui_local_light_brightness, 0.0f, 10.0f);
 	// how the lights for the reservoir are picked: by a quick estimate of every light, or evenly without looking at them
 	if (ImGui::Checkbox("Random Light Candidates", &s_ui_random_lights))
