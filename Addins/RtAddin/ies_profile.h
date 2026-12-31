@@ -32,4 +32,7 @@ namespace ies
 
 	// the texels that get_light_profile in LightIes.h looks up, size * size of them
 	std::vector<float> get_texels(const Profile &profile, uint32_t size);
+
+	// lumens of a lamp with these texels that has 1 candela in its brightest direction
+	float get_lumens_per_candela(const std::vector<float> &texels, uint32_t size);
 }

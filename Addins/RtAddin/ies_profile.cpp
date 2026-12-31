@@ -169,4 +169,31 @@ namespace ies
 		}
 		return texels;
 	}
+
+	float get_lumens_per_candela(const std::vector<float> &texels, uint32_t size)
+	{
+		// the texels are already divided by the cosine to the light, and so is the solid angle of a part of the unit disc.
+		// both cancel out, so this only needs the area that each texel has on the disc
+		std::vector<float> sines(size), widths(size);
+		const auto get_sine = [size](float texel) {
+			const float pos = std::clamp(2.0f * texel / (size - 1) - 1.0f, -1.0f, 1.0f);
+			return pos * std::fabs(pos);
+		};
+		for (uint32_t i = 0; i < size; i++)
+		{
+			sines[i] = get_sine(static_cast<float>(i));
+			widths[i] = get_sine(i + 0.5f) - get_sine(i - 0.5f);
+		}
+
+		float sum = 0.0f;
+		for (uint32_t y = 0; y < size; y++)
+		{
+			for (uint32_t x = 0; x < size; x++)
+			{
+				if (sines[x] * sines[x] + sines[y] * sines[y] <= 1.0f)
+					sum += texels[size_t(y) * size + x] * widths[x] * widths[y];
+			}
+		}
+		return sum;
+	}
 }

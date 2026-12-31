@@ -59,9 +59,10 @@ public:
 	// the cars, then the ones in the middle. apply_brakes finds them
 	const auto &get_switched_lamps() const { return m_switched_lamps; }
 	void add_sun(const DirectX::XMFLOAT3 &direction, float intensity, float radius);
-	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them.
+	// adds the lights of all draws. call this once all draws of the frame are known. the brightness scales all of them,
+	// and white_luminance is what the shaders get as 1.
 	// the car is the one of the player, or null if there is none
-	void add_local_lights(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, const game_car::Place *car, float brightness);
+	void add_local_lights(const DirectX::XMMATRIX &viewproj, const DirectX::XMVECTOR &camera_pos, const game_car::Place *car, float brightness, float white_luminance);
 	// adds the emissive meshes, either those that are lights everywhere or those that are only lights for the fog
 	void add_mesh_lights(reshade::api::device *device, const std::vector<bvh_manager::MeshLight> &meshes, float brightness, bool only_fog);
 	// call this after adding the lights for the path tracer. the ones that are added later only shine on the fog
@@ -144,10 +145,11 @@ private:
 	{
 		RtLight light;
 		float pers_dist;
+		float white_luminance; // that the light was divided by. the exposure can change while the lamp is out of view
 	};
 	// the game doesn't draw lamps that are out of view, but they still light what is in view. adds a light that stays until the
 	// camera is farther away than its persistent distance
-	void add_persistent_light(const RtLight &light, float pers_dist);
+	void add_persistent_light(const RtLight &light, float pers_dist, float white_luminance);
 
 	const MeshBounds &get_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
 	static MeshBounds find_bounds(reshade::api::device *device, const BlasBuildDesc &geometry);
