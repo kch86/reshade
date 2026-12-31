@@ -245,6 +245,151 @@
 			"emission" : 1,
 		},
 		{
+			// neon letters that the game paints on an opaque part of the hotel, together with the red line around its roof. the vertex
+			// colors make the texture about twice as bright. lamps shine on it like on other surfaces
+			"name" : "SGN_PALMRIVER",
+			"match" : [
+				{ "texture" : 10497093994598816468 },
+			],
+			"type" : "emissive",
+			"emission" : 0.5,
+		},
+		{
+			// buildings with lit windows painted on dark glass. the dark parts of the texture hardly glow, and lamps still light all of it.
+			// textures that also have a bright wall are not in here, because the wall would glow too
+			"name" : "lit windows",
+			"match" : [
+				{ "texture" : 3315581061771352436 }, // ARC_CTOFFICEG
+				{ "texture" : 1162217319899488620 }, // ARC_HOTEL_02
+				{ "texture" : 16911481491542072229 }, // ARC_CTOFFICEBSHEILA
+				{ "texture" : 9229410847783374038 }, // ARC_OFFICEWINA
+				{ "texture" : 553052001687227299 }, // ARC_RJB_SHOPA_WINDOW
+				{ "texture" : 11327982965047773202 }, // ARC_HTECHC
+				{ "texture" : 17513803459692653335 }, // ARC_CTOFFICED
+				{ "texture" : 13906438319535691480 }, // ARC_GENBLDINGB_B
+				{ "texture" : 6070672575596670429 }, // ARC_BKBUILDINGE_04
+				{ "texture" : 11949250938248792203 }, // ARC_GENBLDINGB_A
+				{ "texture" : 15073993122987204079 }, // ARC_BKBUILDINGE_03
+				{ "texture" : 17586642841154071483 }, // ARC_A_INSIDE
+				{ "texture" : 2396575113518928868 }, // ARC_BLDING_D_1B
+				{ "texture" : 600539076778883388 }, // ARC_BKBUILDINGC_03
+				{ "texture" : 15943962194298072290 }, // ARC_HTECHI
+				{ "texture" : 742424575122293169 }, // ARC_BKBUILDINGC_04
+				{ "texture" : 9138409089633605120 }, // ARC_HTECHWALKWAY
+				{ "texture" : 14466633450814939045 }, // ARC_BLDING_D_1A
+				{ "texture" : 17195476728798204388 }, // ARC_SHOP_QUICKIE_MART
+				{ "texture" : 2920304526055002808 }, // ARC_CTOFFICEB
+				{ "texture" : 16236321554252494087 }, // ARC_BLDING_D_B
+				{ "texture" : 9114638944264206191 }, // ARC_LOBBYRED_A_LL
+				{ "texture" : 769652314969316201 }, // ARC_CASIOWIN_A_LL
+				{ "texture" : 10733970499521084445 }, // ARC_HOTELLOBBY01
+				{ "texture" : 11635808134139042218 }, // ARC_STOREFRONT_05
+				{ "texture" : 17536723964748097775 }, // ARC_SHOPPING_CENTER_01
+				{ "texture" : 9904254406262111781 }, // ARC_UC_WINDOW_M_LB
+				{ "texture" : 9020716002819378123 }, // ARC_THEATREWIN_C_LL
+				{ "texture" : 10784880666220348003 }, // ARC_UC_WINDOW01_LB
+				{ "texture" : 7764106346471276736 }, // ARC_UC_RODEO_01
+				{ "texture" : 6682489360062941824 }, // ARC_UC_MALLWIN_LB
+				{ "texture" : 156440318713125364 }, // ARC_CONVCTR01
+				{ "texture" : 457069146734225273 }, // ARC_HOTELLOBBY02
+				{ "texture" : 14765173376265582948 }, // ARK_WINSTORE02
+			],
+			"type" : "emissive",
+			"emission" : 1.0,
+		},
+		{
+			// the game draws far buildings with these. they are pictures of the building at night, with its lights
+			"name" : "far buildings",
+			"match" : [
+				{ "texture" : 8753018375377277014 }, // LOD_FLOWERSHOP_RB
+				{ "texture" : 396221798912074328 }, // LOD_SHORERESTAURANTB_RB
+				{ "texture" : 3925442591520100854 }, // LOD_PBSTADIUM_A_RB
+				{ "texture" : 214683187579164080 }, // LOD_UC_TALLCONDO_RB
+				{ "texture" : 11970903451807924090 }, // LOD_SPANISHCONDO_RB
+				{ "texture" : 6498637570156954071 }, // LOD_CC_LOBBYA_RB
+				{ "texture" : 5342505932766124028 }, // LOD_CCBIGCONDO_RB
+				{ "texture" : 12007650210621037891 }, // LOD_RIVERCONDO
+				{ "texture" : 4784516562238152905 }, // LOD_MODERNBUILDBASEA
+				{ "texture" : 6318495332781815051 }, // LOD_SHOPMODBASEA
+				{ "texture" : 3797936294328971284 }, // LOD_MODERNHOTELABASE
+				{ "texture" : 1861055355190645782 }, // LOD_MODERNHOTELCBASE
+				{ "texture" : 17291383594993214379 }, // LOD_MODERNHOTELATOP
+				{ "texture" : 13259404621385722388 }, // LOD_MODERNHOTELEBASE
+				{ "texture" : 2588297609797364791 }, // LOD_MODERNHOTELFBASE
+				{ "texture" : 8985501622054290566 }, // LOD_PARKADEUG
+				{ "texture" : 10594180995253412236 }, // LOD_CONDOTOP
+				{ "texture" : 6475545870171641426 }, // LOD_BLD_D01
+				{ "texture" : 763865775616609420 }, // LOD_XB_TAIPEIBANK_BK
+				{ "texture" : 16561922092611195572 }, // LOD_GRDADDYHOTELA
+				{ "texture" : 14943086689657227371 }, // LOD_CASINOD_1Z_LL
+				{ "texture" : 15947077499176040669 }, // LOD_CASINOD_SIDEA_1Z_LL
+				{ "texture" : 10854842448470797858 }, // LOD_THEATREC_CENTREA_1Z
+				{ "texture" : 14132550116612684082 }, // LOD_CASIONG_1Z_LL
+				{ "texture" : 13072943170823064035 }, // LOD_THEATREG_1Z_LL
+				{ "texture" : 12487516386218161984 }, // LOD_XB_OFFICEFANCYLOBBY
+				{ "texture" : 2496805251951044988 }, // LOD_NEWLOBBYA_1Z_LL
+				{ "texture" : 8812581702508903389 }, // LOD_NEWOFFICEA_BASE_1Z_
+				{ "texture" : 13638895914879663070 }, // LOD_TTOWERLOBBY_1Z
+				{ "texture" : 18365667760238338752 }, // LOD_CLUBA_BASE_1Z_LL
+				{ "texture" : 10017190156068367895 }, // LOD_CLUBA_1Z_LL
+				{ "texture" : 15731063010932137686 }, // LOD_THEATREA_1Z_LL
+				{ "texture" : 12464966009763177043 }, // LOD_CASINOC_1Z_LL
+				{ "texture" : 12829540103662462213 }, // LOD_MOVIEC_1Z_LL
+				{ "texture" : 14115937683427773579 }, // LOD_THEATREB_1Z_LL
+				{ "texture" : 14983343073390238798 }, // LOD_CASINOF_1Z_LL
+				{ "texture" : 4514116994400448001 }, // LOD_CASINOA_BASE_1Z_LL
+				{ "texture" : 5411113667826884631 }, // LOD_CASINOO_1Z_LL
+				{ "texture" : 8495659766363419886 }, // LOD_PUBB_1Z_LL
+				{ "texture" : 5401838583178793255 }, // LOD_OFFICESKIDA_01
+				{ "texture" : 3342028135604691650 }, // LOD_MOVIEB_1Z_LL
+				{ "texture" : 16353051017380571779 }, // LOD_THEATREF_1Z_LL
+				{ "texture" : 9641321826067529494 }, // LOD_THEATREF_BASE_1Z_LL
+				{ "texture" : 16480095842452669351 }, // LOD_FUNSHOPA_1Z_LL
+				{ "texture" : 9593854189711374320 }, // LOD_XB_OFFICEPIE_BK
+				{ "texture" : 12160737526667180493 }, // LOD_XB_OFFICELEEPLAZA_B
+				{ "texture" : 540728231440545625 }, // LOD_BLD_B02
+				{ "texture" : 7626365964780748353 }, // LOD_SHORE_THEATRE_RB
+				{ "texture" : 2957566347111061425 }, // LOD_HOTELG_RB
+				{ "texture" : 13107403876552344837 }, // LOD_BURGERKING_RB
+				{ "texture" : 13577373271323219532 }, // LOD_UC_TRIBUILDING_RB
+				{ "texture" : 7911268020319429863 }, // LOD_UC_PURPLEYELLOW
+				{ "texture" : 1012711063873077267 }, // LOD_MIDCONDOA_A_RB
+				{ "texture" : 5817394758075952764 }, // LOD_UC_CONDOFAT_RB_00
+				{ "texture" : 15956305304745533349 }, // LOD_UC_TT_RB
+				{ "texture" : 3346944418319607702 }, // LOD_UC_CONDOB_RB
+				{ "texture" : 13588999395614432043 }, // LOD_UC_ELLIPSE_A_RB
+				{ "texture" : 15187701679454518853 }, // LOD_CONDOA_A_RB
+				{ "texture" : 13461069181280917957 }, // LOD_MIDCONDOB_A_RB
+				{ "texture" : 16791129667990527004 }, // LOD_UC_SMALLCONDOA_A_RB
+				{ "texture" : 513806625318047253 }, // LOD_MOVIEA_1Z_LL
+				{ "texture" : 8917302953873888439 }, // LOD_TRUMPTOWER_1Z_RB
+				{ "texture" : 2512686947385530224 }, // LOD_NEWOFFICEA_1Z_LL
+				{ "texture" : 6085791233238685933 }, // LOD_CASINOA_1Z_LL
+				{ "texture" : 5085600562659723566 }, // LOD_HARBORA_1Z_LL
+				{ "texture" : 6449938100747259123 }, // LOD_HARBORB_1Z_LL
+				{ "texture" : 9052748035372420163 }, // LOD_XB_OFFICETORONTO_BK
+				{ "texture" : 5738062461097588649 }, // LOD_XB_OFFICEPHILLI_BK
+				{ "texture" : 4937044679518282418 }, // LOD_XB_JINMAO_BK
+				{ "texture" : 14538823796534221430 }, // LOD_XB_LANDMARKTOWER_BK
+				{ "texture" : 3974865712152258175 }, // LOD_BLD_A03
+			],
+			"type" : "emissive",
+			"emission" : 1.0,
+		},
+		{
+			// the skyline behind the city
+			"name" : "PAN_ skyline",
+			"match" : [
+				{ "texture" : 9944550221090387018 }, // ARC_PANLANDMARKSA_DM
+				{ "texture" : 7271514565210788336 }, // ARC_PANARAMABUILDINGSB_
+				{ "texture" : 6938635029963868894 }, // ARC_PANARAMABUILDINGSC_
+				{ "texture" : 3067091312343068641 }, // ARC_SKYLINE_A_DM_
+				{ "texture" : 14228788913094551857 }, // TRN_CITYGRIDD
+			],
+			"type" : "emissive",
+			"emission" : 1.0,
+		},
+		{
 			"name" : "city",
 			"match" : [
 				{ "vb" : 618528990657336075, "ib" : 1773418600066480992, "index_offset" : 927, "index_count" : 12 }, // backdrop
