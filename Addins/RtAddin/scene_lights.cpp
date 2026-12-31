@@ -2,6 +2,7 @@
 #include "camera.h"
 #include "dxhelpers.h"
 #include "hash.h"
+#include "level_file.h"
 #include "level_lamps.h"
 
 #include <reshade.hpp>
@@ -578,7 +579,7 @@ void SceneLights::load_level_lamps()
 	std::vector<level_lamps::Lamp> lamps;
 	try
 	{
-		lamps = level_lamps::read(m_stream_file);
+		lamps = level_lamps::find(level_file::read(m_stream_file));
 	}
 	catch (const std::exception &e)
 	{
