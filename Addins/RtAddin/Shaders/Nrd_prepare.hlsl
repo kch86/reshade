@@ -1,4 +1,5 @@
 #include "Nrd.h"
+#include "ReflectionMotion.h"
 #include "Sampling.h"
 #include "SwitchedLamps.h"
 
@@ -11,6 +12,8 @@ RWTexture2D<float4> g_nrdSpecular : register(u4);
 RWTexture2D<unorm float> g_thresholdMix : register(u5);
 
 RWTexture2D<float4> g_newAverageEmission : register(u6);
+
+RWTexture2D<float4> g_nrdReflectionMotion : register(u7); // for nrd/Shaders/RELAX_TemporalAccumulation.cs.hlsl
 
 // longest history while the picture moves, because resampling loses a bit of detail every frame
 #define MAX_MOVING_HISTORY 8.0
@@ -106,6 +109,30 @@ float4 accumulate_emission(uint2 index, float2 size, NrdPixel pixel, float3 moti
 	return float4(round_to_half(lerp(sum.rgb, emission, 1.0 / count), random), count);
 }
 
+// how the mirror image of what is reflected here moved since the last frame. motion is the one of the surface
+float3 get_reflection_motion(int2 index, int2 size, float3 normal, float3 motion)
+{
+	// not every pixel has a reflected ray. NRD follows the closest object that the pixels around it reflect, so take the motion of
+	// the same one
+	float closest = 1e30;
+	float4 hit_motion = 0.0;
+	for (int y = -1; y <= 1; y++)
+	{
+		for (int x = -1; x <= 1; x++)
+		{
+			const int2 p = clamp(index + int2(x, y), 0, size - 1);
+			const float dist = g_specular[p].a;
+			if (dist > 0.0 && dist < closest)
+			{
+				closest = dist;
+				hit_motion = g_reflectionMotion[p];
+			}
+		}
+	}
+
+	return get_image_motion(hit_motion, normal, motion);
+}
+
 // converts the raw path tracer outputs to what NRD needs
 [numthreads(8, 8, 1)]
 void prepare(uint3 tid : SV_DispatchThreadID)
@@ -119,6 +146,7 @@ void prepare(uint3 tid : SV_DispatchThreadID)
 	const NrdPixel pixel = load_pixel(index, float2(width, height));
 
 	g_newAverageEmission[index] = 0.0;
+	g_nrdReflectionMotion[index] = 0.0;
 
 	if (pixel.dist < 0.0)
 	{
@@ -153,6 +181,7 @@ void prepare(uint3 tid : SV_DispatchThreadID)
 	g_viewZ[index] = view_z;
 	g_nrdNormalRoughness[index] = NRD_FrontEnd_PackNormalAndRoughness(pixel.normal, pixel.roughness, material_id);
 	g_nrdMotion[index] = float4(to_prev, 0.0);
+	g_nrdReflectionMotion[index] = float4(get_reflection_motion(index, int2(width, height), pixel.normal, motion.xyz), 0.0);
 	g_nrdDiffuse[index] = pack_radiance(diffuse.rgb / pixel.diffuse_factor, diffuse.a, view_z, 1.0);
 	g_nrdSpecular[index] = pack_radiance(specular.rgb / pixel.specular_factor, specular.a, view_z, pixel.roughness);
 	// the distance of see-through surfaces is random, so NRD has to be more tolerant when it looks for their history

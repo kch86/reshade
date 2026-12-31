@@ -317,6 +317,7 @@ namespace
 		format::r11g11b10_float,	// TraceOutput_Emission
 		format::r16g16b16a16_float,	// TraceOutput_Motion
 		format::r32_float,			// TraceOutput_HitDistance
+		format::r16g16b16a16_float,	// TraceOutput_ReflectionMotion
 	};
 	static_assert(ARRAYSIZE(s_trace_output_formats) == TraceOutput_Count);
 	scopedresource s_trace_outputs[TraceOutput_Count];

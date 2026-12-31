@@ -23,13 +23,16 @@ static constexpr TraceOutput s_inputs[] = {
 	TraceOutput_Emission,
 	TraceOutput_Motion,
 	TraceOutput_HitDistance,
+	TraceOutput_ReflectionMotion,
 };
 static constexpr uint32_t s_input_count = ARRAYSIZE(s_inputs);
 static constexpr uint32_t s_own_srv_count = s_input_count + 4; // and the outputs of NRD, and the average emission
-static constexpr uint32_t s_own_uav_count = 7;
+static constexpr uint32_t s_own_uav_count = 8;
 
 // the most that REBLUR_DIFFUSE_SPECULAR and RELAX_DIFFUSE_SPECULAR use in one pass
 static constexpr uint32_t s_nrd_srv_count = 18;
+// our own version of RELAX_TemporalAccumulation has one more after them, see nrd/Shaders
+static constexpr uint32_t s_reflection_motion_slot = s_nrd_srv_count;
 static constexpr uint32_t s_nrd_uav_count = 7;
 
 // parameters of the pipeline layout for NRD
@@ -143,7 +146,7 @@ void NrdDenoiser::create_layouts()
 	const uint32_t constant_space = desc.constantBufferAndSamplersSpaceIndex;
 	const pipeline_layout_param nrd_params[] = {
 		pipeline_layout_param(descriptor_range{ .binding = 0, .dx_register_index = desc.resourcesBaseRegisterIndex, .dx_register_space = resource_space,
-			.count = s_nrd_srv_count, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view }),
+			.count = s_nrd_srv_count + 1, .visibility = shader_stage::compute, .type = descriptor_type::shader_resource_view }),
 		pipeline_layout_param(descriptor_range{ .binding = 0, .dx_register_index = desc.resourcesBaseRegisterIndex, .dx_register_space = resource_space,
 			.count = s_nrd_uav_count, .visibility = shader_stage::compute, .type = descriptor_type::unordered_access_view }),
 		pipeline_layout_param(descriptor_range{ .binding = 0, .dx_register_index = desc.constantBufferRegisterIndex, .dx_register_space = constant_space,
@@ -257,6 +260,7 @@ void NrdDenoiser::create_instance(uint32_t width, uint32_t height)
 
 	for (Texture &texture : m_average_emission)
 		create_texture(texture, format::r16g16b16a16_float, width, height);
+	create_texture(m_reflection_motion, format::r16g16b16a16_float, width, height);
 
 	const resource_desc constants_desc(uint64_t(s_constants_copies) * s_constants_copy_size, memory_heap::cpu_to_gpu, resource_usage::constant_buffer);
 	resource constants;
@@ -279,6 +283,7 @@ void NrdDenoiser::free()
 	m_transient_textures.clear();
 	for (Texture &texture : m_average_emission)
 		texture = {};
+	m_reflection_motion = {};
 	m_texture_size = 0;
 	m_constants.free();
 	m_pass_times.clear();
@@ -494,6 +499,9 @@ void NrdDenoiser::run_own_pass(const DenoiserFrame &frame, const Camera &camera,
 		use_texture(new_emission, resource_usage::unordered_access);
 		uavs.push_back(new_emission.uav.handle());
 
+		use_texture(m_reflection_motion, resource_usage::unordered_access);
+		uavs.push_back(m_reflection_motion.uav.handle());
+
 		// the ones in between belong to resolve, but the whole table has to be set
 		Texture &prev_emission = m_average_emission[1 - m_average_emission_index];
 		use_texture(prev_emission, resource_usage::shader_resource);
@@ -592,6 +600,15 @@ void NrdDenoiser::run_nrd_passes(const DenoiserFrame &frame)
 			}
 		}
 
+		const char *shader = desc.pipelines[dispatch.pipelineIndex].shaderIdentifier;
+		if (strncmp(shader, "RELAX_TemporalAccumulation", 26) == 0)
+		{
+			use_texture(m_reflection_motion, resource_usage::shader_resource);
+			// the whole table has to be set
+			srvs.resize(s_reflection_motion_slot, srvs[0]);
+			srvs.push_back(m_reflection_motion.srv.handle());
+		}
+
 		// the clears only happen in the first frame, and would use up the timers
 		const bool is_clear = strncmp(dispatch.name, "Clear", 5) == 0;
 		if (!is_clear)
@@ -602,7 +619,7 @@ void NrdDenoiser::run_nrd_passes(const DenoiserFrame &frame)
 		}
 		flush_barriers(frame.cmd_list);
 
-		frame.cmd_list->bind_pipeline(pipeline_stage::compute_shader, get_nrd_pipeline(desc.pipelines[dispatch.pipelineIndex].shaderIdentifier));
+		frame.cmd_list->bind_pipeline(pipeline_stage::compute_shader, get_nrd_pipeline(shader));
 
 		if (!srvs.empty())
 		{
