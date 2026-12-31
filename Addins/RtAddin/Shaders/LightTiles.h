@@ -11,7 +11,7 @@
 
 // one bit for each of the first MAX_TILE_LIGHTS lights
 Texture2D<uint4> g_prev_light_tiles : register(t6, space1);
-RWTexture2D<uint4> g_light_tiles : register(u8);
+RWTexture2D<uint4> g_light_tiles : register(u9);
 
 // each thread group is a tile
 groupshared uint s_tile_lights[MAX_TILE_LIGHTS / 32];

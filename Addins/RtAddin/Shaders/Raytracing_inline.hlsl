@@ -34,6 +34,7 @@ RWTexture2D<unorm float4> g_outBaseColorMetalness : register(u4);
 RWTexture2D<float3> g_outEmission : register(u5);
 RWTexture2D<float4> g_outMotion : register(u6);
 RWTexture2D<float> g_outHitDistance : register(u7);
+RWTexture2D<float4> g_outReflectionMotion : register(u8);
 
 cbuffer constants : register(b0)
 {
@@ -362,17 +363,33 @@ struct PathResult
 {
 	float3 diffuse;
 	float3 specular;
-	float hitT;			// distance from the primary surface to the next hit
-	bool is_specular;	// lobe that hitT belongs to
+	float diffuse_dist;	// from the primary surface to where the light comes from, 0 if the lobe wasn't sampled
+	float specular_dist;
 };
 
-PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
+bool needs_output(TraceOutput output)
+{
+	return (g_constants.outputMask & (1u << output)) != 0;
+}
+
+// how the object that was hit moved since the last frame
+float3 get_hit_motion(RayDesc ray, RayHit hit)
+{
+	const RtInstanceData data = g_instance_data_buffer[hit.instanceId];
+	if (!instance_has_prev(data))
+		return 0.0;
+
+	const float3 pos = get_ray_hitpoint(ray, hit);
+	return pos - mul(data.toWorldPrevT, float4(pos, 1.0));
+}
+
+PathResult path_trace(uint2 pixel, RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 {
 	PathResult result;
 	result.diffuse = primaryShade.shade.diffuse_radiance;
 	result.specular = primaryShade.shade.specular_radiance;
-	result.hitT = 0.0;
-	result.is_specular = false;
+	result.diffuse_dist = 0.0;
+	result.specular_dist = 0.0;
 
 	// light that arrives after the first bounce
 	float3 total_radiance = 0.0;
@@ -489,8 +506,15 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 
 		if (vertex == 1)
 		{
-			result.is_specular = is_specular;
-			result.hitT = hit.hitT < 0.0 ? g_constants.max_t : hit.hitT;
+			const float dist = hit.hitT < 0.0 ? g_constants.max_t : hit.hitT;
+			if (is_specular)
+				result.specular_dist = dist;
+			else
+				result.diffuse_dist = dist;
+
+			// written right here, so that it doesn't take up registers in the loop
+			if (is_specular && needs_output(TraceOutput_ReflectionMotion))
+				g_outReflectionMotion[pixel] = float4(hit.hitT < 0.0 ? 0.0 : get_hit_motion(ray, hit), is_transmission ? 0.0 : 1.0);
 		}
 
 		// rects have no geometry that the ray could hit
@@ -539,7 +563,17 @@ PathResult path_trace(RayDesc ray, ShadeRayResult primaryShade, inout Rng rng)
 		}
 	}
 
-	if (result.is_specular)
+	const bool is_specular_path = result.specular_dist > 0.0;
+
+	// the highlight of a light moves like a reflection of the light. most lights are static, and the motion of the others isn't known
+	if (get_luminance(result.specular) > (is_specular_path ? get_luminance(total_radiance) : 0.0))
+	{
+		result.specular_dist = primaryShade.light_ray.TMax;
+		if (needs_output(TraceOutput_ReflectionMotion))
+			g_outReflectionMotion[pixel] = float4(0.0, 0.0, 0.0, 1.0);
+	}
+
+	if (is_specular_path)
 		result.specular += total_radiance;
 	else
 		result.diffuse += total_radiance;
@@ -658,11 +692,7 @@ struct PixelOutput
 	bool glass;
 };
 
-bool needs_output(TraceOutput output)
-{
-	return (g_constants.outputMask & (1u << output)) != 0;
-}
-
+// path_trace already wrote the reflection motion
 void write_pixel_output(uint2 index, PixelOutput pixel)
 {
 	if (needs_output(TraceOutput_Diffuse))
@@ -795,23 +825,14 @@ void trace_pixel(uint2 tid)
 			float specular_count = 0.0;
 			for (uint i = 0; i < g_constants.iterCount; i++)
 			{
-				const PathResult path = path_trace(ray, shade, rng);
+				const PathResult path = path_trace(tid, ray, shade, rng);
 				pixel.diffuse.rgb += path.diffuse;
 				pixel.specular.rgb += path.specular;
 
-				if (path.hitT > 0.0)
-				{
-					if (path.is_specular)
-					{
-						pixel.specular.a += path.hitT;
-						specular_count += 1.0;
-					}
-					else
-					{
-						pixel.diffuse.a += path.hitT;
-						diffuse_count += 1.0;
-					}
-				}
+				pixel.diffuse.a += path.diffuse_dist;
+				pixel.specular.a += path.specular_dist;
+				diffuse_count += path.diffuse_dist > 0.0 ? 1.0 : 0.0;
+				specular_count += path.specular_dist > 0.0 ? 1.0 : 0.0;
 			}
 			pixel.diffuse.rgb = max(0.0, pixel.diffuse.rgb / float(g_constants.iterCount));
 			pixel.specular.rgb = max(0.0, pixel.specular.rgb / float(g_constants.iterCount));

@@ -92,6 +92,7 @@ private:
 	DirectX::XMMATRIX m_prev_viewproj = {};
 	Texture m_average_emission[2]; // of see-through surfaces, for the last and for this frame
 	uint32_t m_average_emission_index = 0; // the one for this frame
+	Texture m_reflection_motion; // of the mirror images, only RELAX uses it
 
 	std::vector<Texture> m_user_textures; // inputs and outputs, by nrd::ResourceType
 	std::vector<Texture> m_permanent_textures;

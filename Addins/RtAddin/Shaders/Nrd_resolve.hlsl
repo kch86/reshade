@@ -1,9 +1,9 @@
 #include "Nrd.h"
 
 // outputs of NRD, see nrd::ResourceType
-Texture2D<float4> g_denoisedDiffuse : register(t7);
-Texture2D<float4> g_denoisedSpecular : register(t8);
-Texture2D<float4> g_validation : register(t9); // only set for showValidation
+Texture2D<float4> g_denoisedDiffuse : register(t8);
+Texture2D<float4> g_denoisedSpecular : register(t9);
+Texture2D<float4> g_validation : register(t10); // only set for showValidation
 
 RWTexture2D<float4> g_target : register(u0);
 

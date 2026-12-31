@@ -8,6 +8,9 @@ distribution of this software and related documentation without an express
 license agreement from NVIDIA CORPORATION is strictly prohibited.
 */
 
+// CHANGED for RtAddin, all changes are marked with "RtAddin". the rest is the same as in deps/nrd/Shaders, so that it can be compared
+// after an update of NRD
+
 #include "NRD.hlsli"
 #include "ml.hlsli"
 
@@ -17,6 +20,9 @@ license agreement from NVIDIA CORPORATION is strictly prohibited.
 #include "Common.hlsli"
 
 #include "RELAX_Common.hlsli"
+
+// RtAddin: how the mirror image of what a pixel reflects moved since the last frame, from Nrd_prepare.hlsl
+Texture2D<float4> g_reflectionMotion : register( t18, space0 ); // s_reflection_motion_slot
 
 groupshared float4 sharedNormalSpecHitT[BUFFER_Y][BUFFER_X];
 
@@ -658,6 +664,10 @@ NRD_EXPORT void NRD_CS_MAIN( NRD_CS_MAIN_ARGS )
     // Picking hitDist as minimal value in 3x3 area
     float hitDist = minHitDist3x3 == NRD_INF ? 0.0 : minHitDist3x3;
 
+    // RtAddin: NRD treats everything that is reflected as static, so the reflection of a car next to the camera would leave a trail on
+    // the road. GetXvirtual adds the way to the mirror image to this position, so it can include the motion of the image
+    float3 reflectionWorldPos = currentWorldPos - g_reflectionMotion[pixelPos].xyz;
+
     // Calculating curvature along the direction of motion
     float curvature = 0.0;
     {
@@ -732,14 +742,14 @@ NRD_EXPORT void NRD_CS_MAIN( NRD_CS_MAIN_ARGS )
         // Correction - very negative inconsistent with previous frame curvature blows up reprojection ( tests 164, 171 - 176 )
         if( curvature < 0 )
         {
-            float2 uv1 = Geometry::GetScreenUv( gWorldToClipPrev, GetXvirtual( hitDist, curvature, currentWorldPos, currentWorldPos, currentNormal, V, currentRoughness ) );
+            float2 uv1 = Geometry::GetScreenUv( gWorldToClipPrev, GetXvirtual( hitDist, curvature, reflectionWorldPos, currentWorldPos, currentNormal, V, currentRoughness ) );
             float2 uv2 = Geometry::GetScreenUv( gWorldToClipPrev, currentWorldPos );
             float a = length( ( uv1 - uv2 ) * gRectSize );
             curvature *= float( a < NRD_MAX_ALLOWED_VIRTUAL_MOTION_ACCELERATION * smbParallaxInPixelsMax + gRectSizeInv.x );
         }
     }
 
-    float3 virtualWorldPos = GetXvirtual( hitDist, curvature, currentWorldPos, prevWorldPos, currentNormal, V, currentRoughness );
+    float3 virtualWorldPos = GetXvirtual( hitDist, curvature, reflectionWorldPos, prevWorldPos, currentNormal, V, currentRoughness );
 
     // Loading specular data based on virtual motion
     float4 prevSpecularIlluminationAnd2ndMomentVMB;
@@ -840,7 +850,7 @@ NRD_EXPORT void NRD_CS_MAIN( NRD_CS_MAIN_ARGS )
     // Virtual history confidence - virtual UV discrepancy
     float virtualWorldPosLength = length(virtualWorldPos);
     float hitDistForTrackingPrev = prevSpecularIlluminationAnd2ndMomentVMBResponsive.a;
-    float3 prevVirtualWorldPos = GetXvirtual(hitDistForTrackingPrev, curvature, currentWorldPos, prevWorldPos, currentNormal, V, currentRoughness);
+    float3 prevVirtualWorldPos = GetXvirtual(hitDistForTrackingPrev, curvature, reflectionWorldPos, prevWorldPos, currentNormal, V, currentRoughness);
     float virtualWorldPosLengthPrev = length(prevVirtualWorldPos);
     float2 prevUVVMBTest = Geometry::GetScreenUv(gWorldToClipPrev, prevVirtualWorldPos, false);
     prevUVVMBTest = currentMaterialID == gCameraAttachedReflectionMaterialID ? prevUVSMB : prevUVVMBTest;
@@ -858,6 +868,10 @@ NRD_EXPORT void NRD_CS_MAIN( NRD_CS_MAIN_ARGS )
     // Current specular signal ( surface motion )
     float specSMBConfidence = (SMBReprojectionFound > 0 ? 1.0 : 0.0) *
         GetEncodingAwareNormalWeight(V, Vprev, lobeHalfAngle * NoV / gFrameRateScaleSmoothed, 0.0, 0.0);
+
+    // RtAddin: wherever the roughness changes, such as between the puddles of a road, NRD falls back to the motion of the surface.
+    // the reflection doesn't move like that, so don't let it drag along further than it is blurred anyway
+    specSMBConfidence *= saturate(1.0 - 4.0 * length((prevUVVMB - prevUVSMB) * gRectSize) / (lobeRadiusInPixels + 0.25));
 
     float specSMBAlpha = 1.0 - specSMBConfidence;
     float specSMBResponsiveAlpha = 1.0 - specSMBConfidence;

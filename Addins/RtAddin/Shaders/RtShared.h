@@ -61,7 +61,8 @@ enum DebugViewEnum : uint
 enum TraceOutput : uint
 {
 	TraceOutput_Diffuse = 0,		// rgb: radiance, a: distance to the next hit, 0 if this lobe was not sampled
-	TraceOutput_Specular,			// same as diffuse. also holds light that is seen through glass
+	TraceOutput_Specular,			// same as diffuse. also holds light that is seen through glass. where the highlight of a light is brighter
+									// than the rest, a is the distance to that light
 	TraceOutput_NormalRoughness,	// xy: octahedral world space shading normal, z: linear roughness, see encode_normal.
 									// a: 1 if a see-through surface such as smoke was hit or passed at random, so the surface can change every frame.
 									// 1/3 for glass, where specular also holds the light behind it. see is_see_through and is_glass
@@ -69,6 +70,8 @@ enum TraceOutput : uint
 	TraceOutput_Emission,			// rgb: light emitted by the surface, not noisy
 	TraceOutput_Motion,				// xyz: world space movement since last frame, a: 1 if it is valid
 	TraceOutput_HitDistance,		// distance from the camera, negative if nothing was hit
+	TraceOutput_ReflectionMotion,	// xyz: world space movement since last frame of what the distance in specular belongs to.
+									// a: 1 if it was reflected, 0 if it was seen through glass. see is_mirror_image
 	TraceOutput_Count,
 };
 
@@ -84,6 +87,12 @@ inline bool is_see_through(float a)
 inline bool is_glass(float a)
 {
 	return a > 0.2f && a < 0.5f;
+}
+
+// a of TraceOutput_ReflectionMotion
+inline bool is_mirror_image(float a)
+{
+	return a > 0.5f;
 }
 
 enum InstanceMask : uint

@@ -20,7 +20,7 @@
 #define SMOKE_FADE_DISTANCE 0.5
 
 // the light that white smoke sends to the camera, for each index of each puff. in place of the light tiles, which the smoke doesn't use
-RWBuffer<float4> g_smoke_light : register(u8);
+RWBuffer<float4> g_smoke_light : register(u9);
 
 struct SmokeVertex
 {

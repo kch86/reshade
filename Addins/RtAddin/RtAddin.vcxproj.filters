@@ -200,6 +200,9 @@
     <ClInclude Include="Shaders\Material.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\ReflectionMotion.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="Shaders\Sampling.h">
       <Filter>Shaders</Filter>
     </ClInclude>
