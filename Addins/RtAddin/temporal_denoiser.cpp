@@ -22,10 +22,11 @@ static constexpr TraceOutput s_inputs[] = {
 	TraceOutput_Emission,
 	TraceOutput_Motion,
 	TraceOutput_HitDistance,
+	TraceOutput_ReflectionMotion,
 };
 static constexpr uint32_t s_input_count = ARRAYSIZE(s_inputs);
-static constexpr uint32_t s_srv_count = s_input_count + 2; // and the previous history
-static constexpr uint32_t s_uav_count = 3;
+static constexpr uint32_t s_srv_count = s_input_count + 3; // and the previous history
+static constexpr uint32_t s_uav_count = 4;
 
 uint32_t TemporalDenoiser::required_outputs() const
 {
@@ -97,6 +98,7 @@ void TemporalDenoiser::create_textures(uint32_t width, uint32_t height)
 	{
 		create(history.radiance, format::r16g16b16a16_float);
 		create(history.distance, format::r32_float);
+		create(history.specular, format::r16g16b16a16_float);
 	}
 
 	m_width = width;
@@ -107,7 +109,7 @@ void TemporalDenoiser::free()
 {
 	for (History &history : m_history)
 	{
-		for (Texture *texture : { &history.radiance, &history.distance })
+		for (Texture *texture : { &history.radiance, &history.distance, &history.specular })
 		{
 			texture->res.free();
 			texture->srv.free();
@@ -156,11 +158,13 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 		srvs[i] = frame.outputs[s_inputs[i]];
 	srvs[s_input_count + 0] = prev.radiance.srv.handle();
 	srvs[s_input_count + 1] = prev.distance.srv.handle();
+	srvs[s_input_count + 2] = prev.specular.srv.handle();
 
 	resource_view uavs[s_uav_count] = {
 		frame.target,
 		current.radiance.uav.handle(),
 		current.distance.uav.handle(),
+		current.specular.uav.handle(),
 	};
 
 	const descriptor_set_update updates[] = {
@@ -177,9 +181,9 @@ void TemporalDenoiser::denoise(const DenoiserFrame &frame)
 	};
 
 	// the textures stay in the unordered_access state between frames
-	const resource prev_resources[] = { prev.radiance.res.handle(), prev.distance.res.handle() };
-	const resource_usage uav_state[] = { resource_usage::unordered_access, resource_usage::unordered_access };
-	const resource_usage srv_state[] = { resource_usage::shader_resource, resource_usage::shader_resource };
+	const resource prev_resources[] = { prev.radiance.res.handle(), prev.distance.res.handle(), prev.specular.res.handle() };
+	const resource_usage uav_state[] = { resource_usage::unordered_access, resource_usage::unordered_access, resource_usage::unordered_access };
+	const resource_usage srv_state[] = { resource_usage::shader_resource, resource_usage::shader_resource, resource_usage::shader_resource };
 	frame.cmd_list->barrier(ARRAYSIZE(prev_resources), prev_resources, uav_state, srv_state);
 
 	frame.cmd_list->bind_pipeline_layout(pipeline_stage::compute_shader, m_layout);

@@ -25,8 +25,9 @@ private:
 	// one side is read while the other is written, and they swap every frame
 	struct History
 	{
-		Texture radiance; // a: number of accumulated frames
+		Texture radiance; // everything but the specular light. a: number of accumulated frames
 		Texture distance; // from the camera
+		Texture specular; // same as radiance. reflections move in a different way than the surface
 	};
 
 	void create_textures(uint32_t width, uint32_t height);
