@@ -17,6 +17,7 @@ namespace level_file
 		uint32_t index_offset;
 		uint32_t index_count;
 		uint32_t texture; // hash of its name, 0 if unknown
+		bool reflects; // the game draws it with its shaders for roads, which add a mirror image of the city
 	};
 
 	struct Mesh

@@ -117,6 +117,9 @@ namespace level_file
 			static constexpr size_t IndexCount = 12;
 			static constexpr size_t Texture = 28; // number in the list of textures
 			static constexpr size_t IndexOffset = 52;
+			static constexpr size_t Flags = 56;
+
+			static constexpr uint8_t Flag_Reflects = 0x40;
 		};
 		struct TextureLayout
 		{
@@ -129,7 +132,7 @@ namespace level_file
 			static constexpr size_t Height = 70;
 			static constexpr size_t Format = 74;
 			static constexpr size_t MipCount = 78;
-			static constexpr size_t AlphaTest = 85;
+			static constexpr size_t AlphaTest = 85; // 1 if there is one. 2 for a gloss map or blending
 			static constexpr size_t Blend = 86;
 		};
 
@@ -200,6 +203,7 @@ namespace level_file
 						.index_offset = parts.get<uint32_t>(offset + MeshPartLayout::IndexOffset),
 						.index_count = parts.get<uint32_t>(offset + MeshPartLayout::IndexCount),
 						.texture = texture + 8 <= textures.size ? textures.get<uint32_t>(texture) : 0,
+						.reflects = (parts.get<uint8_t>(offset + MeshPartLayout::Flags) & MeshPartLayout::Flag_Reflects) != 0,
 					};
 					if (uint64_t(part.index_offset) + part.index_count > mesh.indices.size())
 						throw std::runtime_error("a part of a mesh has too many indices");
@@ -329,7 +333,7 @@ namespace level_file
 						.mip_count = infos.get<uint8_t>(offset + TextureLayout::MipCount),
 						.format = infos.get<Texture::Format>(offset + TextureLayout::Format),
 						.blend = infos.get<Texture::Blend>(offset + TextureLayout::Blend),
-						.alpha_test = infos.get<uint8_t>(offset + TextureLayout::AlphaTest) != 0,
+						.alpha_test = infos.get<uint8_t>(offset + TextureLayout::AlphaTest) == 1,
 					};
 					if (texture.offset + texture.size > end)
 						throw std::runtime_error("a texture is larger than the chunk around it");
