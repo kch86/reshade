@@ -273,7 +273,7 @@ namespace lightdb
 		void add_light(Database &db, const Json &json)
 		{
 			check_members(json, { "name", "match", "place", "shape", "end", "direction", "position", "axis", "size", "offset",
-				"color", "lumens", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "pers_dist",
+				"color", "lumens", "inner_angle", "outer_angle", "down_angle", "profile", "glow", "mirror_glow", "color_end", "reflection", "pers_dist", "level_texture",
 				"fog_color", "height_fog" });
 
 			LightDef light;
@@ -301,6 +301,13 @@ namespace lightdb
 			light.pers_dist = get_float(json, "pers_dist", 0.0f, 0.0f, 1e6f);
 			if (light.pers_dist > 0.0f && light.place != Place::Fixed && light.place != Place::Objects)
 				throw std::runtime_error("only fixed lights and lights of objects can have \"pers_dist\"");
+			if (find_member(json, "level_texture"))
+			{
+				const uint64_t name = get_hash(json, "level_texture");
+				if (name > UINT32_MAX || !(light.pers_dist > 0.0f))
+					throw std::runtime_error("\"level_texture\" has to be a hash with 32 bits, and needs \"pers_dist\"");
+				light.level_texture = static_cast<uint32_t>(name);
+			}
 
 			light.is_spot = find_member(json, "inner_angle") || find_member(json, "outer_angle");
 			if (light.is_spot)
@@ -465,6 +472,21 @@ namespace lightdb
 					break;
 				}
 			}
+		}
+	}
+
+	void find_level_lights(const mtrldb::DrawKey &key, uint32_t texture_name, std::vector<const LightDef *> &lights)
+	{
+		constexpr uint32_t known_fields = mtrldb::MatchField_vb | mtrldb::MatchField_ib | mtrldb::MatchField_index_range;
+		for (const LightDef &light : s_db.lights)
+		{
+			if (!(light.pers_dist > 0.0f))
+				continue;
+			if ((light.level_texture != 0 && light.level_texture == texture_name) ||
+				std::any_of(light.matches.begin(), light.matches.end(), [&](const mtrldb::Match &match) {
+					return (match.fields & ~known_fields) == 0 && match.matches(key);
+				}))
+				lights.push_back(&light);
 		}
 	}
 

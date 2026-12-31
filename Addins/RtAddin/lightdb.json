@@ -78,7 +78,10 @@
 	//   reflection: for a rect, how bright it is in sharp reflections. 1 is its real brightness, 0 hides it there. use 0 if the
 	//     game has geometry that shows the lamp
 	//   pers_dist: persistent distance in meters, for lamps that never move. the game stops drawing them once they are out of view, but
-	//     their light stays until the camera is this far away. without it, the light goes out. only for "fixed" and "objects"
+	//     their light stays until the camera is this far away. without it, the light goes out. only for "fixed" and "objects".
+	//     on tracks, the lamps that the game hasn't drawn yet are lit too. their places come from the files of the game
+	//   level_texture: only needed with pers_dist and a match by texture. the files don't have the hash of the texture, but this one of
+	//     its name
 	//   offset: moves the light along its direction in meters, so that its own object doesn't block it
 	"lights" : [
 		{
@@ -110,6 +113,7 @@
 			"inner_angle" : 55,
 			"outer_angle" : 80,
 			"pers_dist" : 100,
+			"level_texture" : 4237971217, // OBJ_SHOEBOX
 		},
 		{
 			"name" : "small street lamp",
@@ -125,6 +129,7 @@
 			"inner_angle" : 40,
 			"outer_angle" : 75,
 			"pers_dist" : 100,
+			"level_texture" : 535917023,
 		},
 		{
 			"name" : "park lamp",
