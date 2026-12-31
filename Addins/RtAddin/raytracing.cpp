@@ -1,5 +1,6 @@
 #include "dxhelpers.h"
 
+#include <algorithm>
 #include <shared_mutex>
 #include <thread>
 #include <reshade.hpp>
@@ -300,20 +301,8 @@ void ScratchBuffer::free()
 	m_size = 0;
 }
 
-buffer_range buildBlas(device* device9,
-				   command_list *cmdlist,
-				   command_queue *cmdqueue,
-				   const BlasBuildDesc &desc,
-				   bool allow_compaction,
-				   BlasPool &pool,
-				   ScratchBuffer &scratch_buffer)
+static rt_geometry_desc get_geometry_desc(const BlasBuildDesc &desc)
 {
-	PROFILE_SCOPE("buildBlas");
-	Direct3DDevice9On12 *d3d9on12 = ((Direct3DDevice9 *)device9)->_d3d9on12_device;
-	assert(d3d9on12);
-
-	device *device12 = cmdlist->get_device();
-
 	rt_geometry_desc geomDesc = {};
 	geomDesc.type = rt_geometry_type::triangles;
 	geomDesc.triangle_geo_descs.vertex_buffer = {
@@ -336,16 +325,42 @@ buffer_range buildBlas(device* device9,
 	{
 		geomDesc.flags |= rt_geometry_flags::opaque;
 	}
+	return geomDesc;
+}
 
-	// Get the size requirements for the scratch and AS buffers
+// geometry has to outlive the inputs
+static rt_build_acceleration_structure_inputs get_blas_inputs(const rt_geometry_desc &geometry, rt_acceleration_structure_build_flags flags)
+{
 	rt_build_acceleration_structure_inputs inputs = {};
 	inputs.descs_layout = rt_elements_layout::array;
-	inputs.flags = rt_acceleration_structure_build_flags::prefer_fast_trace;
-	if (allow_compaction)
-		inputs.flags |= rt_acceleration_structure_build_flags::allow_compaction;
+	inputs.flags = flags;
 	inputs.desc_count = 1;
-	inputs.geometry_desc_array = &geomDesc;
+	inputs.geometry_desc_array = &geometry;
 	inputs.type = rt_acceleration_structure_type::bottom_level;
+	return inputs;
+}
+
+buffer_range buildBlas(device* device9,
+				   command_list *cmdlist,
+				   command_queue *cmdqueue,
+				   const BlasBuildDesc &desc,
+				   bool allow_compaction,
+				   BlasPool &pool,
+				   ScratchBuffer &scratch_buffer)
+{
+	PROFILE_SCOPE("buildBlas");
+	Direct3DDevice9On12 *d3d9on12 = ((Direct3DDevice9 *)device9)->_d3d9on12_device;
+	assert(d3d9on12);
+
+	device *device12 = cmdlist->get_device();
+
+	rt_acceleration_structure_build_flags flags = rt_acceleration_structure_build_flags::prefer_fast_trace;
+	if (allow_compaction)
+		flags |= rt_acceleration_structure_build_flags::allow_compaction;
+
+	// Get the size requirements for the scratch and AS buffers
+	const rt_geometry_desc geomDesc = get_geometry_desc(desc);
+	const rt_build_acceleration_structure_inputs inputs = get_blas_inputs(geomDesc, flags);
 
 	rt_acceleration_structure_prebuild_info info = {};
 	device12->get_rt_acceleration_structure_prebuild_info(&inputs, &info);
@@ -370,6 +385,62 @@ buffer_range buildBlas(device* device9,
 	cmdlist->barrier(scratch, resource_usage::unordered_access, resource_usage::unordered_access);
 
 	return bvh;
+}
+
+void buildAnimatedBlases(command_list *cmdlist,
+	std::span<const BlasBuildDesc> descs,
+	std::span<buffer_range> blases,
+	BlasPool &pool,
+	ScratchBuffer &scratch_buffer)
+{
+	PROFILE_SCOPE("buildAnimatedBlases");
+	assert(descs.size() == blases.size());
+	if (descs.empty())
+		return;
+
+	device *const device12 = cmdlist->get_device();
+	constexpr uint64_t ScratchAlignment = 256; // D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT
+
+	std::vector<rt_geometry_desc> geometry;
+	geometry.reserve(descs.size());
+	std::vector<uint64_t> scratch_offsets(descs.size());
+	std::vector<resource> written; // without duplicates, since the BLASes share a few buffers
+	uint64_t scratch_size = 0;
+	const auto get_inputs = [&](size_t i) { return get_blas_inputs(geometry[i], rt_acceleration_structure_build_flags::prefer_fast_build); };
+
+	for (size_t i = 0; i < descs.size(); i++)
+	{
+		geometry.push_back(get_geometry_desc(descs[i]));
+		const rt_build_acceleration_structure_inputs inputs = get_inputs(i);
+		rt_acceleration_structure_prebuild_info info = {};
+		device12->get_rt_acceleration_structure_prebuild_info(&inputs, &info);
+
+		scratch_offsets[i] = scratch_size;
+		scratch_size += (info.scratch_data_size_in_bytes + ScratchAlignment - 1) & ~(ScratchAlignment - 1);
+
+		if (blases[i].buffer == 0 || blases[i].size < info.result_data_max_size_in_bytes)
+		{
+			pool.free(blases[i]);
+			blases[i] = pool.allocate(device12, info.result_data_max_size_in_bytes);
+		}
+		if (std::find(written.begin(), written.end(), blases[i].buffer) == written.end())
+			written.push_back(blases[i].buffer);
+	}
+	const resource scratch = scratch_buffer.get(device12, scratch_size);
+	written.push_back(scratch);
+
+	// before the builds because the last frame can still be tracing against this memory, and after them for this frame's trace
+	const std::vector<resource_usage> usages(written.size(), resource_usage::unordered_access);
+	cmdlist->barrier(uint32_t(written.size()), written.data(), usages.data(), usages.data());
+	for (size_t i = 0; i < descs.size(); i++)
+	{
+		rt_build_acceleration_structure_desc asDesc = {};
+		asDesc.inputs = get_inputs(i);
+		asDesc.dest_data = blases[i];
+		asDesc.scratch_data = { .buffer = scratch, .offset = scratch_offsets[i] };
+		cmdlist->build_acceleration_structure(&asDesc, 0, nullptr);
+	}
+	cmdlist->barrier(uint32_t(written.size()), written.data(), usages.data(), usages.data());
 }
 
 scopedresource buildTlas(reshade::api::command_list *cmdlist, reshade::api::command_queue *cmdqueue, const TlasBuildDesc &desc, ScratchBuffer &scratch_buffer)

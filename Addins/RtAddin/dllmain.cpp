@@ -42,6 +42,7 @@ extern "C" { __declspec(dllexport) extern const char *D3D12SDKPath = ".\\D3D12\\
 #include "light_triangles.h"
 #include "light_fog.h"
 #include "sky.h"
+#include "skinning.h"
 #include "hash.h"
 #include "camera.h"
 #include "camera_keyframes.h"
@@ -111,6 +112,9 @@ namespace
 		stream normal;
 		stream color;
 		stream uv;
+		// only characters have these
+		stream bone_weights;
+		stream bone_indices;
 	};
 
 	struct StreamData
@@ -131,6 +135,8 @@ namespace
 		stream color;
 		stream mtrl;
 		stream uv;
+		stream bone_weights;
+		stream bone_indices;
 	};
 
 	struct TextureBindings
@@ -346,6 +352,7 @@ namespace
 	float s_ui_sky_color[3] = { 0.05f, 0.05f, 0.045f }; // linear. the unlit parts of the game are dark and slightly warm
 	float s_ui_bounce_boost = 0.0f; // 0 is physically correct
 	bool s_ui_sky_tint = true;
+	bool s_ui_animate_characters = true;
 	bool s_ui_game_wetness = true;
 	float s_ui_wetness = 0.0f; // instead of the one of the game
 	bool s_ui_force_rain = false;
@@ -401,6 +408,7 @@ namespace
 	std::unordered_map<uint64_t, CameraRegisters> s_vs_camera_registers;
 
 	std::unordered_map<uint64_t, int> s_vs_fog_registers; // of FogValue
+	std::unordered_map<uint64_t, int> s_vs_bone_registers; // of BlendMatrices, only for the shaders that have them
 	bool s_fog_enable = false;
 	XMFLOAT4 s_fog_color = {}; // srgb
 
@@ -440,6 +448,7 @@ namespace
 	LightTriangles s_light_triangles;
 	LightFog s_light_fog;
 	Sky s_sky;
+	Skinning s_skinning;
 	GameCamera s_game_camera;
 	game_car::Place s_player_car; // only valid if there is one
 	game_weather::Weather s_weather; // of the current frame
@@ -456,6 +465,7 @@ namespace
 	uint32_t s_fog_timer = 0;
 	uint32_t s_rain_timer = 0;
 	uint32_t s_glow_timer = 0;
+	uint32_t s_animation_timer = 0;
 	uint32_t s_smoke_timer = 0;
 	uint32_t s_smoke_light_timer = 0;
 
@@ -921,6 +931,7 @@ static void load_rt_pipeline()
 	s_light_triangles.load(s_d3d12device);
 	s_light_fog.load(s_d3d12device);
 	s_sky.load(s_d3d12device);
+	s_skinning.load(s_d3d12device);
 }
 static void init_pipeline()
 {
@@ -1060,6 +1071,7 @@ static void on_init_command_queue(command_queue *cmd_queue)
 			s_fog_timer = timing::alloc_timer_handle();
 			s_rain_timer = timing::alloc_timer_handle();
 			s_glow_timer = timing::alloc_timer_handle();
+			s_animation_timer = timing::alloc_timer_handle();
 			s_smoke_timer = timing::alloc_timer_handle();
 			s_smoke_light_timer = timing::alloc_timer_handle();
 		}
@@ -1162,6 +1174,14 @@ static void on_init_pipeline(device *device, pipeline_layout, uint32_t subObject
 					s << ")";
 
 					reshade::log_message(3, s.str().c_str());
+				}
+				else if (strstr(elem.semantic, "BLENDWEIGHT") != nullptr)
+				{
+					info.bone_weights = { .index = elem.buffer_binding, .offset = elem.offset, .format = elem.format };
+				}
+				else if (strstr(elem.semantic, "BLENDINDICES") != nullptr)
+				{
+					info.bone_indices = { .index = elem.buffer_binding, .offset = elem.offset, .format = elem.format };
 				}
 				else if (strstr(elem.semantic, "NORMAL") != nullptr)
 				{
@@ -1285,6 +1305,10 @@ static void on_init_pipeline(device *device, pipeline_layout, uint32_t subObject
 				.eye_pos = shader_constants::find_register(shader_data->code, shader_data->code_size, "LocalEyePos"),
 			};
 			s_vs_fog_registers[handle.handle] = shader_constants::find_register(shader_data->code, shader_data->code_size, "FogValue");
+			// handles get reused
+			s_vs_bone_registers.erase(handle.handle);
+			if (const int bones = shader_constants::find_register(shader_data->code, shader_data->code_size, "BlendMatrices"); bones != shader_constants::NotFound)
+				s_vs_bone_registers[handle.handle] = bones;
 			if (hash == StaticGeoVsHash)
 			{
 				s_static_geo_vs_pipelines.insert(handle.handle);
@@ -1753,6 +1777,8 @@ static void on_bind_vertex_buffers(command_list *cmd_list, uint32_t first, uint3
 	s_frame_state.stream_data.uv = get_stream_data(cmd_list, streamInfo.uv, buffers, offsets, strides, first, count);
 	s_frame_state.stream_data.color = get_stream_data(cmd_list, streamInfo.color, buffers, offsets, strides, first, count);
 	s_frame_state.stream_data.mtrl = {};
+	s_frame_state.stream_data.bone_weights = get_stream_data(cmd_list, streamInfo.bone_weights, buffers, offsets, strides, first, count);
+	s_frame_state.stream_data.bone_indices = get_stream_data(cmd_list, streamInfo.bone_indices, buffers, offsets, strides, first, count);
 
 	s_bvh_manager.update_vbs(std::span<const resource>(buffers, (size_t)count));
 }
@@ -2240,6 +2266,37 @@ static bool on_draw(command_list *cmd_list, uint32_t vertices, uint32_t instance
 	return false;
 }
 
+// returns null if the bound mesh has no bones
+static Skinning::Vertices skin_bound_mesh(int32_t vertex_offset, uint32_t vertex_count)
+{
+	const auto bones = s_vs_bone_registers.find(s_frame_state.vs.handle);
+	if (bones == s_vs_bone_registers.end() || bones->second + SKINNING_POSE_ROWS > VsConstantCount)
+		return {};
+
+	// the game has all of them in one buffer
+	const StreamData &streams = s_frame_state.stream_data;
+	for (const StreamData::stream *stream : { &streams.pos, &streams.normal, &streams.bone_weights, &streams.bone_indices })
+	{
+		if (stream->fmt != format::r32g32b32_float || stream->res.handle != streams.pos.res.handle)
+			return {};
+	}
+
+	DynamicResource &vb = s_shadow_resources[streams.pos.res.handle];
+	const uint32_t first = streams.pos.offset + vertex_offset * streams.pos.stride;
+	const Skinning::Mesh mesh = {
+		.content_hash = find_content_hash(streams.pos.res.handle),
+		.vb = vb.handle(),
+		.srv = vb.srv(),
+		.vertex_count = vertex_count,
+		.stride = streams.pos.stride,
+		.position_offset = first + streams.pos.elem_offset,
+		.normal_offset = first + streams.normal.elem_offset,
+		.weights_offset = first + streams.bone_weights.elem_offset,
+		.bones_offset = first + streams.bone_indices.elem_offset,
+	};
+	return s_skinning.skin(mesh, &s_vs_constants[bones->second], s_bvh_manager);
+}
+
 static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32_t instances, uint32_t first_index, int32_t vertex_offset,
 	/*uint32_t first_instance hack: interp instance offset as vertex count*/ uint32_t vertex_count)
 {
@@ -2389,22 +2446,50 @@ static bool on_draw_indexed(command_list *cmd_list, uint32_t index_count, uint32
 	}
 #endif
 
+	BlasBuildDesc blas_desc = desc;
+	bool is_animated = false;
+	if (s_ui_animate_characters && !s_ui_pause)
+	{
+		const Skinning::Vertices vertices = skin_bound_mesh(vertex_offset, vertex_count);
+		if (vertices.buffer.handle != 0)
+		{
+			is_animated = true;
+			blas_desc.vb = {
+				.res = vertices.buffer.handle,
+				.offset = 0,
+				.count = vertex_count,
+				.stride = Skinning::Vertices::Stride,
+				.fmt = format::r32g32b32_float,
+			};
+
+			bvh_manager::AttachmentDesc &position = attachments[1];
+			position.srv = vertices.srv;
+			position.offset = 0;
+			position.elem_offset = 0;
+			position.stride = Skinning::Vertices::Stride;
+			bvh_manager::AttachmentDesc &normal = attachments[3];
+			normal = position;
+			normal.elem_offset = Skinning::Vertices::NormalOffset;
+		}
+	}
+
 	bvh_manager::DrawDesc draw_desc = {
 		.d3d9device = cmd_list->get_device(),
 		.cmd_list = s_d3d12cmdlist,
 		.cmd_queue = s_d3d12cmdqueue,
-		.blas_desc = desc,
+		.blas_desc = blas_desc,
 		.transform = s_frame_state.wvp,
 		.attachments = attachments,
 		.material = mtrl,
 		.draw_id = draw_id,
-		.dynamic = dynamic_resource,
+		.dynamic = dynamic_resource && !is_animated,
 		.is_static = s_frame_state.static_geo_shader_is_bound,
+		.is_animated = is_animated,
 	};
 
 	if (!s_ui_pause)
 	{
-		const std::vector<rain_cover::Run> *runs = dynamic_resource ? nullptr :
+		const std::vector<rain_cover::Run> *runs = dynamic_resource || is_animated ? nullptr :
 			find_rain_runs(draw_key, desc, s_frame_state.stream_data.pos, s_frame_state.stream_data.index.stride);
 		if (runs)
 		{
@@ -2477,6 +2562,7 @@ static void on_present(effect_runtime *runtime)
 	s_ctrl_down = runtime->is_key_down(VK_CONTROL) || runtime->is_key_down(VK_LCONTROL);
 	s_frame_state.draw_count = 0;
 	s_bvh_manager.update();
+	s_skinning.next_frame(s_bvh_manager);
 	s_frame_state.reset();
 	if (!s_ui_pause)
 	{
@@ -2559,6 +2645,12 @@ static void update_rt()
 	s_bvh_manager.enable_fog_lights(should_draw_fog());
 	s_bvh_manager.set_highlighted_draw(s_material_editor.get_highlighted_draw());
 	s_lights.find_braking_cars();
+
+	timing::start_timer(s_d3d12cmdlist, s_animation_timer);
+	s_skinning.dispatch(s_d3d12cmdlist);
+	s_bvh_manager.build_animated(s_d3d12cmdlist);
+	timing::stop_timer(s_d3d12cmdlist, s_animation_timer);
+
 	s_tlas = s_bvh_manager.build_tlas(
 		s_frame_state.got_viewproj ? &s_game_camera.get_viewproj() : nullptr,
 		[](const BlasBuildDesc &geometry, const XMMATRIX &world, float movement, Material &mtrl) { s_lights.apply_brakes(s_d3d12device, geometry, world, movement, mtrl); },
@@ -3260,6 +3352,7 @@ static void do_trace(uint32_t width, uint32_t height, resource_desc src_desc)
 		.height = height,
 		.instance_draws = s_bvh_manager.get_instance_draws(),
 	});
+	s_skinning.end_frame(s_d3d12cmdlist);
 
 	s_d3d12cmdlist->barrier(s_output.handle(), resource_usage::unordered_access, resource_usage::shader_resource);
 }
@@ -3373,6 +3466,8 @@ bool on_tech_pass_render(effect_runtime *runtime, effect_technique technique, co
 	// don't do the trace/blit if we're not displaying
 	if ((s_ui_show_rt) == false)
 	{
+		s_skinning.end_frame(s_d3d12cmdlist);
+
 		// if we skip "rendering", we still need to flush the d3d12 command list
 		uint64_t signal = 0, fence = 0;
 		s_d3d12cmdqueue->flush_immediate_command_list(&signal, &fence);
@@ -3605,6 +3700,7 @@ static void draw_ui(reshade::api::effect_runtime *)
 
 	ImGui::Checkbox("Write All Denoiser Outputs", &s_ui_write_all_outputs);
 	ImGui::Checkbox("Enable Transparent", &s_ui_transparent_enable);
+	ImGui::Checkbox("Animate Characters", &s_ui_animate_characters);
 
 	// energy check: nothing should be brighter than the background.
 	// closed areas get darker when paths run out, raise the path count to rule that out
@@ -3628,6 +3724,8 @@ static void draw_ui(reshade::api::effect_runtime *)
 	ImGui::Text("rain: %.2fms", timing::get_timer_value(s_rain_timer));
 	ImGui::Text("smoke: %.2fms (light: %.2fms)", timing::get_timer_value(s_smoke_timer), timing::get_timer_value(s_smoke_light_timer));
 	ImGui::Text("glow: %.2fms", timing::get_timer_value(s_glow_timer));
+	ImGui::Text("animation: %.2fms, %u meshes, %u vertices",
+		timing::get_timer_value(s_animation_timer), s_skinning.get_mesh_count(), s_skinning.get_vertex_count());
 
 	if (path_count != s_ui_pathtrace_path_count || use_game_camera != s_ui_use_game_camera)
 	{
@@ -3675,6 +3773,7 @@ static void do_shutdown()
 	s_light_triangles.free();
 	s_light_fog.free();
 	s_sky.free();
+	s_skinning.free();
 	s_output.free();
 
 	s_output_uav.free();

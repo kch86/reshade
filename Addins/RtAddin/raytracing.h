@@ -118,7 +118,7 @@ struct TlasBuildDesc
 };
 
 // one buffer for the scratch memory of all builds. they already run one after the other, because of the barriers for their
-// results, so they can use the same memory. each build needs a barrier for this buffer after it
+// results, so they can use the same memory. each build needs a barrier for this buffer after it. buildAnimatedBlases splits it up
 class ScratchBuffer
 {
 public:
@@ -138,6 +138,14 @@ reshade::api::buffer_range buildBlas(reshade::api::device* d3d9On12Device,
 				   bool allow_compaction,
 				   BlasPool &pool,
 				   ScratchBuffer &scratch_buffer);
+
+// for BLASes that are built again in most frames. the gpu can build all of them at the same time. each one keeps its memory if it
+// is large enough, otherwise it is replaced. blases has an element for each desc, which is empty for a new BLAS
+void buildAnimatedBlases(reshade::api::command_list *cmdlist,
+	std::span<const BlasBuildDesc> descs,
+	std::span<reshade::api::buffer_range> blases,
+	BlasPool &pool,
+	ScratchBuffer &scratch_buffer);
 
 scopedresource buildTlas(reshade::api::command_list* cmdlist,
 	reshade::api::command_queue *cmdqueue,

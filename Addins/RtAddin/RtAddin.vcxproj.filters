@@ -144,6 +144,9 @@
     <ClCompile Include="sky.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="skinning.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="scene_lights.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -278,6 +281,9 @@
     <ClInclude Include="Shaders\SkyShared.h">
       <Filter>Shaders</Filter>
     </ClInclude>
+    <ClInclude Include="Shaders\SkinningShared.h">
+      <Filter>Shaders</Filter>
+    </ClInclude>
     <ClInclude Include="Shaders\Sky.h">
       <Filter>Shaders</Filter>
     </ClInclude>
@@ -336,6 +342,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="sky.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="skinning.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="scene_lights.h">
@@ -405,6 +414,9 @@
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\Sky.hlsl">
+      <Filter>Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Shaders\Skinning.hlsl">
       <Filter>Shaders</Filter>
     </CustomBuild>
     <CustomBuild Include="Shaders\Glow.hlsl">
