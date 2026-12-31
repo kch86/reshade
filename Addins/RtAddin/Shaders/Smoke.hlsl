@@ -16,6 +16,8 @@
 #define SMOKE_BOUNCE_SHADOW_RAYS 2
 // angle that each of them stands for. the textures are blurred by it, or the light would flicker
 #define SMOKE_RAY_WIDTH 0.9
+// the puffs are flat, and would end in a hard line where they cut the road or a car. they fade out over this distance in front of it
+#define SMOKE_FADE_DISTANCE 0.5
 
 // the light that white smoke sends to the camera, for each index of each puff. in place of the light tiles, which the smoke doesn't use
 RWBuffer<float4> g_smoke_light : register(u8);
@@ -302,7 +304,8 @@ float4 smoke_ps(SmokeVertex input) : SV_Target
 {
 	// only what is in front of the surface
 	const float hit_distance = g_outHitDistance[uint2(input.position.xy)];
-	if (hit_distance >= 0.0 && distance(input.world_pos, g_constants.viewPos) > hit_distance)
+	const float space = hit_distance < 0.0 ? SMOKE_FADE_DISTANCE : hit_distance - distance(input.world_pos, g_constants.viewPos);
+	if (space <= 0.0)
 		discard;
 
 	const uint instance = get_smoke_instance();
@@ -325,5 +328,6 @@ float4 smoke_ps(SmokeVertex input) : SV_Target
 	if (instance_is_highlighted(data))
 		radiance += float3(1.0, 0.35, 0.0);
 
-	return float4(radiance, saturate(tex.a * data.diffuse.a * saturate(input.color.a)));
+	const float opacity = saturate(tex.a * data.diffuse.a * saturate(input.color.a));
+	return float4(radiance, opacity * saturate(space / SMOKE_FADE_DISTANCE));
 }
