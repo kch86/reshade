@@ -610,6 +610,12 @@
     <Error Condition="!Exists('..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\Microsoft.Direct3D.DXC.targets'))" />
   </Target>
   <!-- The shaders of NRD that nrd_denoiser.cpp uses, once for each set of defines. get_shader_file there has to match the file names. -->
+  <!-- They come from the submodule, except for the ones that we changed, which are in nrd\Shaders. -->
+  <ItemDefinitionGroup>
+    <NrdShader>
+      <Folder>..\..\deps\nrd\Shaders</Folder>
+    </NrdShader>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <NrdShader Include="Clear_FLOAT_0"><File>Clear</File><Defines>-D FLOAT=0</Defines></NrdShader>
     <NrdShader Include="Clear_FLOAT_1"><File>Clear</File><Defines>-D FLOAT=1</Defines></NrdShader>
@@ -629,7 +635,7 @@
     <NrdShader Include="RELAX_HitDistReconstruction_MODE_5X5_0"><File>RELAX_HitDistReconstruction</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE -D MODE_5X5=0</Defines></NrdShader>
     <NrdShader Include="RELAX_HitDistReconstruction_MODE_5X5_1"><File>RELAX_HitDistReconstruction</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE -D MODE_5X5=1</Defines></NrdShader>
     <NrdShader Include="RELAX_PrePass"><File>RELAX_PrePass</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
-    <NrdShader Include="RELAX_TemporalAccumulation"><File>RELAX_TemporalAccumulation</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
+    <NrdShader Include="RELAX_TemporalAccumulation"><File>RELAX_TemporalAccumulation</File><Folder>nrd\Shaders</Folder><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
     <NrdShader Include="RELAX_HistoryFix"><File>RELAX_HistoryFix</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
     <NrdShader Include="RELAX_HistoryClamping"><File>RELAX_HistoryClamping</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
     <NrdShader Include="RELAX_Copy"><File>RELAX_Copy</File><Defines>-D NRD_SIGNAL=NRD_SIGNAL_BOTH -D NRD_MODE=NRD_MODE_RADIANCE</Defines></NrdShader>
@@ -645,13 +651,13 @@
     </ItemGroup>
   </Target>
   <Target Name="CompileNrdShaders" BeforeTargets="ClCompile" DependsOnTargets="CollectNrdShaderInputs" Condition="'$(Platform)'=='Win32'"
-    Inputs="..\..\deps\nrd\Shaders\%(NrdShader.File).cs.hlsl;@(NrdShaderInclude);$(MSBuildProjectFullPath)" Outputs="$(OutDir)Shaders\nrd\%(NrdShader.Identity).cso">
+    Inputs="%(NrdShader.Folder)\%(NrdShader.File).cs.hlsl;@(NrdShaderInclude);$(MSBuildProjectFullPath)" Outputs="$(OutDir)Shaders\nrd\%(NrdShader.Identity).cso">
     <PropertyGroup>
       <NrdDxc Condition="'$(NrdDxc)'==''">"$(ProjectDir)..\..\packages\Microsoft.Direct3D.DXC.1.7.2212.23\build\native\bin\x64\dxc.exe"</NrdDxc>
     </PropertyGroup>
     <Message Importance="high" Text="Compiling NRD shader %(NrdShader.Identity)" />
     <MakeDir Directories="$(OutDir)Shaders\nrd" />
-    <Exec Command="$(NrdDxc) -nologo -T cs_6_0 -E main -WX -O3 -all_resources_bound -D NRD_INTERNAL %(NrdShader.Defines) -I nrd\Shaders -I ..\..\deps\nrd\Shaders -I ..\..\deps\mathlib -Fo &quot;$(OutDir)Shaders\nrd\%(NrdShader.Identity).cso&quot; &quot;..\..\deps\nrd\Shaders\%(NrdShader.File).cs.hlsl&quot;" />
+    <Exec Command="$(NrdDxc) -nologo -T cs_6_0 -E main -WX -O3 -all_resources_bound -D NRD_INTERNAL %(NrdShader.Defines) -I nrd\Shaders -I ..\..\deps\nrd\Shaders -I ..\..\deps\mathlib -Fo &quot;$(OutDir)Shaders\nrd\%(NrdShader.Identity).cso&quot; &quot;%(NrdShader.Folder)\%(NrdShader.File).cs.hlsl&quot;" />
   </Target>
   <!-- Not a PostBuildEvent, because that is skipped when nothing links. DTOOLS may contain its own quotes, so don't add any around it. -->
   <Target Name="MountGameDisc" AfterTargets="Build;Rebuild" Condition="'$(Platform)'=='Win32'">
